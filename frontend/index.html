@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Orbit — Daily Habit &amp; Streak Tracker</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        brand: {
+                            50: '#eef2ff',
+                            100: '#e0e7ff',
+                            400: '#818cf8',
+                            500: '#6366f1',
+                            600: '#4f46e5',
+                            700: '#4338ca',
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans min-h-screen transition-colors duration-300 selection:bg-brand-500 selection:text-white pb-16">
+
+    <!-- Top Navigation Bar -->
+    <header class="sticky top-0 z-30 backdrop-blur-md bg-white/80 dark:bg-slate-900/80 border-b border-slate-200/80 dark:border-slate-800/80">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-purple-500 flex items-center justify-center shadow-lg shadow-brand-500/25 text-white">
+                    <i data-lucide="flame" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="font-bold text-lg tracking-tight leading-none">Orbit</h1>
+                        <span class="text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-full bg-brand-100 dark:bg-brand-500/20 text-brand-700 dark:text-brand-300">Streaks</span>
+                    </div>
+                    <p id="currentDateDisplay" class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Loading date...</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 sm:gap-3">
+                <div class="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70">
+                    <button onclick="changeWeek(-1)" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow" title="Previous Week">
+                        <i data-lucide="chevron-left" class="w-4 h-4"></i>
+                    </button>
+                    <span id="weekRangeLabel" class="px-2.5 sm:px-3 text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap">
+                        This Week
+                    </span>
+                    <button id="nextWeekBtn" onclick="changeWeek(1)" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow disabled:opacity-30 disabled:pointer-events-none" title="Next Week">
+                        <i data-lucide="chevron-right" class="w-4 h-4"></i>
+                    </button>
+                </div>
+
+                <button id="resetWeekBtn" onclick="jumpToCurrentWeek()" class="hidden text-xs font-medium px-2.5 py-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 border border-brand-200 dark:border-brand-800 hover:bg-brand-100 transition">
+                    Today
+                </button>
+
+                <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition border border-slate-200/70 dark:border-slate-700/70" title="Toggle Light/Dark Mode">
+                    <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+                    <i data-lucide="moon" class="w-4 h-4 block dark:hidden text-slate-700"></i>
+                </button>
+
+                <button onclick="openModal()" class="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 active:scale-[0.99] text-white font-semibold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 rounded-xl shadow-md shadow-brand-600/20 transition">
+                    <i data-lucide="plus" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Add Habit</span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content Container -->
+    <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-6">
+
+        <!-- KPI Summary Row -->
+        <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                <div>
+                    <span class="text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">Today's Goals</span>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <h2 id="statTodayCount" class="text-2xl sm:text-3xl font-extrabold tracking-tight">0/0</h2>
+                        <span id="statTodayStatus" class="text-xs font-semibold text-emerald-500">0% done</span>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Daily check-in progress</p>
+                </div>
+                <div class="relative w-14 h-14 flex items-center justify-center">
+                    <svg class="w-14 h-14 -rotate-90" viewBox="0 0 36 36">
+                        <path class="text-slate-100 dark:text-slate-800" stroke-width="3.8" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                        <path id="todayRingProgress" class="text-brand-500 transition-all duration-500 ease-out" stroke-dasharray="0, 100" stroke-width="3.8" stroke-linecap="round" stroke="currentColor" fill="none" d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831" />
+                    </svg>
+                    <i data-lucide="check-circle-2" class="w-5 h-5 text-brand-500 absolute"></i>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                <div>
+                    <span class="text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">Weekly Rate</span>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <h2 id="statWeeklyPct" class="text-2xl sm:text-3xl font-extrabold tracking-tight">0%</h2>
+                        <span id="statWeeklyChecks" class="text-xs font-medium text-slate-400">0 logged</span>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Selected week efficiency</p>
+                </div>
+                <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
+                    <i data-lucide="trending-up" class="w-6 h-6"></i>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                <div class="min-w-0 pr-2">
+                    <span class="text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">Hottest Streak</span>
+                    <div class="flex items-baseline gap-1.5 mt-1">
+                        <h2 id="statActiveStreak" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-amber-500">0 days</h2>
+                    </div>
+                    <p id="statActiveStreakHabit" class="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">Start logging today</p>
+                </div>
+                <div class="w-12 h-12 shrink-0 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center">
+                    <i data-lucide="flame" class="w-6 h-6 flame-active"></i>
+                </div>
+            </div>
+
+            <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">
+                <div class="min-w-0 pr-2">
+                    <span class="text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">All-Time Record</span>
+                    <div class="flex items-baseline gap-2 mt-1">
+                        <h2 id="statBestStreak" class="text-2xl sm:text-3xl font-extrabold tracking-tight text-purple-500">0 days</h2>
+                    </div>
+                    <p id="statBestStreakHabit" class="text-xs text-slate-500 dark:text-slate-400 mt-1 truncate">Personal best streak</p>
+                </div>
+                <div class="w-12 h-12 shrink-0 rounded-2xl bg-purple-500/10 text-purple-500 flex items-center justify-center">
+                    <i data-lucide="trophy" class="w-6 h-6"></i>
+                </div>
+            </div>
+        </section>
+
+        <!-- Category Filter & Quick Actions Bar -->
+        <section class="flex flex-wrap items-center justify-between gap-3">
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0" id="categoryFilterBar">
+                <button onclick="setCategoryFilter('All')" data-cat="All" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition bg-brand-600 text-white shadow-sm">
+                    All Habits
+                </button>
+                <button onclick="setCategoryFilter('Health')" data-cat="Health" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400">
+                    Health &amp; Fitness
+                </button>
+                <button onclick="setCategoryFilter('Mindset')" data-cat="Mindset" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400">
+                    Mindset
+                </button>
+                <button onclick="setCategoryFilter('Growth')" data-cat="Growth" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400">
+                    Learning &amp; Growth
+                </button>
+            </div>
+
+            <div class="flex items-center gap-2">
+                <button onclick="completeAllToday()" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 transition flex items-center gap-1.5">
+                    <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
+                    <span>Check All Today</span>
+                </button>
+                <button onclick="resetDemoData()" class="text-xs font-medium px-3 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 hover:bg-slate-300/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 transition flex items-center gap-1.5" title="Restore sample habits">
+                    <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
+                    <span>Reset Demo</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- Weekly Habit Check-in Matrix -->
+        <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
+            <div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+                <div>
+                    <h3 class="font-bold text-base flex items-center gap-2">
+                        <span>Weekly Check-In Board</span>
+                        <span id="habitCountBadge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">0</span>
+                    </h3>
+                    <p class="text-xs text-slate-500 dark:text-slate-400">Click any day cell to log or unlog your daily goal completion.</p>
+                </div>
+                <div class="flex items-center gap-4 text-xs text-slate-500 dark:text-slate-400">
+                    <span class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-md bg-brand-500 inline-block"></span> Completed
+                    </span>
+                    <span class="flex items-center gap-1.5">
+                        <span class="w-3 h-3 rounded-md border-2 border-brand-500 inline-block"></span> Today
+                    </span>
+                </div>
+            </div>
+
+            <div class="overflow-x-auto">
+                <table class="w-full text-left border-collapse min-w-[720px]">
+                    <thead>
+                        <tr id="matrixHeaderRow" class="border-b border-slate-200/70 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-950/40 text-xs font-semibold text-slate-500 dark:text-slate-400"></tr>
+                    </thead>
+                    <tbody id="habitMatrixBody" class="divide-y divide-slate-200/60 dark:divide-slate-800/70 text-sm"></tbody>
+                </table>
+            </div>
+
+            <div id="emptyHabitsState" class="hidden py-14 px-4 text-center">
+                <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 mx-auto flex items-center justify-center mb-3">
+                    <i data-lucide="sparkles" class="w-6 h-6"></i>
+                </div>
+                <h4 class="font-bold text-base">No habits in this view</h4>
+                <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1 mb-4">Add a new daily habit or switch your category filter to start building momentum.</p>
+                <button onclick="openModal()" class="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow">
+                    <i data-lucide="plus" class="w-4 h-4"></i> Create First Habit
+                </button>
+            </div>
+        </section>
+
+        <!-- Visual Charts Section (Chart.js) -->
+        <section class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+                    <div>
+                        <div class="flex items-center gap-2">
+                            <h3 class="font-bold text-base">Weekly Completion Rate Chart</h3>
+                            <span id="perfectDaysBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500">0 Perfect Days</span>
+                        </div>
+                        <p class="text-xs text-slate-500 dark:text-slate-400">Daily percentage of completed habits across Monday – Sunday</p>
+                    </div>
+                    <div class="flex items-center gap-3 text-xs">
+                        <span class="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                            <span class="w-2.5 h-2.5 rounded-full bg-emerald-500"></span> 100% Day
+                        </span>
+                        <span class="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                            <span class="w-2.5 h-2.5 rounded-full bg-brand-500"></span> Partial
+                        </span>
+                    </div>
+                </div>
+
+                <div class="chart-container h-60">
+                    <canvas id="weeklyBarChart"></canvas>
+                </div>
+
+                <div class="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+                    <span id="weeklyInsightText">Consistent daily actions compound over time.</span>
+                    <span id="weeklyAvgLabel" class="font-semibold text-slate-700 dark:text-slate-300">Daily Avg: 0%</span>
+                </div>
+            </div>
+
+            <div class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <h3 class="font-bold text-base">Streak Momentum Chart</h3>
+                        <div class="flex items-center gap-3 text-xs">
+                            <span class="flex items-center gap-1 text-amber-500 font-medium">
+                                <span class="w-2.5 h-2.5 rounded-sm bg-amber-500 inline-block"></span> Current
+                            </span>
+                            <span class="flex items-center gap-1 text-slate-400 font-medium">
+                                <span class="w-2.5 h-2.5 rounded-sm bg-slate-400 dark:bg-slate-600 inline-block"></span> Best Record
+                            </span>
+                        </div>
+                    </div>
+                    <p class="text-xs text-slate-500 dark:text-slate-400 mb-4">Current active consecutive days vs. all-time personal best</p>
+
+                    <div class="chart-container h-60">
+                        <canvas id="streakComparisonChart"></canvas>
+                    </div>
+                </div>
+
+                <div class="mt-4 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 flex items-center gap-3">
+                    <div class="w-8 h-8 rounded-lg bg-amber-500/10 text-amber-500 shrink-0 flex items-center justify-center">
+                        <i data-lucide="zap" class="w-4 h-4"></i>
+                    </div>
+                    <p class="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                        <strong>Streak Rule:</strong> Complete a habit today or yesterday to keep your active flame alive!
+                    </p>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- Add Habit Modal -->
+    <div id="habitModal" class="fixed inset-0 z-50 hidden items-center justify-center p-4 bg-slate-950/60 backdrop-blur-sm">
+        <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl transform transition-all">
+            <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+                <h3 class="font-bold text-lg">Create New Daily Habit</h3>
+                <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <form id="addHabitForm" onsubmit="handleCreateHabit(event)" class="mt-4 space-y-4">
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Habit Title</label>
+                    <input id="habitNameInput" type="text" required maxlength="60" placeholder="e.g., Read 20 pages, Morning Run..."
+                        class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                </div>
+
+                <div class="grid grid-cols-2 gap-3">
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Category</label>
+                        <select id="habitCategoryInput" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <option value="Health">Health &amp; Fitness</option>
+                            <option value="Mindset">Mindset</option>
+                            <option value="Growth">Learning &amp; Growth</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Weekly Target</label>
+                        <select id="habitTargetInput" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <option value="7">Every day (7x/wk)</option>
+                            <option value="6">6 days / week</option>
+                            <option value="5" selected>5 days / week</option>
+                            <option value="4">4 days / week</option>
+                            <option value="3">3 days / week</option>
+                        </select>
+                    </div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Pick an Icon</label>
+                    <div id="emojiPicker" class="grid grid-cols-8 gap-1.5"></div>
+                </div>
+
+                <div>
+                    <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Accent Color</label>
+                    <div id="colorPicker" class="flex items-center gap-2.5"></div>
+                </div>
+
+                <div class="pt-3 flex items-center justify-end gap-2 border-t border-slate-200 dark:border-slate-800">
+                    <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                        Cancel
+                    </button>
+                    <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white shadow-md shadow-brand-600/20 transition">
+                        Save Habit
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <script src="app.js"></script>
+</body>
+</html>

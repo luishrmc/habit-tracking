@@ -1,0 +1,61 @@
+:root {
+    --orbit-scrollbar: rgba(156, 163, 175, 0.3);
+    --orbit-scrollbar-hover: rgba(156, 163, 175, 0.5);
+}
+
+::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+    background: var(--orbit-scrollbar);
+    border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: var(--orbit-scrollbar-hover);
+}
+
+@keyframes pop {
+    0% {
+        transform: scale(0.85);
+    }
+    50% {
+        transform: scale(1.12);
+    }
+    100% {
+        transform: scale(1);
+    }
+}
+
+.animate-pop {
+    animation: pop 0.25s cubic-bezier(0.34, 1.56, 0.64, 1) forwards;
+}
+
+@keyframes pulse-flame {
+    0%, 100% {
+        transform: scale(1) rotate(-2deg);
+    }
+    50% {
+        transform: scale(1.12) rotate(3deg);
+    }
+}
+
+.flame-active {
+    animation: pulse-flame 2s infinite ease-in-out;
+}
+
+.bar-transition {
+    transition: height 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+        width 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chart-container {
+    position: relative;
+    width: 100%;
+}
