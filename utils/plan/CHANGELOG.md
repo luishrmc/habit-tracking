@@ -1,6 +1,7 @@
 # Changelog (`habit-tracking`)
 
 ## 2026-11-28
+- Implemented **M4.3** (`ADR-013`): Extended harness with `ui-design-architect`, `design-system-audit`, `ui-component-refinement`, and `design_audit_gate.py`; added `--orbit-*` CSS tokens and custom `.orbit-dropdown` selects (`frontend/js/ui/select.js`), unified `limit` & `focus_timer` row layouts (`frontend/js/ui/matrix.js`), and styled `documentPictureInPicture` (`disallowReturnToOpener: true`) Pomodoro pop-out (`frontend/js/pomodoro.js`).
 - Implemented **M4.2** (`ADR-012`): Added `.dockerignore`, `Dockerfile`, and `docker-compose.yml` (`127.0.0.1:8000`, host SQLite volume, `/etc/localtime` & `/etc/timezone` mounts, `UID:GID` user mapping), `/?view=mini` standalone Pomodoro window mode with cross-tab `storage` sync, and `README.md` Docker/extension/desktop-shortcut guide.
 - Implemented **M4.1** (`ADR-011`): Added `focus_timer` habit type, `focus_logs` table, `POST /api/focus/sync` with strict 100% completion gate, `Minutes | Hours` unit support, and a drift-free floating Pomodoro mini-player (`frontend/js/pomodoro.js`) with `localStorage` persistence, Web Audio chimes, and collapse-to-pill toggle (`28 passed` in `pytest`).
 - Implemented **M3.5** (`ADR-010`): Removed numeric input spinners + wheel scroll, added `Minutes | Hours` unit selector, 10s visibility-gated live dashboard sync, real-time Time-Limit goal & streak parity, Weekly/Monthly Time-Evolution Chart (`GET /api/usage/history`), and custom categories with 5-category cap (`GET/POST /api/categories`, `26 passed` in `pytest`).

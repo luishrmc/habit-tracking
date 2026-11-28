@@ -40,8 +40,9 @@ Before planning or editing any source file:
    - Run `python3 .agents/hooks/boundary_guard.py check --agent <name>` after worker edits.
    - Run `.venv/bin/pytest -v` via `test-runner-agent` (or `.agents/hooks/loop_guard.py tick <task> pytest <errfile>` on failure).
    - Failures route directly back to the responsible developer sub-agent (`backend-agent` / `frontend-agent`) up to `max_iterations = 8` or `stagnation_cycles = 3`.
-3. **Outer Loop (Adversarial Critique)**:
+3. **Outer Loop (Adversarial & Design Critique)**:
    - Once deterministic tests pass, `critic-agent` (read-only, `HIGH` thinking) audits code quality, API-to-frontend contracts, date/DB invariants, and test coverage, returning strict JSON `APPROVE` or `REJECT` with `veto_reasons`.
+   - For UI edits (`frontend/**`), run the **Design Consistency Critique Gate** (`python3 .agents/hooks/design_audit_gate.py`, capped at `N <= 5` iterations) via `ui-design-architect` to verify CSS token reuse, unified row layouts, zero unstyled native `<select>` elements, and styled pop-out windows before exiting the loop.
 
 ### Gate 3: `POST-TASK RETRO & MEMORY GATE`
 1. Update `utils/memory/modules/<module>.md` digests (`python3 .agents/hooks/memory_check.py --update <module>`).
@@ -56,6 +57,7 @@ Before planning or editing any source file:
 | `planner-architect-agent` | `HIGH` | Requirements grill, specs, milestone & ADR drafting | `utils/plan/**`, `utils/memory/decisions.md` |
 | `backend-agent` | `MEDIUM` | FastAPI, SQLite, Pydantic, streak engine, seeder | `backend/**`, `utils/memory/modules/backend.md`, `utils/memory/handoff/*` |
 | `frontend-agent` | `MEDIUM` | HTML/CSS/JS, Chart.js, relative `/api/...` client | `frontend/**`, `utils/memory/modules/frontend.md`, `utils/memory/handoff/*` |
+| `ui-design-architect` | `HIGH` | Design system tokens, unified rows, custom selects, PiP styling | `frontend/**`, `utils/memory/modules/frontend.md`, `utils/memory/handoff/*` |
 | `test-runner-agent` | `MEDIUM` | Pytest unit/integration suites and test execution | `tests/**`, `out/**`, `utils/memory/modules/tests.md`, `utils/memory/handoff/*` |
 | `critic-agent` | `HIGH` | Read-only adversarial reviewer (`APPROVE` / `REJECT` JSON) | None (`read-only`) |
 

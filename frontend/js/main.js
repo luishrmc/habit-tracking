@@ -19,6 +19,7 @@ import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } fro
 import {
     initPomodoro,
     isMiniViewMode,
+    openPomodoroPopout,
     resetPomodoro,
     selectPomodoroHabit,
     togglePomodoroCollapse,
@@ -31,6 +32,7 @@ import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/
 import { renderKPIs } from './ui/kpis.js';
 import { renderMatrix } from './ui/matrix.js';
 import { closeModal, openModal, renderCategorySelect, renderModalPickers, syncHabitTypeFields } from './ui/modal.js';
+import { initCustomSelects } from './ui/select.js';
 import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js';
 
 function renderCategoryFilterBar() {
@@ -478,7 +480,7 @@ function bindEvents() {
         } else if (action === 'toggle-pomodoro-sound') {
             togglePomodoroSound();
         } else if (action === 'open-mini-window') {
-            window.open('/?view=mini', 'orbit-pomodoro', 'width=360,height=340');
+            openPomodoroPopout();
         } else if (action === 'open-full-dashboard') {
             window.open(`${window.location.origin}/`, '_blank', 'noopener');
         } else if (action === 'save-inline-category') {
@@ -556,6 +558,7 @@ window.addEventListener('DOMContentLoaded', () => {
         if (main) main.classList.add('hidden');
     }
     initPomodoro(refreshDashboard);
+    initCustomSelects();
     renderCategoryFilterBar();
     bindEvents();
     refreshDashboard();

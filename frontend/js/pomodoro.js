@@ -344,6 +344,56 @@ export function togglePomodoroSound() {
     renderPomodoroUI();
 }
 
+let activePipWindow = null;
+
+function cloneDocumentStyles(targetDoc) {
+    targetDoc.documentElement.className = document.documentElement.className;
+    document.querySelectorAll('link[rel="stylesheet"], style').forEach(node => {
+        targetDoc.head.appendChild(node.cloneNode(true));
+    });
+    document.querySelectorAll('script[src*="tailwindcss"]').forEach(node => {
+        const s = targetDoc.createElement('script');
+        s.src = node.src;
+        targetDoc.head.appendChild(s);
+    });
+}
+
+export async function openPomodoroPopout() {
+    const expandedEl = document.getElementById('pomodoroExpanded');
+    const playerEl = document.getElementById('pomodoroPlayer');
+    if (!expandedEl || !playerEl) return;
+
+    if ('documentPictureInPicture' in window) {
+        if (activePipWindow && !activePipWindow.closed) {
+            activePipWindow.focus();
+            return;
+        }
+        try {
+            const pipWin = await window.documentPictureInPicture.requestWindow({
+                width: 340,
+                height: 300,
+                disallowReturnToOpener: true
+            });
+            activePipWindow = pipWin;
+            cloneDocumentStyles(pipWin.document);
+            pipWin.document.body.className =
+                'm-0 p-3 overflow-hidden bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans flex items-center justify-center min-h-screen';
+            pipWin.document.body.appendChild(expandedEl);
+
+            pipWin.addEventListener('pagehide', () => {
+                playerEl.prepend(expandedEl);
+                activePipWindow = null;
+                renderPomodoroUI();
+            });
+            return;
+        } catch (_e) {
+            // Fallback to standalone ?view=mini window below
+        }
+    }
+
+    window.open('/?view=mini', 'orbit-pomodoro', 'width=360,height=340');
+}
+
 export function initPomodoro(onSync) {
     onSyncCallback = onSync;
     loadPersistedState();

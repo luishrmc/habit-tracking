@@ -2,7 +2,7 @@
 
 ## Current Phase
 - **Active Milestone**: `Complete — All planned milestones (M1–M4) shipped`
-- **Last Completed**: `M4.2 — Docker Packaging & Standalone Pomodoro Mini-Window (ADR-012)` (28/28 `pytest` passing, Docker container verified)
+- **Last Completed**: `M4.3 — UI Design Architect, Design Audit Gate & UI Refinements (ADR-013)` (28/28 `pytest` passing, Design Audit Gate passing, Docker container rebuilt)
 
 ## Next Actions
 1. Ready for ongoing feature requests or maintenance.

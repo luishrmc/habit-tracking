@@ -71,3 +71,11 @@
   - `Dockerfile` (`python:3.12-slim`, `uvicorn backend.main:app --host 0.0.0.0 --port 8000`) + `.dockerignore` excluding `.git/`, `.venv/`, `*.db`, `extension/`, `out/`.
   - `docker-compose.yml` binds `127.0.0.1:8000:8000`, mounts `${HOME}/.local/share/habit-tracking:/data` (`DB_PATH=/data/habits.db`), `/etc/localtime:/etc/localtime:ro`, `/etc/timezone:/etc/timezone:ro`, runs as `user: "${UID:-1000}:${GID:-1000}"`, and sets `restart: unless-stopped`.
   - `/?view=mini` renders `#pomodoroPlayer` standalone (launched via `google-chrome --app=http://127.0.0.1:8000/?view=mini`) and syncs with the full dashboard via `localStorage` `storage` events and `/api/focus/sync`.
+
+## ADR-013: UI Design Architect, Design Consistency Gate & UI Refinements (M4.3)
+- **Context**: Enforce visual consistency, custom dropdowns, unified time-based habit rows, and styled Document Picture-in-Picture mini-windows across `frontend/`.
+- **Decision**:
+  - Added `ui-design-architect` agent (`.agents/agents/ui-design-architect.md`), `design-system-audit` & `ui-component-refinement` skills (`.agents/skills/`), and `design_audit_gate.py` integrated into `stop_test_gate.py` (`design_max_iterations: 5`).
+  - Defined `--orbit-*` CSS tokens in `frontend/styles.css` and built `frontend/js/ui/select.js` (progressive `appearance: base-select` + keyboard-accessible `.orbit-dropdown` enhancement for all `<select class="orbit-select">`).
+  - Unified `limit` and `focus_timer` rows in `frontend/js/ui/matrix.js` via `renderDurationDayCell` and `renderTimeGoalCell` with subtle semantic pills (`Limit` vs `Focus`).
+  - Upgraded `openPomodoroPopout()` in `frontend/js/pomodoro.js` to use `documentPictureInPicture.requestWindow({ disallowReturnToOpener: true })` with full stylesheet/theme cloning and `pagehide` dock-back.

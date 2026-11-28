@@ -14,6 +14,7 @@
   },
   "limits": {
     "max_iterations": 8,
+    "design_max_iterations": 5,
     "stagnation_cycles": 3,
     "handoff_max_lines": 50,
     "digest_max_lines": 60,
@@ -88,6 +89,20 @@
         "utils/memory/handoff/*"
       ],
       "skills": ["frontend-chartjs", "memory-protocol"]
+    },
+    {
+      "name": "ui-design-architect",
+      "definition": ".agents/agents/ui-design-architect.md",
+      "role": "UI/Design System specialist: CSS tokens, layout symmetry, custom selects, and styled pop-outs",
+      "model": "Gemini 4 Hydrogen",
+      "thinking_level": "HIGH",
+      "tools_allowed": ["read_file", "write_file", "edit_file", "run_command"],
+      "write": [
+        "frontend/**",
+        "utils/memory/modules/frontend.md",
+        "utils/memory/handoff/*"
+      ],
+      "skills": ["design-system-audit", "ui-component-refinement", "frontend-chartjs", "memory-protocol"]
     },
     {
       "name": "test-runner-agent",

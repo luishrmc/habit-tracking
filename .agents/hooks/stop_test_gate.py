@@ -54,6 +54,27 @@ def main() -> int:
         )
         return 0
 
+    if any(path.startswith("frontend/") for path in dirty):
+        design_gate = ROOT / ".agents" / "hooks" / "design_audit_gate.py"
+        if design_gate.exists():
+            dproc = subprocess.run(
+                [sys.executable, str(design_gate)],
+                cwd=str(ROOT),
+                capture_output=True,
+                text=True,
+                timeout=10,
+            )
+            if dproc.returncode != 0:
+                print(
+                    json.dumps(
+                        {
+                            "decision": "continue",
+                            "reason": f"Design Consistency Critique Gate failed:\n{dproc.stderr.strip()}",
+                        }
+                    )
+                )
+                return 0
+
     DIRTY_FILE.unlink(missing_ok=True)
     print(json.dumps({"decision": "allow"}))
     return 0
