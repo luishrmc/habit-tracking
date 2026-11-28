@@ -63,7 +63,7 @@ function renderPomodoroCard() {
     const isBreak = pomoState.phase === 'break';
     const isRunning = pomoState.status === 'running';
     const badge = document.getElementById('pomoPhaseBadge');
-    badge.textContent = isBreak ? 'Break' : 'Focus';
+    badge.textContent = isBreak ? (pomoState.status === 'idle' ? 'Ready for Break' : 'Break') : 'Focus';
     badge.className = isBreak ? 'phase-badge break' : 'phase-badge';
 
     const select = document.getElementById('pomoHabitSelect');
@@ -97,7 +97,9 @@ function renderPomodoroCard() {
     const elapsedInBlock = Math.max(0, (pomoState.block_duration_seconds || 0) - remaining);
     startBtn.textContent = isRunning
         ? 'Pause'
-        : (pomoState.status === 'paused' || elapsedInBlock > 0 ? 'Resume' : 'Start');
+        : (pomoState.status === 'paused' || elapsedInBlock > 0
+            ? 'Resume'
+            : (isBreak ? 'Start Break' : 'Start Focus'));
 }
 
 async function fetchPomodoro(path = '/api/pomodoro/state', method = 'GET', body = null) {

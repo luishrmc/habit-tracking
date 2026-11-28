@@ -1168,36 +1168,19 @@ def _reconcile_pomodoro(
                         row["block_duration_seconds"]
                     )
                 break_secs = int(habit["pomodoro_break_minutes"] or 5) * 60 if habit else 5 * 60
-                break_end_ts = int(row["target_end_ts"]) + break_secs * 1000
-                if break_end_ts > now_ms:
-                    conn.execute(
-                        """
-                        UPDATE pomodoro_state
-                        SET phase = 'break', status = 'running', target_end_ts = ?,
-                            remaining_seconds = ?, block_duration_seconds = ?, updated_at = ?
-                        WHERE id = 1
-                        """,
-                        (
-                            break_end_ts,
-                            math.ceil((break_end_ts - now_ms) / 1000),
-                            break_secs,
-                            datetime.now().isoformat(timespec="seconds"),
-                        ),
-                    )
-                else:
-                    next_block = _compute_focus_block_seconds(
-                        habit,
-                        today_map.get(int(habit["id"]), 0) if habit else 0,
-                    )
-                    conn.execute(
-                        """
-                        UPDATE pomodoro_state
-                        SET phase = 'focus', status = 'idle', target_end_ts = NULL,
-                            remaining_seconds = ?, block_duration_seconds = ?, updated_at = ?
-                        WHERE id = 1
-                        """,
-                        (next_block, next_block, datetime.now().isoformat(timespec="seconds")),
-                    )
+                conn.execute(
+                    """
+                    UPDATE pomodoro_state
+                    SET phase = 'break', status = 'idle', target_end_ts = NULL,
+                        remaining_seconds = ?, block_duration_seconds = ?, updated_at = ?
+                    WHERE id = 1
+                    """,
+                    (
+                        break_secs,
+                        break_secs,
+                        datetime.now().isoformat(timespec="seconds"),
+                    ),
+                )
             else:
                 next_block = _compute_focus_block_seconds(
                     habit,
@@ -1317,7 +1300,7 @@ def start_pomodoro(
         return _build_pomodoro_response(row, focus_rows, today_map, now_ms)
 
     switched = row["habit_id"] != target_habit_id
-    if row["status"] == "idle" or switched or int(row["remaining_seconds"]) <= 0:
+    if switched or int(row["remaining_seconds"]) <= 0:
         block_secs = _compute_focus_block_seconds(habit, today_map.get(target_habit_id, 0))
         remaining = block_secs
         phase = "focus"

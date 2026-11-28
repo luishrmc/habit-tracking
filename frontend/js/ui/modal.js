@@ -1,4 +1,4 @@
-import { CATEGORIES, COLOR_PALETTES, EMOJI_OPTIONS } from '../config.js';
+import { CATEGORIES, COLOR_PALETTES, EMOJI_OPTIONS, HABIT_ICONS } from '../config.js';
 import { state } from '../state.js';
 import { escapeHtml } from './toast.js';
 
@@ -151,8 +151,9 @@ export function renderCategorySelect() {
 
 export function renderModalPickers() {
     const emojiContainer = document.getElementById('emojiPicker');
-    emojiContainer.innerHTML = EMOJI_OPTIONS.map(emoji => `
+    emojiContainer.innerHTML = HABIT_ICONS.map(({ emoji, label }) => `
         <button type="button" data-action="select-emoji" data-emoji="${emoji}"
+            title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"
             class="h-9 rounded-xl flex items-center justify-center text-base transition border ${state.selectedEmoji === emoji ? 'border-brand-500 bg-brand-500/15 scale-105' : 'border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'}">
             ${emoji}
         </button>
@@ -161,6 +162,7 @@ export function renderModalPickers() {
     const colorContainer = document.getElementById('colorPicker');
     colorContainer.innerHTML = Object.entries(COLOR_PALETTES).map(([key, pal]) => `
         <button type="button" data-action="select-color" data-color="${key}"
+            title="${escapeHtml(pal.name)}" aria-label="${escapeHtml(pal.name)}"
             class="w-7 h-7 rounded-full ${pal.bg} flex items-center justify-center transition transform ${state.selectedColor === key ? 'ring-2 ring-offset-2 ring-brand-500 dark:ring-offset-slate-900 scale-110' : 'opacity-75 hover:opacity-100'}">
             ${state.selectedColor === key ? '<i data-lucide="check" class="w-3.5 h-3.5 text-white stroke-[3]"></i>' : ''}
         </button>

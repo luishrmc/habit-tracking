@@ -8,6 +8,14 @@
     --orbit-muted: #64748b;
     --orbit-accent: #4f46e5;
     --orbit-accent-soft: rgba(99, 102, 241, 0.12);
+    --orbit-accent-indigo: #6366f1;
+    --orbit-accent-emerald: #10b981;
+    --orbit-accent-amber: #f59e0b;
+    --orbit-accent-sky: #0ea5e9;
+    --orbit-accent-rose: #f43f5e;
+    --orbit-accent-teal: #14b8a6;
+    --orbit-accent-coral: #f97316;
+    --orbit-accent-violet: #8b5cf6;
     --orbit-radius-md: 0.75rem;
     --orbit-radius-lg: 1rem;
     --orbit-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12);
@@ -223,4 +231,27 @@ body.orbit-pip {
     height: 100%;
     overflow: hidden;
     background-color: var(--orbit-surface);
+}
+
+[data-drag-handle="mini-window"] {
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+}
+
+[data-drag-handle="mini-window"]:active,
+.orbit-mini-dragging [data-drag-handle="mini-window"] {
+    cursor: grabbing;
+}
+
+#pomodoroPlayer.orbit-mini-floating {
+    position: fixed;
+    right: auto;
+    bottom: auto;
+    z-index: 50;
+}
+
+#pomodoroPlayer.orbit-mini-floating #pomodoroExpanded {
+    border-color: var(--orbit-accent);
+    box-shadow: var(--orbit-shadow), 0 0 0 1px var(--orbit-accent-soft);
 }

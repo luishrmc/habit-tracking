@@ -17,6 +17,7 @@ import { renderStreakComparisonChart, renderTimeEvolutionChart, renderWeeklyBarC
 import { CATEGORIES } from './config.js';
 import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js';
 import {
+    dismissPomodoroAlert,
     initPomodoro,
     isMiniViewMode,
     openPomodoroPopout,
@@ -492,6 +493,8 @@ function bindEvents() {
             togglePomodoroSound();
         } else if (action === 'open-mini-window') {
             openPomodoroPopout();
+        } else if (action === 'dismiss-pomodoro-alert') {
+            dismissPomodoroAlert();
         } else if (action === 'open-full-dashboard') {
             window.open(`${window.location.origin}/`, '_blank', 'noopener');
         } else if (action === 'save-inline-category') {

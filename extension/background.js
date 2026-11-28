@@ -154,7 +154,30 @@ async function syncWithBackend() {
             await chrome.storage.local.set({ pendingDeltas: {} });
         }
         await fetchTrackedHabitsFromApi();
-        await fetch(`${API_BASE}/api/pomodoro/state?today=${encodeURIComponent(toLocalDateKey())}`);
+        const pomoResp = await fetch(`${API_BASE}/api/pomodoro/state?today=${encodeURIComponent(toLocalDateKey())}`);
+        if (pomoResp.ok) {
+            const pomoData = await pomoResp.json();
+            const { lastPomodoroStatus = null, lastPomodoroPhase = null } = await chrome.storage.local.get([
+                'lastPomodoroStatus',
+                'lastPomodoroPhase'
+            ]);
+            if (lastPomodoroStatus === 'running' && pomoData.status === 'idle') {
+                const completedFocus = lastPomodoroPhase === 'focus' || pomoData.phase === 'break';
+                const message = completedFocus
+                    ? 'Focus complete! Ready for Break.'
+                    : 'Break complete! Ready for Focus.';
+                chrome.notifications.create(`orbit-pomo-${Date.now()}`, {
+                    type: 'basic',
+                    iconUrl: 'icons/icon128.png',
+                    title: 'Habit Orbit',
+                    message
+                });
+            }
+            await chrome.storage.local.set({
+                lastPomodoroStatus: pomoData.status || null,
+                lastPomodoroPhase: pomoData.phase || null
+            });
+        }
         await chrome.storage.local.set({
             lastSyncAt: new Date().toISOString(),
             lastError: null

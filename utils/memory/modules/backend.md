@@ -4,7 +4,7 @@ status: verified
 sources:
   - backend/database.py sha256=77ae051a28dd780407378e7c6d1ded6d4f5e46002382a8653fcf44674b778619
   - backend/models.py sha256=ffda662ffe8b4da85863c60d1f2efb2d56832ec7d98a619b9c8c58798a343b71
-  - backend/main.py sha256=efea890f9624f8a82f8708382de3a25f9a4169b3c3a7212abf9a449dd9537910
+  - backend/main.py sha256=392070f5011906386e19de297a902b662d80945e6325dc3fa0e0214fcb44cc34
   - backend/seed.py sha256=9fdd9a715e75a560152aadec80294db2dcdd2fd665efec79211aebe9d4d7d350
 gates_passed: [pytest]
 ---

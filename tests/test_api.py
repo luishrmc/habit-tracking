@@ -536,15 +536,38 @@ def test_shared_pomodoro_state_lifecycle_and_cors(client: TestClient, monkeypatc
     assert paused["today_focus_seconds"] == 60
     assert paused["completed"] is False
 
-    # Resume and advance past remaining 240s -> completes focus block, transitions to break, marks habit done.
+    # Resume and advance past remaining 240s -> completes focus block, transitions to idle break, marks habit done.
     resumed = client.post("/api/pomodoro/start", json={"habit_id": hid, "today": "2026-11-28"}).json()
     assert resumed["status"] == "running"
     now_sec[0] += 245.0
     rolled = client.get("/api/pomodoro/state", params={"today": "2026-11-28"}).json()
     assert rolled["phase"] == "break"
-    assert rolled["status"] == "running"
+    assert rolled["status"] == "idle"
+    assert rolled["target_end_ts"] is None
+    assert rolled["remaining_seconds"] == 300
+    assert rolled["block_duration_seconds"] == 300
     assert rolled["today_focus_seconds"] == 300
     assert rolled["completed"] is True
+
+    # Advancing time while idle does NOT auto-start or complete Break.
+    now_sec[0] += 120.0
+    still_idle = client.get("/api/pomodoro/state", params={"today": "2026-11-28"}).json()
+    assert still_idle["phase"] == "break"
+    assert still_idle["status"] == "idle"
+    assert still_idle["remaining_seconds"] == 300
+
+    # Explicit POST /api/pomodoro/start starts the pending Break phase.
+    break_started = client.post("/api/pomodoro/start", json={"habit_id": hid, "today": "2026-11-28"}).json()
+    assert break_started["phase"] == "break"
+    assert break_started["status"] == "running"
+    assert break_started["remaining_seconds"] == 300
+
+    # Advancing past Break duration transitions back to idle Focus.
+    now_sec[0] += 305.0
+    break_done = client.get("/api/pomodoro/state", params={"today": "2026-11-28"}).json()
+    assert break_done["phase"] == "focus"
+    assert break_done["status"] == "idle"
+    assert break_done["target_end_ts"] is None
 
     habits_done = client.get("/api/habits", params={"today": "2026-11-28"}).json()
     assert habits_done[0]["completed_dates"] == ["2026-11-28"]

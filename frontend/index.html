@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#0b0f19">
     <title>Habit Orbit — Daily Habit &amp; Streak Tracker</title>
+    <link rel="icon" type="image/svg+xml" href="favicon.svg">
     <link rel="manifest" href="manifest.webmanifest">
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
@@ -42,8 +43,13 @@
     <header class="sticky top-0 z-30 backdrop-blur-md bg-white/80 dark:bg-slate-900/80 border-b border-slate-200/80 dark:border-slate-800/80">
         <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
             <div class="flex items-center gap-3">
-                <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-purple-500 flex items-center justify-center shadow-lg shadow-brand-500/25 text-white">
-                    <i data-lucide="flame" class="w-6 h-6"></i>
+                <div class="w-10 h-10 rounded-xl bg-slate-900 border border-slate-800 flex items-center justify-center shadow-lg shadow-brand-500/20 overflow-hidden" aria-hidden="true">
+                    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" class="w-9 h-9">
+                        <rect width="32" height="32" rx="8" fill="#0f172a"/>
+                        <path d="M25.2 12.6A9.8 9.8 0 1 1 20.5 7.3" stroke="#6366f1" stroke-width="2.4" stroke-linecap="round"/>
+                        <circle cx="23.5" cy="8.5" r="2.2" fill="#10b981"/>
+                        <path d="M11.5 16.3L14.7 19.5L20.8 13.2" stroke="#10b981" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg>
                 </div>
                 <div>
                     <div class="flex items-center gap-2">
@@ -393,12 +399,12 @@
 
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Pick an Icon</label>
-                    <div id="emojiPicker" class="grid grid-cols-8 gap-1.5"></div>
+                    <div id="emojiPicker" class="grid grid-cols-6 gap-1.5"></div>
                 </div>
 
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Accent Color</label>
-                    <div id="colorPicker" class="flex items-center gap-2.5"></div>
+                    <div id="colorPicker" class="flex flex-wrap items-center gap-2.5"></div>
                 </div>
 
                 <div class="pt-3 flex items-center justify-end gap-2 border-t border-slate-200 dark:border-slate-800">
@@ -446,16 +452,30 @@
     <!-- Floating Pomodoro Mini-Player -->
     <aside id="pomodoroPlayer" class="fixed bottom-5 right-5 z-40 hidden">
         <div id="pomodoroExpanded" class="w-72 sm:w-80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-4 space-y-3">
-            <div id="pomodoroBrandStrip" class="hidden items-center justify-between pb-2 border-b border-slate-200/70 dark:border-slate-800/80">
+            <div id="pomodoroBrandStrip" data-drag-handle="mini-window" class="flex items-center justify-between pb-2 border-b border-slate-200/70 dark:border-slate-800/80" title="Drag to move Focus Timer">
                 <span class="text-[11px] font-bold tracking-wider uppercase text-slate-600 dark:text-slate-300 flex items-center gap-2">
-                    <span class="w-5 h-5 rounded-md bg-gradient-to-tr from-brand-600 to-purple-500 flex items-center justify-center text-white shadow-sm">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="w-3.5 h-3.5" aria-hidden="true">
-                            <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+                    <span class="w-5 h-5 rounded-md overflow-hidden flex items-center justify-center shadow-sm" aria-hidden="true">
+                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" class="w-5 h-5">
+                            <rect width="32" height="32" rx="8" fill="#0f172a"/>
+                            <path d="M25.2 12.6A9.8 9.8 0 1 1 20.5 7.3" stroke="#6366f1" stroke-width="2.4" stroke-linecap="round"/>
+                            <circle cx="23.5" cy="8.5" r="2.2" fill="#10b981"/>
+                            <path d="M11.5 16.3L14.7 19.5L20.8 13.2" stroke="#10b981" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
                         </svg>
                     </span>
                     Habit Orbit
                 </span>
                 <span class="text-[10px] font-medium text-slate-400">Focus Timer</span>
+            </div>
+            <div id="pomodoroAlertBanner" class="hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 space-y-2" role="status" aria-live="polite">
+                <p id="pomodoroAlertText" class="text-xs font-semibold text-emerald-700 dark:text-emerald-300"></p>
+                <div class="flex items-center gap-2">
+                    <button id="pomodoroAlertActionBtn" type="button" data-action="toggle-pomodoro-run" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition">
+                        Start Break
+                    </button>
+                    <button type="button" data-action="dismiss-pomodoro-alert" class="px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-semibold transition">
+                        Dismiss
+                    </button>
+                </div>
             </div>
             <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
@@ -465,7 +485,7 @@
                     </button>
                 </div>
                 <div class="flex items-center gap-1">
-                    <button id="pomodoroPopoutBtn" type="button" data-action="open-mini-window" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800" title="Open Standalone Mini-Window">
+                    <button id="pomodoroPopoutBtn" type="button" data-action="open-mini-window" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800" title="Float / Dock Mini-Window">
                         <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
                     </button>
                     <button id="pomodoroMinimizeBtn" type="button" data-action="toggle-pomodoro-collapse" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800" title="Minimize">
