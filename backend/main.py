@@ -867,38 +867,52 @@ def get_tracked_domains(
 
 @app.get("/api/usage/history", response_model=TimeEvolutionResponse)
 def get_usage_history(
-    habit_id: int = Query(..., description="Time-limit habit ID"),
+    habit_id: int = Query(..., description="Time-limit or focus-timer habit ID"),
     today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
     period: Literal["week", "month"] = Query(default="week"),
     week_offset: int = Query(default=0, le=0),
     month_offset: int = Query(default=0, le=0),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> TimeEvolutionResponse:
-    """Return daily time spent vs. limit threshold for a selected time-limit habit."""
+    """Return daily time spent vs. threshold for a selected limit or focus_timer habit."""
     today_key, ref_date = _parse_today_param(today)
     row = conn.execute(
-        "SELECT id, name, emoji, habit_type, max_minutes_per_day, limit_unit FROM habits WHERE id = ? AND archived_at IS NULL",
+        """
+        SELECT id, name, emoji, habit_type, max_minutes_per_day, target_minutes_per_day, limit_unit
+        FROM habits
+        WHERE id = ? AND archived_at IS NULL
+        """,
         (habit_id,),
     ).fetchone()
-    if row is None or row["habit_type"] != "limit" or not row["max_minutes_per_day"]:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Time-limit habit not found.")
+    if row is None or row["habit_type"] not in ("limit", "focus_timer"):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Time-tracking habit not found.")
+
+    is_focus = row["habit_type"] == "focus_timer"
+    raw_threshold = row["target_minutes_per_day"] if is_focus else row["max_minutes_per_day"]
+    if not raw_threshold or int(raw_threshold) <= 0:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Time-tracking habit threshold not configured.")
 
     period_days = _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
-    usage_by_date = _fetch_usage_by_habit(conn, [habit_id]).get(habit_id, {})
-    max_mins = int(row["max_minutes_per_day"])
-    max_secs = max_mins * 60
+    secs_by_date = (
+        _fetch_focus_by_habit(conn, [habit_id]).get(habit_id, {})
+        if is_focus
+        else _fetch_usage_by_habit(conn, [habit_id]).get(habit_id, {})
+    )
+    threshold_mins = int(raw_threshold)
+    threshold_secs = threshold_mins * 60
 
     points: list[TimeEvolutionPoint] = []
     for idx, day_obj in enumerate(period_days):
         day_key = day_obj.isoformat()
-        secs = usage_by_date.get(day_key, 0)
+        secs = secs_by_date.get(day_key, 0)
         points.append(
             TimeEvolutionPoint(
                 date=day_key,
                 day_label=str(day_obj.day) if period == "month" else SHORT_DAY_NAMES[idx],
                 seconds_spent=secs,
                 minutes_spent=round(secs / 60, 1),
-                exceeded=secs > max_secs,
+                exceeded=False if is_focus else (secs > threshold_secs),
+                met_target=(secs >= threshold_secs) if is_focus else False,
                 is_future=day_key > today_key,
             )
         )
@@ -907,8 +921,10 @@ def get_usage_history(
         habit_id=row["id"],
         name=row["name"],
         emoji=row["emoji"],
+        habit_type=row["habit_type"],
         limit_unit=row["limit_unit"] or "minutes",
-        max_minutes_per_day=max_mins,
+        max_minutes_per_day=threshold_mins,
+        target_minutes_per_day=threshold_mins if is_focus else None,
         period=period,
         points=points,
     )

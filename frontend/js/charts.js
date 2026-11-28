@@ -185,18 +185,21 @@ export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
     const canvas = document.getElementById('timeEvolutionChart');
     if (!canvas) return;
     const theme = getChartThemeColors();
+    const isFocus = evolution.habit_type === 'focus_timer';
     const isHours = evolution.limit_unit === 'hours';
     const unitSuffix = isHours ? 'h' : 'm';
     const divisor = isHours ? 60 : 1;
 
     const labels = evolution.points.map(p => p.day_label);
     const values = evolution.points.map(p => (p.is_future ? 0 : Number((p.minutes_spent / divisor).toFixed(2))));
-    const limitVal = Number((evolution.max_minutes_per_day / divisor).toFixed(2));
+    const thresholdMinutes = evolution.target_minutes_per_day ?? evolution.max_minutes_per_day ?? 0;
+    const limitVal = Number((thresholdMinutes / divisor).toFixed(2));
     const thresholdSeries = evolution.points.map(() => limitVal);
+    const thresholdLabel = isFocus ? 'Daily Target' : 'Daily Limit';
     const colors = evolution.points.map(p => {
         if (p.is_future) return 'rgba(148, 163, 184, 0.2)';
-        if (p.exceeded) return '#f43f5e';
-        return '#10b981';
+        if (isFocus) return p.met_target ? '#10b981' : '#6366f1';
+        return p.exceeded ? '#f43f5e' : '#10b981';
     });
 
     if (!timeEvoChartInstance) {
@@ -214,7 +217,7 @@ export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
                     },
                     {
                         type: 'line',
-                        label: 'Daily Limit',
+                        label: thresholdLabel,
                         data: thresholdSeries,
                         borderColor: '#f59e0b',
                         borderDash: [6, 4],
@@ -254,6 +257,7 @@ export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
         timeEvoChartInstance.data.datasets[0].backgroundColor = colors;
         timeEvoChartInstance.data.datasets[0].borderRadius = evolution.period === 'month' ? 4 : 8;
         timeEvoChartInstance.data.datasets[0].maxBarThickness = evolution.period === 'month' ? 14 : 38;
+        timeEvoChartInstance.data.datasets[1].label = thresholdLabel;
         timeEvoChartInstance.data.datasets[1].data = thresholdSeries;
         timeEvoChartInstance.options.plugins.legend.labels.color = theme.tick;
         timeEvoChartInstance.options.plugins.tooltip.callbacks.label = ctx =>

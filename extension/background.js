@@ -247,28 +247,6 @@ chrome.idle.onStateChanged.addListener(async newState => {
     }
 });
 
-async function openOrFocusCompanionWindow() {
-    const widgetUrl = chrome.runtime.getURL('widget.html');
-    const existingTabs = await chrome.tabs.query({ url: widgetUrl });
-    if (existingTabs.length > 0) {
-        const tab = existingTabs[0];
-        if (typeof tab.windowId === 'number') {
-            await chrome.windows.update(tab.windowId, { focused: true });
-        }
-        if (typeof tab.id === 'number') {
-            await chrome.tabs.update(tab.id, { active: true });
-        }
-        return { ok: true, windowId: tab.windowId };
-    }
-    const created = await chrome.windows.create({
-        url: widgetUrl,
-        type: 'popup',
-        width: 360,
-        height: 520
-    });
-    return { ok: true, windowId: created ? created.id : null };
-}
-
 async function openOrFocusDashboardTab() {
     const existingTabs = await chrome.tabs.query({
         url: [
@@ -294,20 +272,6 @@ async function openOrFocusDashboardTab() {
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg && msg.type === 'SYNC_NOW') {
         syncWithBackend().then(() => sendResponse({ ok: true }));
-        return true;
-    }
-    if (
-        msg &&
-        (msg.type === 'OPEN_COMPANION_WINDOW' ||
-            msg.type === 'OPEN_MINI_POPUP' ||
-            msg.type === 'ORBIT_OPEN_MINI_POPUP')
-    ) {
-        openOrFocusCompanionWindow()
-            .then(res => sendResponse(res))
-            .catch(err => sendResponse({
-                ok: false,
-                error: err && err.message ? err.message : 'Failed to open companion window'
-            }));
         return true;
     }
     if (msg && msg.type === 'OPEN_ORBIT_DASHBOARD') {

@@ -179,12 +179,6 @@ async function renderPopup() {
     }
 }
 
-document.getElementById('openCompanionBtn')?.addEventListener('click', () => {
-    chrome.runtime.sendMessage({ type: 'OPEN_COMPANION_WINDOW' }, () => {
-        void chrome.runtime.lastError;
-    });
-});
-
 document.getElementById('syncBtn').addEventListener('click', () => {
     chrome.runtime.sendMessage({ type: 'SYNC_NOW' }, () => {
         renderPopup();

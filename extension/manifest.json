@@ -24,19 +24,6 @@
   "background": {
     "service_worker": "background.js"
   },
-  "content_scripts": [
-    {
-      "matches": [
-        "http://127.0.0.1:8000/*",
-        "http://localhost:8000/*",
-        "http://habit-orbit.localhost:8000/*"
-      ],
-      "js": [
-        "content_bridge.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
   "action": {
     "default_popup": "popup.html",
     "default_title": "Orbit Time Budgets",

@@ -20,7 +20,6 @@ import {
     dismissPomodoroAlert,
     initPomodoro,
     isMiniViewMode,
-    openCompanionWindow,
     openPomodoroPopout,
     resetPomodoro,
     selectPomodoroHabit,
@@ -135,20 +134,21 @@ function renderTimeEvolutionSection({ backgroundRefresh = false } = {}) {
     const monthBtn = document.getElementById('timeEvoMonthBtn');
     if (!pane || !select) return;
 
-    const limitHabits = state.habits.filter(h => h.habit_type === 'limit');
-    if (limitHabits.length === 0) {
+    const timeHabits = state.habits.filter(h => h.habit_type === 'limit' || h.habit_type === 'focus_timer');
+    if (timeHabits.length === 0) {
         pane.classList.add('hidden');
         return;
     }
     pane.classList.remove('hidden');
 
-    if (!limitHabits.some(h => h.id === state.timeEvoHabitId)) {
-        state.timeEvoHabitId = limitHabits[0].id;
+    if (!timeHabits.some(h => h.id === state.timeEvoHabitId)) {
+        state.timeEvoHabitId = timeHabits[0].id;
     }
 
-    const optionsHtml = limitHabits.map(h =>
-        `<option value="${h.id}" ${h.id === state.timeEvoHabitId ? 'selected' : ''}>${escapeHtml(h.emoji)} ${escapeHtml(h.name)}</option>`
-    ).join('');
+    const optionsHtml = timeHabits.map(h => {
+        const typeLabel = h.habit_type === 'limit' ? 'Limit' : 'Focus';
+        return `<option value="${h.id}" ${h.id === state.timeEvoHabitId ? 'selected' : ''}>${escapeHtml(h.emoji)} ${escapeHtml(h.name)} (${typeLabel})</option>`;
+    }).join('');
     if (select.dataset.renderedOptions !== optionsHtml) {
         select.dataset.renderedOptions = optionsHtml;
         select.innerHTML = optionsHtml;
@@ -181,11 +181,11 @@ async function refreshDashboard({ backgroundRefresh = false } = {}) {
         state.categories = categories;
         renderCategoryFilterBar();
 
-        const limitHabits = habits.filter(h => h.habit_type === 'limit');
-        if (limitHabits.length > 0) {
-            const targetId = limitHabits.some(h => h.id === state.timeEvoHabitId)
+        const timeHabits = habits.filter(h => h.habit_type === 'limit' || h.habit_type === 'focus_timer');
+        if (timeHabits.length > 0) {
+            const targetId = timeHabits.some(h => h.id === state.timeEvoHabitId)
                 ? state.timeEvoHabitId
-                : limitHabits[0].id;
+                : timeHabits[0].id;
             state.timeEvoHabitId = targetId;
             state.timeEvolution = await fetchTimeEvolution(
                 targetId,
@@ -498,8 +498,6 @@ function bindEvents() {
             togglePomodoroSound();
         } else if (action === 'open-mini-window') {
             openPomodoroPopout();
-        } else if (action === 'open-companion-window') {
-            openCompanionWindow();
         } else if (action === 'dismiss-pomodoro-alert') {
             dismissPomodoroAlert();
         } else if (action === 'open-full-dashboard') {
@@ -557,6 +555,27 @@ function bindEvents() {
     const typeSelect = document.getElementById('habitTypeInput');
     if (typeSelect) {
         typeSelect.addEventListener('change', syncHabitTypeFields);
+    }
+
+    const matrixScrollContainer = document.getElementById('matrixScrollContainer');
+    if (matrixScrollContainer) {
+        matrixScrollContainer.addEventListener(
+            'wheel',
+            event => {
+                if (
+                    matrixScrollContainer.scrollWidth > matrixScrollContainer.clientWidth &&
+                    Math.abs(event.deltaY) > Math.abs(event.deltaX) &&
+                    event.deltaY !== 0
+                ) {
+                    const prevScrollLeft = matrixScrollContainer.scrollLeft;
+                    matrixScrollContainer.scrollLeft += event.deltaY;
+                    if (matrixScrollContainer.scrollLeft !== prevScrollLeft) {
+                        event.preventDefault();
+                    }
+                }
+            },
+            { passive: false }
+        );
     }
 
     window.addEventListener('keydown', event => {

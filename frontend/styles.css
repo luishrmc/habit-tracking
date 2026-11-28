@@ -472,3 +472,42 @@ body.orbit-pip {
     opacity: 0.5;
     cursor: not-allowed;
 }
+
+.orbit-matrix-scroll {
+    scrollbar-width: auto;
+    scrollbar-color: var(--orbit-border) var(--orbit-surface);
+}
+
+.orbit-matrix-scroll::-webkit-scrollbar {
+    height: 12px;
+}
+
+.orbit-matrix-scroll::-webkit-scrollbar-track {
+    background: var(--orbit-surface);
+}
+
+.orbit-matrix-scroll::-webkit-scrollbar-thumb {
+    background: var(--orbit-border);
+    border-radius: 9999px;
+    border: 2px solid var(--orbit-surface);
+}
+
+.orbit-matrix-scroll::-webkit-scrollbar-thumb:hover,
+.orbit-matrix-scroll::-webkit-scrollbar-thumb:active {
+    background: var(--orbit-accent);
+}
+
+.orbit-sticky-header,
+.orbit-sticky-col {
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background-color: var(--orbit-surface);
+    border-right: 1px solid var(--orbit-border);
+    box-shadow: 4px 0 12px -4px rgba(15, 23, 42, 0.08);
+}
+
+.orbit-sticky-header {
+    z-index: 3;
+    background-color: var(--orbit-surface-alt);
+}

@@ -486,6 +486,29 @@ def test_focus_timer_strict_completion_and_hours_unit(client: TestClient) -> Non
         == 400
     )
 
+    # Time Tracking Evolution API supports focus_timer across week and month periods.
+    week_hist = client.get(
+        "/api/usage/history",
+        params={"habit_id": hid, "today": "2026-11-28", "period": "week"},
+    ).json()
+    assert week_hist["habit_type"] == "focus_timer"
+    assert week_hist["limit_unit"] == "hours"
+    assert week_hist["target_minutes_per_day"] == 60
+    assert len(week_hist["points"]) == 7
+    sat = next(p for p in week_hist["points"] if p["date"] == "2026-11-28")
+    assert sat["minutes_spent"] == 60.0
+    assert sat["met_target"] is True
+    assert sat["exceeded"] is False
+    mon = next(p for p in week_hist["points"] if p["date"] == "2026-11-23")
+    assert mon["met_target"] is False
+
+    month_hist = client.get(
+        "/api/usage/history",
+        params={"habit_id": hid, "today": "2026-11-28", "period": "month"},
+    ).json()
+    assert month_hist["habit_type"] == "focus_timer"
+    assert len(month_hist["points"]) == 30
+
 
 def test_shared_pomodoro_state_lifecycle_and_cors(client: TestClient, monkeypatch) -> None:
     """Shared Pomodoro API supports start, pause, reset, phase rollover completion, and .localhost CORS."""
@@ -579,15 +602,7 @@ def test_shared_pomodoro_state_lifecycle_and_cors(client: TestClient, monkeypatc
 
 
 def test_companion_widget_and_combined_payloads(client):
-    """Verify /widget.html, widget_core.js, and combined focus_timer + limit payloads."""
-    widget_resp = client.get("/widget.html")
-    assert widget_resp.status_code == 200
-    assert "js/widget.js" in widget_resp.text
-
-    core_resp = client.get("/js/widget_core.js")
-    assert core_resp.status_code == 200
-    assert "MiniWindowRegistry" in core_resp.text
-
+    """Verify combined focus_timer + limit payloads in /api/habits and /api/pomodoro/state."""
     focus_res = client.post(
         "/api/habits",
         json={

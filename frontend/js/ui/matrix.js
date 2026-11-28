@@ -294,12 +294,8 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         }
     }
 
-    const stickyColClass = isMonth
-        ? 'sticky left-0 z-10 bg-white dark:bg-slate-900'
-        : '';
-    const stickyHeaderClass = isMonth
-        ? 'sticky left-0 z-20 bg-slate-50 dark:bg-slate-950'
-        : '';
+    const stickyColClass = isMonth ? 'orbit-sticky-col' : '';
+    const stickyHeaderClass = isMonth ? 'orbit-sticky-header' : '';
 
     let headerHTML = `<th class="py-3.5 pl-5 pr-3 w-64 min-w-[14rem] ${stickyHeaderClass}">Habit &amp; Category</th>`;
     periodDays.forEach((d, idx) => {
@@ -308,7 +304,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         if (isMonth) {
             const dow = d.toLocaleDateString('en-US', { weekday: 'narrow' });
             headerHTML += `
-                <th class="py-2.5 px-1 text-center w-9 min-w-[2.25rem]">
+                <th data-header-day="${key}" class="py-2.5 px-1 text-center w-9 min-w-[2.25rem]">
                     <div class="inline-flex flex-col items-center px-1.5 py-0.5 rounded-lg ${isToday ? 'bg-brand-600 text-white shadow-sm' : ''}">
                         <span class="text-[9px] uppercase ${isToday ? 'text-brand-100' : 'text-slate-400'}">${dow}</span>
                         <span class="text-[11px] font-bold">${d.getDate()}</span>
@@ -465,5 +461,17 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
             </tr>
         `;
     }).join('');
+
+    if (isMonth && !patchInPlace) {
+        const scrollContainer = document.getElementById('matrixScrollContainer');
+        const todayHeader = headerRow.querySelector(`[data-header-day="${todayKey}"]`);
+        if (scrollContainer && todayHeader && scrollContainer.scrollWidth > scrollContainer.clientWidth) {
+            const stickyWidth = headerRow.querySelector('.orbit-sticky-header')?.offsetWidth || 224;
+            const visibleWidth = Math.max(0, scrollContainer.clientWidth - stickyWidth);
+            const targetLeft = todayHeader.offsetLeft - stickyWidth - visibleWidth / 2 + todayHeader.offsetWidth / 2;
+            scrollContainer.scrollLeft = Math.max(0, targetLeft);
+        }
+    }
+
     return { patchedInPlace: false, needsLucide: true };
 }

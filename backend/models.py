@@ -456,24 +456,27 @@ class CategoryResponse(BaseModel):
 
 
 class TimeEvolutionPoint(BaseModel):
-    """Single day usage vs. limit threshold for the Time-Evolution chart."""
+    """Single day usage/focus vs. threshold for the Time Tracking Evolution chart."""
 
     date: str
     day_label: str
     seconds_spent: int
     minutes_spent: float
     exceeded: bool
+    met_target: bool = False
     is_future: bool
 
 
 class TimeEvolutionResponse(BaseModel):
-    """Time-evolution dataset for a selected time-limit habit."""
+    """Time-evolution dataset for a selected time-limit or focus-timer habit."""
 
     habit_id: int
     name: str
     emoji: str
+    habit_type: Literal["limit", "focus_timer"] = "limit"
     limit_unit: Literal["minutes", "hours"] = "minutes"
     max_minutes_per_day: int
+    target_minutes_per_day: int | None = None
     period: Literal["week", "month"]
     points: list[TimeEvolutionPoint]
 

@@ -1,79 +1,77 @@
-# Iteration Contract: `iter-2026-11-28-05`
+# Current Iteration Contract (`iter-2026-11-28-06`)
 
-**Goal**: Fix white `"This week"` / `"This month"` / `"Today"` / `"Week"` / `"Month"` / `"Weekly"` / `"Monthly"` button styling in dark mode + harden the design-audit gate, and refactor the mini-window into a persistent out-of-page companion window (`extension/widget.html` + `frontend/widget.html`) powered by a shared `widget_core.js` (`MiniWindowRegistry` with `focus_timer` & `time_limit` adapters) and live backend sync.
-
----
-
-## Phase 1 Audit Findings
-
-### 1. White Button Backgrounds in Dark Mode & Design Audit Gate
-- **Root Cause**:
-  - `frontend/index.html` (L85) styles `#resetWeekBtn` ("Today" / "This Month") with `bg-brand-50 dark:bg-brand-950/60 ... border-brand-200 dark:border-brand-800`. However, `tailwind.config` (L24–33) only defines `brand` shades `50, 100, 400, 500, 600, 700` — `brand-950` and `brand-800` are undefined, so dark mode falls back to `bg-brand-50` (`#eef2ff`, near-white).
-  - `frontend/index.html` (L65, L68, L74, L80, L298, L299) and `frontend/js/main.js` (`renderViewModeToggle` L80–83, `renderTimeEvolutionSection` L155–158) hardcode `bg-white dark:bg-slate-700` / `hover:bg-white dark:hover:bg-slate-700` on the `Week`/`Month`, `Weekly`/`Monthly`, and period chevron buttons instead of using `--orbit-*` CSS custom properties.
-  - `.agents/hooks/design_audit_gate.py` does not currently flag `bg-white` on `<button>` elements or verify segmented-control CSS classes.
-- **Target**:
-  - Add `.orbit-segmented`, `.orbit-segmented-btn` (`.is-active`), `.orbit-nav-icon-btn`, and `.orbit-today-btn` in `frontend/styles.css` using `--orbit-surface`, `--orbit-surface-alt`, `--orbit-border`, `--orbit-text`, `--orbit-muted`, `--orbit-accent`, and `--orbit-accent-soft`.
-  - Apply these classes in `frontend/index.html` and `frontend/js/main.js` (removing `bg-white` and undefined `bg-brand-950/60` from all period/range/today buttons).
-  - Update `.agents/hooks/design_audit_gate.py` to fail if `<button` elements in `frontend/index.html` or button class strings in `frontend/js/main.js` use `bg-white` or `bg-brand-950`, and verify `.orbit-segmented` / `.orbit-today-btn` exist in `frontend/styles.css`.
-
-### 2. Multi-Client Duplication & Companion Window Architecture
-- **Current Duplication**:
-  - `frontend/js/pomodoro.js`, `extension/popup.js`, and `extension/mini.js` each re-implement `toLocalDateKey`, `formatClock`, `formatDurationShort`, `getRemainingSec`, live focus progress math, phase-badge/button-label derivation, and `/api/pomodoro/*` fetch wrappers.
-  - `frontend/js/mini_window.js` (`MiniWindowRegistry`) only supports an in-page draggable `#pomodoroPlayer` (`focus_timer` only), which closes when the dashboard tab is closed.
-  - `extension/background.js` (`openOrFocusMiniPopup`, L250–270) launches `mini.html`, which lacks `time_limit` tracking, an `Open Dashboard` tab-focusing action, and shared adapter architecture.
-- **Backend Readiness (`backend/main.py`, `backend/models.py`)**:
-  - `CORSMiddleware` (L77–83) already permits `chrome-extension://.*`, `http://habit-orbit.localhost:8000`, `http://127.0.0.1:8000`, and `http://localhost:8000`.
-  - `GET /api/habits`, `GET /api/pomodoro/state`, and `POST /api/pomodoro/{start,pause,reset}` already provide all data needed by both `focus_timer` and `time_limit` adapters.
-  - `StaticFiles` mount at `/` (L1438) automatically serves `frontend/widget.html` at `/widget.html`.
+## Goal
+1. **Remove External Pop-Out / Companion Windows** (retain in-app `MiniWindowRegistry` floating widget, `/?view=mini` standalone mode, and Chrome extension popup).
+2. **Ergonomic Month-View Horizontal Scrolling** with opaque sticky `Habit & Category` column, subtle right-edge separator, styled horizontal scrollbar, and smart scroll-to-today on Month view entry.
+3. **Unified Time Tracking Evolution Pane** supporting both `limit` (`domain_usage`) and `focus_timer` (`focus_logs`) habits across `week` and `month` periods.
 
 ---
 
-## Proposed Module Refactoring
+## 1. External Pop-Out & Companion Window Inventory
 
-- **`frontend/js/widget_core.js`** (ES module):
-  - Exports `MiniWindowRegistry` (`registerAdapter`, `getAdapter`, `setActiveType`, `getActiveType`, `renderActive`, plus in-page drag/floating methods preserved for `frontend/index.html`).
-  - Exports shared formatters (`toLocalDateKey`, `formatClock`, `formatDurationShort`, `formatUsageSeconds`, `escapeHtml`), Pomodoro countdown helpers (`getRemainingSec`, `getLiveFocusSeconds`), and `createOrbitWidgetClient(apiBase)` (`fetchHabits`, `fetchPomodoroState`, `postPomodoroAction`).
-  - Exports `registerDefaultWidgetAdapters(registry)` registering:
-    - `focus_timer`: `{ renderHeaderMeta, renderBody, renderActions }`
-    - `time_limit`: `{ renderHeaderMeta, renderBody, renderActions }`
-- **`frontend/widget.html` + `frontend/js/widget.js`**:
-  - Standalone out-of-page fallback served at `http://habit-orbit.localhost:8000/widget.html` (reusing `frontend/styles.css` + `frontend/js/widget_core.js`).
-  - Includes mode tabs (`Focus Timer` | `Time Limits`), live 1s countdown + 3s/10s backend sync, and **Open Dashboard** button (focuses `window.opener` or opens `/`).
-- **`extension/widget_core.js`**:
-  - Shared ES module for `extension/widget.html` and `extension/popup.js` with the same `MiniWindowRegistry` (`focus_timer` & `time_limit` adapters), formatters, and `API_BASE = 'http://127.0.0.1:8000'` client.
-- **`extension/widget.html` + `extension/widget.js`**:
-  - Persistent Chrome popup companion window (`chrome.windows.create({ url: chrome.runtime.getURL("widget.html"), type: "popup", width: 360, height: 480 })`) with single-instance focus in `extension/background.js`.
-  - Stays open when the main dashboard tab is closed; includes **Open Dashboard** button that focuses an existing `habit-orbit.localhost:8000` / `127.0.0.1:8000` / `localhost:8000` tab or opens `http://habit-orbit.localhost:8000/`.
-- **`frontend/js/mini_window.js` & `frontend/js/pomodoro.js`**:
-  - `frontend/js/mini_window.js` re-exports/wraps `MiniWindowRegistry` from `widget_core.js` so existing imports remain compatible.
-  - `openPomodoroPopout()` in `frontend/js/pomodoro.js` dispatches `ORBIT_OPEN_MINI_POPUP` to `extension/content_bridge.js` (with `ACK` check) to open/focus `extension/widget.html`, falling back to `window.open('/widget.html', ...)` when the extension is not installed.
+### Files to Delete
+- `extension/widget.html` — external `360x520` companion window HTML
+- `extension/widget.js` — external companion window controller
+- `extension/widget_core.js` — duplicate `MiniWindowRegistry` for external extension widget
+- `extension/mini.html` — obsolete ADR-015 external mini popup HTML (unreferenced)
+- `extension/mini.js` — obsolete ADR-015 external mini popup JS (unreferenced)
+- `extension/content_bridge.js` — `window.postMessage` bridge for `ORBIT_OPEN_COMPANION` / `ORBIT_OPEN_MINI_POPUP`
+- `frontend/widget.html` — web fallback popup HTML for `window.open('/widget.html', ...)`
+- `frontend/js/widget.js` — web fallback popup controller
+- `frontend/js/widget_core.js` — duplicate `MiniWindowRegistry` for `/widget.html`
+
+### Files to Modify (Pop-Out Removal)
+- `extension/manifest.json`: Remove `content_scripts` entry (`content_bridge.js`).
+- `extension/background.js`: Remove `openOrFocusCompanionWindow()` (`chrome.windows.create`) and `OPEN_COMPANION_WINDOW` / `OPEN_MINI_POPUP` / `ORBIT_OPEN_MINI_POPUP` message handlers. Keep `SYNC_NOW`, `OPEN_ORBIT_DASHBOARD`, tab/idle/alarm tracking, and `chrome.notifications`.
+- `extension/popup.html` & `extension/popup.js`: Remove `#openCompanionBtn` and its click listener.
+- `frontend/index.html`: Remove `#openCompanionHeaderBtn` (`data-action="open-companion-window"`).
+- `frontend/js/pomodoro.js`: Remove `openCompanionWindow()`. Keep `isMiniViewMode()` (`/?view=mini` standalone mode) and in-app `MiniWindowRegistry` (`./mini_window.js`).
+- `frontend/js/main.js`: Remove `openCompanionWindow` import and `data-action="open-companion-window"` handler.
+- `tests/test_api.py`: Update `test_companion_widget_and_combined_payloads` to remove `/widget.html` and `/js/widget_core.js` assertions while preserving the combined `focus_timer` + `limit` `/api/habits` and `/api/pomodoro/state` checks.
 
 ---
 
-## Scoped Task Contract
+## 2. Month View Scroll Container (`ui-design-architect`)
 
-### Role 2: `ui-design-architect`
-1. **`frontend/styles.css`**:
-   - Add `.orbit-segmented`, `.orbit-segmented-btn` (with `.is-active`), `.orbit-nav-icon-btn`, and `.orbit-today-btn` using `--orbit-surface`, `--orbit-surface-alt`, `--orbit-border`, `--orbit-text`, `--orbit-muted`, `--orbit-accent`, and `--orbit-accent-soft`.
-   - Add companion widget layout utility styles if needed for `frontend/widget.html` using `--orbit-*` tokens.
-2. **`frontend/index.html` & `frontend/js/main.js`**:
-   - Replace `bg-white dark:bg-slate-700`, `hover:bg-white dark:hover:bg-slate-700`, and `bg-brand-50 dark:bg-brand-950/60` on `#viewWeekBtn`, `#viewMonthBtn`, `#timeEvoWeekBtn`, `#timeEvoMonthBtn`, `change-period` buttons, and `#resetWeekBtn` with the new `--orbit-*` classes.
-3. **`frontend/widget.html` & `extension/widget.html` + `extension/popup.css`**:
-   - Build clean, responsive dark-first companion widget shells (360×480) with Habit Orbit brand header, `Focus Timer | Time Limits` segmented switcher, adapter mount regions (header meta, body, actions), and **Open Dashboard** footer action.
-4. **`.agents/hooks/design_audit_gate.py`**:
-   - Add automated check rejecting `bg-white` on `<button` / segmented-control classes in `frontend/index.html` and `frontend/js/main.js`, and requiring `.orbit-segmented` and `.orbit-today-btn` in `frontend/styles.css`.
+- **`frontend/index.html`**: Add `id="matrixScrollContainer"` and class `orbit-matrix-scroll` to the `<div class="overflow-x-auto">` wrapping the habit matrix `<table>`.
+- **`frontend/styles.css`**:
+  - Style `.orbit-matrix-scroll` with an ergonomic horizontal scrollbar (`height: 8px`) using `--orbit-scrollbar` / `--orbit-scrollbar-hover`.
+  - Add `.orbit-sticky-header` and `.orbit-sticky-col` with opaque surface backgrounds (`--orbit-surface-alt` / `--orbit-surface`) and a subtle right-edge border + shadow separator (`border-right: 1px solid var(--orbit-border)`).
+- **`frontend/js/ui/matrix.js`**:
+  - Apply `orbit-sticky-header` / `orbit-sticky-col` when `isMonth` is true.
+  - On non-background Month view renders (when switching to Month view or changing month), scroll `#matrixScrollContainer` so Today's column is comfortably visible without resetting `scrollLeft` during 10s `patchInPlace` background refreshes.
 
-### Role 3: `fullstack-engineer`
-1. **`frontend/js/widget_core.js`, `frontend/js/widget.js`, `frontend/js/mini_window.js`, `frontend/js/pomodoro.js`**:
-   - Implement `widget_core.js` with `MiniWindowRegistry`, `focus_timer` & `time_limit` adapters, and live backend sync (`GET /api/habits`, `GET /api/pomodoro/state`, `POST /api/pomodoro/*`).
-   - Wire `frontend/js/widget.js` (`Open Dashboard` focuses `opener` or opens `/`) and update `openPomodoroPopout()` in `frontend/js/pomodoro.js` to launch `extension/widget.html` via `ORBIT_OPEN_MINI_POPUP` with `/widget.html` popup fallback.
-2. **`extension/widget_core.js`, `extension/widget.js`, `extension/popup.js`, `extension/background.js`**:
-   - Implement `extension/widget_core.js` and wire `extension/widget.js` + `extension/popup.js` (eliminating duplicated Pomodoro/time-limit rendering logic).
-   - Update `openOrFocusMiniPopup()` in `extension/background.js` to open/focus `widget.html` (`type: 'popup', width: 360, height: 480`) with single-instance tab/window focus.
-   - Implement **Open Dashboard** in `extension/widget.js` using `chrome.tabs.query` + `chrome.windows.update` / `chrome.tabs.update` / `chrome.tabs.create({ url: 'http://habit-orbit.localhost:8000/' })`.
-3. **`tests/test_api.py`**:
-   - Add a regression test verifying `GET /widget.html` returns HTTP 200 with `Orbit` widget content when `FRONTEND_DIR` is mounted.
+---
 
-### Role 4: `independent-critic-verifier`
-- Run `.venv/bin/pytest -v`, `python3 .agents/hooks/design_audit_gate.py`, and `.gemini/hooks/verify-iteration.sh`.
-- Inspect `git diff` against all Phase 1 contract criteria and approve or reject.
+## 3. Unified Time Tracking Evolution (`ui-design-architect` + `fullstack-engineer`)
+
+### Backend (`fullstack-engineer`)
+- **`backend/models.py`**:
+  - Extend `TimeEvolutionPoint` with `met_target: bool = False`.
+  - Extend `TimeEvolutionResponse` with `habit_type: Literal["limit", "focus_timer"] = "limit"` and `target_minutes_per_day: int | None = None` (keep `max_minutes_per_day: int` populated for backward compatibility).
+- **`backend/main.py`** (`GET /api/usage/history`):
+  - Query `habit_type, max_minutes_per_day, target_minutes_per_day, limit_unit` for `habit_id`.
+  - Support `habit_type == "limit"` (via `_fetch_usage_by_habit`, `exceeded = secs > threshold_secs`) and `habit_type == "focus_timer"` (via `_fetch_focus_by_habit`, `met_target = secs >= threshold_secs`).
+  - Return HTTP 404 only if habit is missing, archived, not in `("limit", "focus_timer")`, or lacks a positive daily threshold.
+- **`tests/test_api.py`**:
+  - Add coverage for `GET /api/usage/history` with a `focus_timer` habit across `week` and `month` periods (`habit_type == "focus_timer"`, `met_target`, `minutes_spent`), while keeping existing `limit` tests passing.
+
+### Frontend (`ui-design-architect`)
+- **`frontend/index.html`**:
+  - Rename `#timeEvolutionPane` heading from `Time-Limit Evolution` to `Time Tracking Evolution` and subtitle to `Daily tracked time vs. configured daily budget or focus target`.
+- **`frontend/js/main.js`**:
+  - Filter `timeHabits = habits.filter(h => h.habit_type === 'limit' || h.habit_type === 'focus_timer')` in `refreshDashboard()` and `renderTimeEvolutionSection()`.
+  - Label `<option>` items with type indicator (`Limit` / `Focus`).
+- **`frontend/js/charts.js`** (`renderTimeEvolutionChart`):
+  - Branch cleanly on `evolution.habit_type === 'focus_timer'` vs `'limit'`:
+    - Threshold value uses `target_minutes_per_day ?? max_minutes_per_day`.
+    - `limit` bars: rose `#f43f5e` when `exceeded`, emerald `#10b981` otherwise; line label `'Daily Limit'` (`#f59e0b`).
+    - `focus_timer` bars: emerald `#10b981` when `met_target`, indigo `#6366f1` otherwise; line label `'Daily Target'` (`#f59e0b`).
+  - Update dataset labels/colors in place and preserve `chart.update(animate ? undefined : 'none')`.
+
+---
+
+## Execution Order & Acceptance Gates
+1. `ui-design-architect`: Apply frontend & extension UI/JS/HTML/CSS cleanup and updates (delete obsolete files listed above, update Month scroll container + sticky column, update Time Tracking Evolution UI & Chart.js).
+2. `fullstack-engineer`: Generalize `GET /api/usage/history` & `TimeEvolutionResponse` in `backend/models.py` and `backend/main.py`, clean up `extension/manifest.json` & `extension/background.js`, and update/extend `tests/test_api.py`.
+3. `independent-critic-verifier`: Run `.venv/bin/pytest -v`, inspect `git diff` and design-system compliance, and verify all 3 iteration goals.
