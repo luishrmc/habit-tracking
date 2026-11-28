@@ -44,9 +44,20 @@ export function renderModalPickers() {
 
 export function syncHabitTypeFields() {
     const typeSelect = document.getElementById('habitTypeInput');
-    const limitGroup = document.getElementById('limitFieldsGroup');
-    if (!typeSelect || !limitGroup) return;
-    limitGroup.classList.toggle('hidden', typeSelect.value !== 'limit');
+    const durationGroup = document.getElementById('durationFieldsGroup');
+    const domainsGroup = document.getElementById('trackedDomainsGroup');
+    const pomodoroGroup = document.getElementById('pomodoroConfigGroup');
+    const durationLabel = document.getElementById('durationValueLabel');
+    if (!typeSelect || !durationGroup) return;
+
+    const mode = typeSelect.value;
+    const isDuration = mode === 'limit' || mode === 'focus_timer';
+    durationGroup.classList.toggle('hidden', !isDuration);
+    if (domainsGroup) domainsGroup.classList.toggle('hidden', mode !== 'limit');
+    if (pomodoroGroup) pomodoroGroup.classList.toggle('hidden', mode !== 'focus_timer');
+    if (durationLabel) {
+        durationLabel.textContent = mode === 'focus_timer' ? 'Daily Target' : 'Daily Limit';
+    }
 }
 
 export function openModal(habit = null) {
@@ -60,6 +71,8 @@ export function openModal(habit = null) {
     const maxMinutesInput = document.getElementById('habitMaxMinutesInput');
     const unitInput = document.getElementById('habitLimitUnitInput');
     const domainsInput = document.getElementById('habitDomainsInput');
+    const focusMinInput = document.getElementById('habitFocusMinInput');
+    const breakMinInput = document.getElementById('habitBreakMinInput');
     const inlineGroup = document.getElementById('inlineCategoryGroup');
 
     if (inlineGroup) inlineGroup.classList.add('hidden');
@@ -75,7 +88,9 @@ export function openModal(habit = null) {
         categoryInput.value = habit.category;
         targetInput.value = String(habit.target_per_week || 7);
         const unit = habit.limit_unit || 'minutes';
-        const rawMinutes = habit.max_minutes_per_day || 30;
+        const rawMinutes = habit.habit_type === 'focus_timer'
+            ? (habit.target_minutes_per_day || 30)
+            : (habit.max_minutes_per_day || 30);
         if (typeInput) typeInput.value = habit.habit_type || 'positive';
         if (unitInput) unitInput.value = unit;
         if (maxMinutesInput) {
@@ -84,6 +99,8 @@ export function openModal(habit = null) {
                 : String(rawMinutes);
         }
         if (domainsInput) domainsInput.value = (habit.tracked_domains || []).join(', ');
+        if (focusMinInput) focusMinInput.value = String(habit.pomodoro_focus_minutes || 25);
+        if (breakMinInput) breakMinInput.value = String(habit.pomodoro_break_minutes || 5);
     } else {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
@@ -95,6 +112,8 @@ export function openModal(habit = null) {
         if (unitInput) unitInput.value = 'minutes';
         if (maxMinutesInput) maxMinutesInput.value = '30';
         if (domainsInput) domainsInput.value = '';
+        if (focusMinInput) focusMinInput.value = '25';
+        if (breakMinInput) breakMinInput.value = '5';
     }
 
     syncHabitTypeFields();

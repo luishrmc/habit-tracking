@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from backend.models import (
+    calculate_focus_streaks,
     calculate_limit_streaks,
     calculate_streaks,
     domain_matches,
@@ -145,3 +146,18 @@ def test_evaluate_limit_completed_dates() -> None:
     )
     # Nov 23 (before created_at), Nov 25 (breached), Nov 29 (future) excluded; Nov 28 (within budget) included
     assert completed == ["2026-11-24", "2026-11-26", "2026-11-27", "2026-11-28"]
+
+
+def test_calculate_focus_streaks_strict_100_percent() -> None:
+    """Focus timer streaks require 100% of target_minutes_per_day to mark a day complete."""
+    # Target = 30m (1800s). Nov 26 = 1800s (100%), Nov 27 = 1800s (100%), Nov 28 = 1200s (partial)
+    focus = {"2026-11-26": 1800, "2026-11-27": 1800, "2026-11-28": 1200}
+    info = calculate_focus_streaks(focus, 30, reference_date=date(2026, 11, 28))
+    assert info.current == 2  # yesterday grace period keeps Nov 26-27 streak alive
+    assert info.best == 2
+
+    # Reaching 1800s on Nov 28 increments streak to 3.
+    focus["2026-11-28"] = 1800
+    info_full = calculate_focus_streaks(focus, 30, reference_date=date(2026, 11, 28))
+    assert info_full.current == 3
+    assert info_full.best == 3

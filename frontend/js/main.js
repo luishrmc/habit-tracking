@@ -16,6 +16,15 @@ import {
 import { renderStreakComparisonChart, renderTimeEvolutionChart, renderWeeklyBarChart } from './charts.js';
 import { CATEGORIES } from './config.js';
 import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js';
+import {
+    initPomodoro,
+    resetPomodoro,
+    selectPomodoroHabit,
+    togglePomodoroCollapse,
+    togglePomodoroRun,
+    togglePomodoroSound,
+    updatePomodoroHabits
+} from './pomodoro.js';
 import { initTheme, state, toggleTheme } from './state.js';
 import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
 import { renderKPIs } from './ui/kpis.js';
@@ -169,6 +178,7 @@ async function refreshDashboard() {
             state.timeEvolution = null;
         }
         renderDashboard();
+        updatePomodoroHabits(habits);
     } catch (error) {
         showToast(error.message || 'Failed to load dashboard data', 'amber');
     }
@@ -271,6 +281,8 @@ async function handleSaveHabit(event) {
     const maxMinutesInput = document.getElementById('habitMaxMinutesInput');
     const unitInput = document.getElementById('habitLimitUnitInput');
     const domainsInput = document.getElementById('habitDomainsInput');
+    const focusMinInput = document.getElementById('habitFocusMinInput');
+    const breakMinInput = document.getElementById('habitBreakMinInput');
     const name = nameInput.value.trim();
     if (!name) return;
 
@@ -283,25 +295,31 @@ async function handleSaveHabit(event) {
         target_per_week: parseInt(targetInput.value, 10) || 7,
         habit_type: habitType
     };
-    if (habitType === 'limit') {
-        const domains = (domainsInput ? domainsInput.value : '')
-            .split(',')
-            .map(d => d.trim())
-            .filter(Boolean);
-        if (domains.length === 0) {
-            showToast('Enter at least one domain (e.g., youtube.com).', 'amber');
-            return;
-        }
+    if (habitType === 'limit' || habitType === 'focus_timer') {
         const limitUnit = unitInput ? unitInput.value : 'minutes';
         const rawVal = parseFloat(maxMinutesInput ? maxMinutesInput.value : '30') || 30;
         const minutesVal = limitUnit === 'hours' ? Math.round(rawVal * 60) : Math.round(rawVal);
         if (minutesVal < 1 || minutesVal > 1440) {
-            showToast('Daily limit must be between 1 minute and 24 hours.', 'amber');
+            showToast('Duration must be between 1 minute and 24 hours.', 'amber');
             return;
         }
-        payload.max_minutes_per_day = minutesVal;
         payload.limit_unit = limitUnit;
-        payload.tracked_domains = domains;
+        if (habitType === 'limit') {
+            const domains = (domainsInput ? domainsInput.value : '')
+                .split(',')
+                .map(d => d.trim())
+                .filter(Boolean);
+            if (domains.length === 0) {
+                showToast('Enter at least one domain (e.g., youtube.com).', 'amber');
+                return;
+            }
+            payload.max_minutes_per_day = minutesVal;
+            payload.tracked_domains = domains;
+        } else {
+            payload.target_minutes_per_day = minutesVal;
+            payload.pomodoro_focus_minutes = parseInt(focusMinInput ? focusMinInput.value : '25', 10) || 25;
+            payload.pomodoro_break_minutes = parseInt(breakMinInput ? breakMinInput.value : '5', 10) || 5;
+        }
     }
 
     try {
@@ -450,6 +468,14 @@ function bindEvents() {
         } else if (action === 'toggle-inline-category') {
             const group = document.getElementById('inlineCategoryGroup');
             if (group) group.classList.toggle('hidden');
+        } else if (action === 'toggle-pomodoro-run') {
+            togglePomodoroRun();
+        } else if (action === 'reset-pomodoro') {
+            resetPomodoro();
+        } else if (action === 'toggle-pomodoro-collapse') {
+            togglePomodoroCollapse();
+        } else if (action === 'toggle-pomodoro-sound') {
+            togglePomodoroSound();
         } else if (action === 'save-inline-category') {
             const input = document.getElementById('inlineCategoryInput');
             if (input) {
@@ -493,6 +519,13 @@ function bindEvents() {
         maxMinutesInput.addEventListener('wheel', event => event.preventDefault(), { passive: false });
     }
 
+    const pomodoroSelect = document.getElementById('pomodoroHabitSelect');
+    if (pomodoroSelect) {
+        pomodoroSelect.addEventListener('change', () => {
+            selectPomodoroHabit(pomodoroSelect.value);
+        });
+    }
+
     const typeSelect = document.getElementById('habitTypeInput');
     if (typeSelect) {
         typeSelect.addEventListener('change', syncHabitTypeFields);
@@ -511,6 +544,7 @@ const LIVE_SYNC_INTERVAL_MS = 10000;
 
 window.addEventListener('DOMContentLoaded', () => {
     initTheme();
+    initPomodoro(refreshDashboard);
     renderCategoryFilterBar();
     bindEvents();
     refreshDashboard();

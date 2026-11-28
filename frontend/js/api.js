@@ -112,3 +112,15 @@ export function fetchTimeEvolution(habitId, today, period, weekOffset, monthOffs
     });
     return apiFetch(`/api/usage/history?${params.toString()}`);
 }
+
+export function syncFocusTime(habitId, date, deltaSeconds, today) {
+    return apiFetch('/api/focus/sync', {
+        method: 'POST',
+        body: JSON.stringify({
+            habit_id: habitId,
+            date,
+            delta_seconds: deltaSeconds,
+            today
+        })
+    });
+}

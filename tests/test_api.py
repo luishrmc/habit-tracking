@@ -410,3 +410,78 @@ def test_custom_categories_max_five_limit(client: TestClient) -> None:
     sixth = client.post("/api/categories", json={"name": "Extra"})
     assert sixth.status_code == 400
     assert "Maximum of 5" in sixth.json()["detail"]
+
+
+def test_focus_timer_strict_completion_and_hours_unit(client: TestClient) -> None:
+    """Focus timer habits stay incomplete on partial progress and complete at 100%."""
+    bad = client.post("/api/habits", json={"name": "No Target", "habit_type": "focus_timer"})
+    assert bad.status_code == 422
+
+    created = client.post(
+        "/api/habits",
+        json={
+            "name": "Deep Work",
+            "category": "Growth",
+            "habit_type": "focus_timer",
+            "target_minutes_per_day": 60,
+            "limit_unit": "hours",
+            "pomodoro_focus_minutes": 25,
+            "pomodoro_break_minutes": 5,
+        },
+    )
+    assert created.status_code == 201
+    habit = created.json()
+    hid = habit["id"]
+    assert habit["habit_type"] == "focus_timer"
+    assert habit["target_minutes_per_day"] == 60
+    assert habit["limit_unit"] == "hours"
+
+    # Manual /api/logs toggle is rejected for focus_timer habits.
+    assert (
+        client.post(
+            "/api/logs",
+            json={"habit_id": hid, "completed_date": "2026-11-28", "today": "2026-11-28"},
+        ).status_code
+        == 400
+    )
+
+    # Partial sync (30m / 60m) leaves habit incomplete on panel & stats.
+    p1 = client.post(
+        "/api/focus/sync",
+        json={"habit_id": hid, "date": "2026-11-28", "delta_seconds": 1800, "today": "2026-11-28"},
+    )
+    assert p1.status_code == 200
+    assert p1.json()["completed"] is False
+
+    habits_partial = client.get("/api/habits", params={"today": "2026-11-28"}).json()
+    assert habits_partial[0]["today_focus_seconds"] == 1800
+    assert habits_partial[0]["completed_dates"] == []
+    assert habits_partial[0]["current_streak"] == 0
+
+    stats_partial = client.get("/api/stats", params={"today": "2026-11-28"}).json()
+    assert stats_partial["today_completed"] == 0
+
+    # Remaining 30m reaches 100% -> marked complete & credits streak.
+    p2 = client.post(
+        "/api/focus/sync",
+        json={"habit_id": hid, "date": "2026-11-28", "delta_seconds": 1800, "today": "2026-11-28"},
+    )
+    assert p2.status_code == 200
+    assert p2.json()["completed"] is True
+    assert p2.json()["seconds_spent"] == 3600
+
+    habits_done = client.get("/api/habits", params={"today": "2026-11-28"}).json()
+    assert habits_done[0]["completed_dates"] == ["2026-11-28"]
+    assert habits_done[0]["current_streak"] == 1
+
+    stats_done = client.get("/api/stats", params={"today": "2026-11-28"}).json()
+    assert stats_done["today_completed"] == 1
+
+    # Future focus sync is rejected with HTTP 400.
+    assert (
+        client.post(
+            "/api/focus/sync",
+            json={"habit_id": hid, "date": "2026-11-29", "delta_seconds": 60, "today": "2026-11-28"},
+        ).status_code
+        == 400
+    )

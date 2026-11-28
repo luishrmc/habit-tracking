@@ -172,6 +172,25 @@ def evaluate_limit_completed_dates(
     return sorted(completed)
 
 
+def evaluate_focus_completed_dates(
+    focus_by_date: dict[str, int],
+    target_minutes_per_day: int,
+) -> set[str]:
+    """Return local YYYY-MM-DD dates where logged focus time reached 100% of target."""
+    target_seconds = target_minutes_per_day * 60
+    return {day_key for day_key, secs in focus_by_date.items() if secs >= target_seconds}
+
+
+def calculate_focus_streaks(
+    focus_by_date: dict[str, int],
+    target_minutes_per_day: int,
+    reference_date: date | None = None,
+) -> StreakInfo:
+    """Compute streaks for focus_timer habits using strict 100% target completion."""
+    completed = evaluate_focus_completed_dates(focus_by_date, target_minutes_per_day)
+    return calculate_streaks(completed, reference_date=reference_date)
+
+
 class HabitCreate(BaseModel):
     """Request payload for creating a new habit."""
 
@@ -180,10 +199,13 @@ class HabitCreate(BaseModel):
     emoji: str = Field(default="🎯", min_length=1, max_length=16)
     color: str = Field(default="indigo", min_length=1, max_length=20)
     target_per_week: int = Field(default=7, ge=1, le=7)
-    habit_type: Literal["positive", "limit"] = "positive"
+    habit_type: Literal["positive", "limit", "focus_timer"] = "positive"
     max_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
     limit_unit: Literal["minutes", "hours"] = "minutes"
     tracked_domains: list[str] = Field(default_factory=list)
+    target_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
+    pomodoro_focus_minutes: int = Field(default=25, ge=1, le=180)
+    pomodoro_break_minutes: int = Field(default=5, ge=1, le=60)
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -206,15 +228,22 @@ class HabitCreate(BaseModel):
         return seen
 
     @model_validator(mode="after")
-    def validate_limit_fields(self) -> HabitCreate:
-        """Require max_minutes_per_day and tracked_domains for limit habits."""
+    def validate_type_fields(self) -> HabitCreate:
+        """Validate type-specific duration and domain fields."""
         if self.habit_type == "limit":
             if self.max_minutes_per_day is None:
                 raise ValueError("max_minutes_per_day is required for limit habits.")
             if not self.tracked_domains:
                 raise ValueError("At least one tracked domain is required for limit habits.")
+            self.target_minutes_per_day = None
+        elif self.habit_type == "focus_timer":
+            if self.target_minutes_per_day is None:
+                raise ValueError("target_minutes_per_day is required for focus_timer habits.")
+            self.max_minutes_per_day = None
+            self.tracked_domains = []
         else:
             self.max_minutes_per_day = None
+            self.target_minutes_per_day = None
             self.limit_unit = "minutes"
             self.tracked_domains = []
         return self
@@ -228,10 +257,13 @@ class HabitUpdate(BaseModel):
     emoji: str | None = Field(default=None, min_length=1, max_length=16)
     color: str | None = Field(default=None, min_length=1, max_length=20)
     target_per_week: int | None = Field(default=None, ge=1, le=7)
-    habit_type: Literal["positive", "limit"] | None = None
+    habit_type: Literal["positive", "limit", "focus_timer"] | None = None
     max_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
     limit_unit: Literal["minutes", "hours"] | None = None
     tracked_domains: list[str] | None = None
+    target_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
+    pomodoro_focus_minutes: int | None = Field(default=None, ge=1, le=180)
+    pomodoro_break_minutes: int | None = Field(default=None, ge=1, le=60)
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -267,10 +299,13 @@ class HabitResponse(BaseModel):
     emoji: str
     color: str
     target_per_week: int
-    habit_type: Literal["positive", "limit"] = "positive"
+    habit_type: Literal["positive", "limit", "focus_timer"] = "positive"
     max_minutes_per_day: int | None = None
     limit_unit: Literal["minutes", "hours"] = "minutes"
     tracked_domains: list[str] = Field(default_factory=list)
+    target_minutes_per_day: int | None = None
+    pomodoro_focus_minutes: int = 25
+    pomodoro_break_minutes: int = 5
     created_at: str
     archived_at: str | None = None
     current_streak: int
@@ -278,6 +313,8 @@ class HabitResponse(BaseModel):
     completed_dates: list[str]
     today_usage_seconds: int = 0
     daily_usage_seconds: dict[str, int] = Field(default_factory=dict)
+    today_focus_seconds: int = 0
+    daily_focus_seconds: dict[str, int] = Field(default_factory=dict)
 
 
 class LogToggleRequest(BaseModel):
@@ -439,6 +476,40 @@ class TimeEvolutionResponse(BaseModel):
     max_minutes_per_day: int
     period: Literal["week", "month"]
     points: list[TimeEvolutionPoint]
+
+
+class FocusSyncRequest(BaseModel):
+    """Request payload for syncing elapsed Pomodoro focus seconds."""
+
+    habit_id: int
+    date: str
+    delta_seconds: int = Field(..., gt=0, le=86400)
+    today: str | None = None
+
+    @field_validator("date")
+    @classmethod
+    def validate_date(cls, value: str) -> str:
+        """Validate focus date as YYYY-MM-DD."""
+        parse_local_date(value)
+        return value
+
+    @field_validator("today")
+    @classmethod
+    def validate_today(cls, value: str | None) -> str | None:
+        """Validate optional today override as YYYY-MM-DD."""
+        if value is not None:
+            parse_local_date(value)
+        return value
+
+
+class FocusSyncResponse(BaseModel):
+    """Result of syncing focus time for a focus_timer habit."""
+
+    habit_id: int
+    date: str
+    seconds_spent: int
+    target_minutes_per_day: int
+    completed: bool
 
 
 class UsageSyncEntry(BaseModel):

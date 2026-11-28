@@ -2,7 +2,7 @@
 
 ## Current Phase
 - **Active Milestone**: `M4 — Docker Packaging (Deferred)`
-- **Last Completed**: `M3.5 — Time-Limit Parity, Units, Live Sync, Time-Evolution Chart & Custom Categories (ADR-010)` (26/26 `pytest` passing)
+- **Last Completed**: `M4.1 — Timed Focus Habits & Floating Pomodoro Mini-Player (ADR-011)` (28/28 `pytest` passing)
 - **Deferred**: `Docker Packaging` (`Dockerfile`, `docker-compose.yml`) — ready whenever requested.
 
 ## Next Actions

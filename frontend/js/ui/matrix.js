@@ -92,16 +92,23 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
         const iconSize = isMonth ? 'w-3.5 h-3.5' : 'w-4 h-4';
 
         const isLimit = habit.habit_type === 'limit';
+        const isFocus = habit.habit_type === 'focus_timer';
         const maxMinutes = habit.max_minutes_per_day || 30;
+        const focusTargetMinutes = habit.target_minutes_per_day || 30;
         const limitUnit = habit.limit_unit || 'minutes';
         const maxSeconds = maxMinutes * 60;
+        const focusTargetSeconds = focusTargetMinutes * 60;
         const createdKey = (habit.created_at || '').slice(0, 10);
         const dailyUsage = habit.daily_usage_seconds || {};
         const todayUsedSecs = habit.today_usage_seconds || 0;
+        const todayFocusSecs = habit.today_focus_seconds || 0;
         const limitPct = Math.min(100, Math.round((todayUsedSecs / maxSeconds) * 100));
+        const focusPct = Math.min(100, Math.round((todayFocusSecs / focusTargetSeconds) * 100));
         const limitExceeded = todayUsedSecs > maxSeconds;
         const usedLabel = formatLimitDuration(todayUsedSecs, limitUnit);
         const maxLabel = formatLimitDuration(maxSeconds, limitUnit);
+        const focusUsedLabel = formatLimitDuration(todayFocusSecs, limitUnit);
+        const focusTargetLabel = formatLimitDuration(focusTargetSeconds, limitUnit);
 
         const dayCellsHTML = periodDays.map(d => {
             const key = toDateKey(d);
@@ -137,6 +144,31 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
                             title="${title}"
                             class="${btnSize} mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${btnClasses}">
                             ${iconHtml}
+                        </button>
+                    </td>
+                `;
+            }
+
+            if (isFocus) {
+                let btnClasses = '';
+                if (isDone) {
+                    btnClasses = `${palette.bg} text-white shadow-sm animate-pop cursor-default`;
+                } else if (isFuture) {
+                    btnClasses = 'bg-slate-100/50 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-800 opacity-40 cursor-not-allowed';
+                } else if (isToday) {
+                    btnClasses = `bg-slate-50 dark:bg-slate-800/80 border-2 ${palette.border} cursor-default`;
+                } else {
+                    btnClasses = 'bg-slate-100/90 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 cursor-default';
+                }
+
+                return `
+                    <td class="${cellPad}">
+                        <button
+                            type="button"
+                            disabled
+                            title="${safeName} — ${key} (Focus Timer)"
+                            class="${btnSize} mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${btnClasses}">
+                            ${isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : ''}
                         </button>
                     </td>
                 `;
@@ -181,7 +213,19 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
                     </div>
                 </div>
             `
-            : `
+            : isFocus
+                ? `
+                    <div class="flex flex-col items-center">
+                        <div class="flex items-center justify-between w-full text-xs mb-1">
+                            <span class="font-semibold ${focusPct >= 100 ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'}">${focusUsedLabel} / ${focusTargetLabel}</span>
+                            <span class="text-[11px] text-slate-400">${focusPct}%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div class="h-full ${focusPct >= 100 ? 'bg-emerald-500' : palette.bg} bar-transition rounded-full" style="width: ${focusPct}%"></div>
+                        </div>
+                    </div>
+                `
+                : `
                 <div class="flex flex-col items-center">
                     <div class="flex items-center justify-between w-full text-xs mb-1">
                         <span class="font-semibold ${periodCompletedCount >= target ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'}">${periodCompletedCount}/${target}</span>
@@ -205,6 +249,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
                             <div class="flex items-center gap-2 mt-0.5">
                                 <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
                                 ${isLimit ? `<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-brand-500/10 text-brand-500">&le;${maxLabel}/d</span>` : ''}
+                                ${isFocus ? `<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-emerald-500/10 text-emerald-500">${focusTargetLabel}/d</span>` : ''}
                                 <span class="text-[11px] text-slate-400">Best: ${habit.best_streak}d</span>
                             </div>
                         </div>

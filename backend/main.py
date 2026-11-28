@@ -21,6 +21,8 @@ from backend.models import (
     CompleteAllTodayRequest,
     CompleteAllTodayResponse,
     DailyRate,
+    FocusSyncRequest,
+    FocusSyncResponse,
     HabitCreate,
     HabitResponse,
     HabitStreakItem,
@@ -35,9 +37,11 @@ from backend.models import (
     UsageSyncHabitStatus,
     UsageSyncRequest,
     UsageSyncResponse,
+    calculate_focus_streaks,
     calculate_limit_streaks,
     calculate_streaks,
     domain_matches,
+    evaluate_focus_completed_dates,
     evaluate_limit_completed_dates,
     get_month_dates,
     get_week_dates,
@@ -150,18 +154,47 @@ def _fetch_usage_by_habit(
     return usage_map
 
 
+def _fetch_focus_by_habit(
+    conn: sqlite3.Connection,
+    habit_ids: list[int],
+) -> dict[int, dict[str, int]]:
+    """Load focus_logs seconds_spent per habit_id and local YYYY-MM-DD date."""
+    if not habit_ids:
+        return {}
+    placeholders = ",".join("?" for _ in habit_ids)
+    rows = conn.execute(
+        f"""
+        SELECT habit_id, focus_date, seconds_spent
+        FROM focus_logs
+        WHERE habit_id IN ({placeholders})
+        """,
+        habit_ids,
+    ).fetchall()
+    focus_map: dict[int, dict[str, int]] = {hid: {} for hid in habit_ids}
+    for row in rows:
+        focus_map[row["habit_id"]][row["focus_date"]] = int(row["seconds_spent"] or 0)
+    return focus_map
+
+
 def _compute_habit_streaks(
     row: sqlite3.Row,
     all_dates: set[str],
     usage_by_date: dict[str, int],
     ref_date: date,
+    focus_by_date: dict[str, int] | None = None,
 ) -> StreakInfo:
-    """Dispatch streak calculation for positive or time-limit habits."""
+    """Dispatch streak calculation for positive, limit, or focus_timer habits."""
     if row["habit_type"] == "limit" and row["max_minutes_per_day"]:
         return calculate_limit_streaks(
             usage_by_date,
             row["max_minutes_per_day"],
             row["created_at"],
+            reference_date=ref_date,
+        )
+    if row["habit_type"] == "focus_timer" and row["target_minutes_per_day"]:
+        return calculate_focus_streaks(
+            focus_by_date or {},
+            row["target_minutes_per_day"],
             reference_date=ref_date,
         )
     return calculate_streaks(all_dates, reference_date=ref_date)
@@ -173,11 +206,13 @@ def _build_habit_response(
     period_day_objs: list[date],
     ref_date: date,
     usage_by_date: dict[str, int] | None = None,
+    focus_by_date: dict[str, int] | None = None,
 ) -> HabitResponse:
-    """Construct a HabitResponse with computed streaks, completions, and usage."""
+    """Construct a HabitResponse with computed streaks, completions, usage, and focus."""
     usage = usage_by_date or {}
+    focus = focus_by_date or {}
     period_keys = {d.isoformat() for d in period_day_objs}
-    streaks = _compute_habit_streaks(row, all_dates, usage, ref_date)
+    streaks = _compute_habit_streaks(row, all_dates, usage, ref_date, focus)
 
     if row["habit_type"] == "limit" and row["max_minutes_per_day"]:
         period_completed = evaluate_limit_completed_dates(
@@ -187,11 +222,15 @@ def _build_habit_response(
             period_day_objs,
             ref_date,
         )
+    elif row["habit_type"] == "focus_timer" and row["target_minutes_per_day"]:
+        qualifying = evaluate_focus_completed_dates(focus, row["target_minutes_per_day"])
+        period_completed = sorted(d for d in qualifying if d in period_keys)
     else:
         period_completed = sorted(d for d in all_dates if d in period_keys)
 
     today_key = ref_date.isoformat()
     daily_usage = {k: usage[k] for k in period_keys if k in usage}
+    daily_focus = {k: focus[k] for k in period_keys if k in focus}
     return HabitResponse(
         id=row["id"],
         name=row["name"],
@@ -203,6 +242,9 @@ def _build_habit_response(
         max_minutes_per_day=row["max_minutes_per_day"],
         limit_unit=row["limit_unit"] or "minutes",
         tracked_domains=_parse_tracked_domains(row["tracked_domains"]),
+        target_minutes_per_day=row["target_minutes_per_day"],
+        pomodoro_focus_minutes=row["pomodoro_focus_minutes"] or 25,
+        pomodoro_break_minutes=row["pomodoro_break_minutes"] or 5,
         created_at=row["created_at"],
         archived_at=row["archived_at"],
         current_streak=streaks.current,
@@ -210,6 +252,8 @@ def _build_habit_response(
         completed_dates=period_completed,
         today_usage_seconds=usage.get(today_key, 0),
         daily_usage_seconds=daily_usage,
+        today_focus_seconds=focus.get(today_key, 0),
+        daily_focus_seconds=daily_focus,
     )
 
 
@@ -244,12 +288,14 @@ def _fetch_single_habit_response(
     ).fetchall()
     all_dates = {log["completed_date"] for log in logs}
     usage_map = _fetch_usage_by_habit(conn, [habit_id])
+    focus_map = _fetch_focus_by_habit(conn, [habit_id])
     return _build_habit_response(
         row,
         all_dates,
         period_day_objs,
         ref_date,  # type: ignore[arg-type]
         usage_map.get(habit_id),
+        focus_map.get(habit_id),
     )
 
 
@@ -289,6 +335,7 @@ def list_habits(
         archived_only=archived_only,
     )
     usage_map = _fetch_usage_by_habit(conn, [row["id"] for row in habits])
+    focus_map = _fetch_focus_by_habit(conn, [row["id"] for row in habits])
 
     return [
         _build_habit_response(
@@ -297,6 +344,7 @@ def list_habits(
             period_day_objs,
             ref_date,  # type: ignore[arg-type]
             usage_map.get(row["id"]),
+            focus_map.get(row["id"]),
         )
         for row in habits
     ]
@@ -314,9 +362,10 @@ def create_habit(
         """
         INSERT INTO habits (
             name, category, emoji, color, target_per_week,
-            habit_type, max_minutes_per_day, limit_unit, tracked_domains, created_at
+            habit_type, max_minutes_per_day, limit_unit, tracked_domains,
+            target_minutes_per_day, pomodoro_focus_minutes, pomodoro_break_minutes, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.name,
@@ -328,6 +377,9 @@ def create_habit(
             payload.max_minutes_per_day,
             payload.limit_unit,
             domains_json,
+            payload.target_minutes_per_day,
+            payload.pomodoro_focus_minutes,
+            payload.pomodoro_break_minutes,
             now_iso,
         ),
     )
@@ -344,6 +396,9 @@ def create_habit(
         max_minutes_per_day=row["max_minutes_per_day"],
         limit_unit=row["limit_unit"] or "minutes",
         tracked_domains=_parse_tracked_domains(row["tracked_domains"]),
+        target_minutes_per_day=row["target_minutes_per_day"],
+        pomodoro_focus_minutes=row["pomodoro_focus_minutes"] or 25,
+        pomodoro_break_minutes=row["pomodoro_break_minutes"] or 5,
         created_at=row["created_at"],
         archived_at=row["archived_at"],
         current_streak=0,
@@ -375,8 +430,14 @@ def update_habit(
         )
     if updates.get("habit_type") == "positive":
         updates["max_minutes_per_day"] = None
+        updates["target_minutes_per_day"] = None
         updates["limit_unit"] = "minutes"
         updates["tracked_domains"] = None
+    elif updates.get("habit_type") == "focus_timer":
+        updates["max_minutes_per_day"] = None
+        updates["tracked_domains"] = None
+    elif updates.get("habit_type") == "limit":
+        updates["target_minutes_per_day"] = None
     if updates:
         assignments = ", ".join(f"{col} = ?" for col in updates)
         conn.execute(
@@ -455,12 +516,19 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
             "SELECT id, habit_id, usage_date, domain, seconds_spent, updated_at FROM domain_usage ORDER BY usage_date ASC, habit_id ASC"
         ).fetchall()
     ]
+    focus_logs = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, habit_id, focus_date, seconds_spent, updated_at FROM focus_logs ORDER BY focus_date ASC, habit_id ASC"
+        ).fetchall()
+    ]
     now = datetime.now()
     payload = {
         "exported_at": now.isoformat(timespec="seconds"),
         "habits": habits,
         "completions": completions,
         "domain_usage": domain_usage,
+        "focus_logs": focus_logs,
     }
     filename = f"orbit-habits-backup-{now.date().isoformat()}.json"
     return JSONResponse(
@@ -489,10 +557,10 @@ def toggle_log(
     ).fetchone()
     if habit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
-    if habit["habit_type"] == "limit":
+    if habit["habit_type"] in ("limit", "focus_timer"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Time-limit habits are tracked automatically via browser usage.",
+            detail="Time-limit and focus-timer habits are tracked automatically.",
         )
 
     existing = conn.execute(
@@ -536,7 +604,7 @@ def complete_all_today(
 
     added = 0
     for row in habits:
-        if row["habit_type"] == "limit":
+        if row["habit_type"] in ("limit", "focus_timer"):
             continue
         if today_key not in log_map.get(row["id"], set()):
             conn.execute(
@@ -565,7 +633,9 @@ def get_stats(
 
     # Global KPIs across all active habits, plus filtered chart datasets.
     all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
-    usage_map = _fetch_usage_by_habit(conn, [h["id"] for h in all_habits])
+    habit_ids = [h["id"] for h in all_habits]
+    usage_map = _fetch_usage_by_habit(conn, habit_ids)
+    focus_map = _fetch_focus_by_habit(conn, habit_ids)
 
     # Precompute effective completion dates per habit for the requested period.
     completed_by_habit: dict[int, set[str]] = {}
@@ -581,6 +651,11 @@ def get_stats(
                     ref_date,  # type: ignore[arg-type]
                 )
             )
+        elif row["habit_type"] == "focus_timer" and row["target_minutes_per_day"]:
+            completed_by_habit[hid] = evaluate_focus_completed_dates(
+                focus_map.get(hid, {}),
+                row["target_minutes_per_day"],
+            )
         else:
             completed_by_habit[hid] = all_logs.get(hid, set())
 
@@ -590,15 +665,7 @@ def get_stats(
         chart_habits = all_habits
 
     today_total = len(all_habits)
-    today_completed = sum(
-        1
-        for h in all_habits
-        if (
-            usage_map.get(h["id"], {}).get(today_key, 0) <= (h["max_minutes_per_day"] or 0) * 60
-            if h["habit_type"] == "limit" and h["max_minutes_per_day"]
-            else today_key in all_logs.get(h["id"], set())
-        )
-    )
+    today_completed = sum(1 for h in all_habits if today_key in completed_by_habit[h["id"]])
     today_pct = round((today_completed / today_total) * 100) if today_total > 0 else 0
 
     weekly_checks = 0
@@ -619,7 +686,13 @@ def get_stats(
         weekly_target_total += target
         weekly_checks += sum(1 for k in period_keys if k in completed_by_habit[hid])
 
-        streaks = _compute_habit_streaks(row, dates, usage_map.get(hid, {}), ref_date)  # type: ignore[arg-type]
+        streaks = _compute_habit_streaks(
+            row,
+            dates,
+            usage_map.get(hid, {}),
+            ref_date,  # type: ignore[arg-type]
+            focus_map.get(hid, {}),
+        )
         if streaks.current > top_active_streak:
             top_active_streak = streaks.current
             top_active_habit = f"{row['emoji']} {row['name']}"
@@ -675,6 +748,7 @@ def get_stats(
             all_logs.get(hid, set()),
             usage_map.get(hid, {}),
             ref_date,  # type: ignore[arg-type]
+            focus_map.get(hid, {}),
         )
         habit_streaks.append(
             HabitStreakItem(
@@ -892,6 +966,58 @@ def sync_domain_usage(
             )
         )
     return UsageSyncResponse(synced_entries=synced_entries, habits=statuses)
+
+
+@app.post("/api/focus/sync", response_model=FocusSyncResponse)
+def sync_focus_time(
+    payload: FocusSyncRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> FocusSyncResponse:
+    """Upsert elapsed Pomodoro focus seconds for a focus_timer habit."""
+    _, ref_date = _parse_today_param(payload.today)
+    if parse_local_date(payload.date) > ref_date:  # type: ignore[operator]
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot sync focus time for future dates.",
+        )
+
+    row = conn.execute(
+        """
+        SELECT id, habit_type, target_minutes_per_day
+        FROM habits
+        WHERE id = ? AND archived_at IS NULL
+        """,
+        (payload.habit_id,),
+    ).fetchone()
+    if row is None or row["habit_type"] != "focus_timer" or not row["target_minutes_per_day"]:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Focus-timer habit not found.")
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    conn.execute(
+        """
+        INSERT INTO focus_logs (habit_id, focus_date, seconds_spent, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(habit_id, focus_date) DO UPDATE SET
+            seconds_spent = focus_logs.seconds_spent + excluded.seconds_spent,
+            updated_at = excluded.updated_at
+        """,
+        (payload.habit_id, payload.date, payload.delta_seconds, now_iso),
+    )
+    conn.commit()
+
+    updated = conn.execute(
+        "SELECT seconds_spent FROM focus_logs WHERE habit_id = ? AND focus_date = ?",
+        (payload.habit_id, payload.date),
+    ).fetchone()
+    total_secs = int(updated["seconds_spent"]) if updated else 0
+    target_mins = int(row["target_minutes_per_day"])
+    return FocusSyncResponse(
+        habit_id=payload.habit_id,
+        date=payload.date,
+        seconds_spent=total_secs,
+        target_minutes_per_day=target_mins,
+        completed=total_secs >= target_mins * 60,
+    )
 
 
 @app.post("/api/seed")

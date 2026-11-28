@@ -56,3 +56,11 @@
   - **Live Sync**: `frontend/js/main.js` polls `/api/habits`, `/api/stats`, and `/api/usage/history` every 10s while `document.visibilityState === 'visible'` and updates DOM/Chart.js in place.
   - **Time-Evolution Analytics**: `GET /api/usage/history` returns daily time spent vs. limit threshold for a selected `limit` habit across `week` or `month` periods.
   - **Custom Categories (Max 5)**: Persist categories in a `categories` SQLite table (seeded with 3 defaults) and enforce a strict 5-category cap in `POST /api/categories` (HTTP 400) and the UI.
+
+## ADR-011: Timed Focus Habits & Floating Pomodoro Mini-Player (M4.1)
+- **Context**: Add positive daily duration goals (`focus_timer`, e.g., 30m reading) with a drift-free Pomodoro mini-player without covering dashboard content.
+- **Decision**:
+  - Extend `habits` with `habit_type = 'focus_timer'`, `target_minutes_per_day`, `pomodoro_focus_minutes` (default 25), `pomodoro_break_minutes` (default 5), and add `focus_logs` (`habit_id, focus_date, seconds_spent`).
+  - Strict Completion Gate: `focus_timer` marks a day complete and credits `calculate_streaks` only when `seconds_spent >= target_minutes_per_day * 60` (reusing `calculate_streaks` on qualifying dates).
+  - Cap each Focus block to `min(pomodoro_focus_minutes * 60, remaining_daily_target)` so shorter targets finish in one block and longer targets split across Pomodoro cycles; exclude Break time from progress.
+  - Persist timer timestamps (`startedAtMs`, `accumulatedMs`, `phase`) in `localStorage` for drift-free countdowns across tab throttling and reloads; move `#toastContainer` to `top-20 right-5` to avoid overlapping the bottom-right mini-player.

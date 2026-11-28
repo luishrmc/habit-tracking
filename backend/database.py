@@ -21,6 +21,9 @@ CREATE TABLE IF NOT EXISTS habits (
     max_minutes_per_day INTEGER,
     limit_unit TEXT NOT NULL DEFAULT 'minutes',
     tracked_domains TEXT,
+    target_minutes_per_day INTEGER,
+    pomodoro_focus_minutes INTEGER NOT NULL DEFAULT 25,
+    pomodoro_break_minutes INTEGER NOT NULL DEFAULT 5,
     created_at TEXT NOT NULL,
     archived_at TEXT
 );
@@ -58,6 +61,18 @@ CREATE INDEX IF NOT EXISTS idx_completions_date
 
 CREATE INDEX IF NOT EXISTS idx_domain_usage_habit_date
     ON domain_usage(habit_id, usage_date);
+
+CREATE TABLE IF NOT EXISTS focus_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    focus_date TEXT NOT NULL,
+    seconds_spent INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(habit_id, focus_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_focus_logs_habit_date
+    ON focus_logs(habit_id, focus_date);
 """
 
 HABIT_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
@@ -65,6 +80,9 @@ HABIT_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("max_minutes_per_day", "INTEGER"),
     ("limit_unit", "TEXT NOT NULL DEFAULT 'minutes'"),
     ("tracked_domains", "TEXT"),
+    ("target_minutes_per_day", "INTEGER"),
+    ("pomodoro_focus_minutes", "INTEGER NOT NULL DEFAULT 25"),
+    ("pomodoro_break_minutes", "INTEGER NOT NULL DEFAULT 5"),
 )
 
 DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (
