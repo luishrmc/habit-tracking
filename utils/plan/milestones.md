@@ -10,8 +10,12 @@
 - [x] Multi-agent `.agents/` harness, hooks, skills, and `GEMINI.md`
 
 ## M2: Iterative Application Polish (Active — User-Feedback Driven)
-- [ ] Run local Ubuntu dev server and collect user feedback on UI/UX, habit editing, archiving view, or analytics
-- [ ] Plan & implement requested enhancements via `/kickoff-grill` -> 3-Gate Convergence Loop
+- [ ] **M2.1 — Habit Edit, Archive Manager & JSON Export** (`ADR-006`):
+  - `PATCH /api/habits/{id}` + Add/Edit modal reuse with per-row Edit button
+  - `POST /api/habits/{id}/restore`, `DELETE /api/habits/{id}?permanent=true`, `GET /api/habits?archived_only=true` + Archived Habits modal
+  - Replace UI `Reset Demo` button with `Export JSON` (`GET /api/export`)
+  - Pytest coverage for edit, restore, permanent delete, and export
+- [ ] Run local Ubuntu dev server and collect user feedback on dashboard view & UX
 
 ## M3: Docker Packaging (Deferred)
 - [ ] Author `Dockerfile` and `docker-compose.yml` with volume-mounted `DB_PATH` and healthcheck

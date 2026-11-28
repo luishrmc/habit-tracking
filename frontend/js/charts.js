@@ -1,0 +1,157 @@
+let weeklyChartInstance = null;
+let streakChartInstance = null;
+
+function getChartThemeColors() {
+    const isDark = document.documentElement.classList.contains('dark');
+    return {
+        tick: isDark ? '#94a3b8' : '#64748b',
+        grid: isDark ? 'rgba(148, 163, 184, 0.12)' : 'rgba(100, 116, 139, 0.12)',
+        bestBar: isDark ? '#475569' : '#cbd5e1'
+    };
+}
+
+export function renderWeeklyBarChart(stats) {
+    document.getElementById('perfectDaysBadge').textContent =
+        `${stats.perfect_days} Perfect ${stats.perfect_days === 1 ? 'Day' : 'Days'}`;
+    document.getElementById('weeklyAvgLabel').textContent = `Daily Avg: ${stats.daily_avg_pct}%`;
+
+    const insightEl = document.getElementById('weeklyInsightText');
+    if (stats.daily_avg_pct >= 85) {
+        insightEl.textContent = 'Outstanding consistency this week! Keep riding the momentum.';
+    } else if (stats.daily_avg_pct >= 50) {
+        insightEl.textContent = 'Solid progress! One more check-in per day pushes you above 80%.';
+    } else {
+        insightEl.textContent = 'Focus on small wins today to spark a new streak chain.';
+    }
+
+    if (typeof window.Chart === 'undefined') return;
+    const canvas = document.getElementById('weeklyBarChart');
+    const theme = getChartThemeColors();
+    const labels = stats.daily_rates.map(d => d.day_label);
+    const values = stats.daily_rates.map(d => (d.is_future ? 0 : d.rate));
+    const colors = stats.daily_rates.map(d => {
+        if (d.is_future) return 'rgba(148, 163, 184, 0.2)';
+        if (d.rate === 100 && d.total_habits > 0) return '#10b981';
+        if (d.rate > 0) return '#6366f1';
+        return 'rgba(148, 163, 184, 0.25)';
+    });
+
+    if (!weeklyChartInstance) {
+        weeklyChartInstance = new window.Chart(canvas, {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [{
+                    label: 'Completion %',
+                    data: values,
+                    backgroundColor: colors,
+                    borderRadius: 8,
+                    borderSkipped: false,
+                    maxBarThickness: 38
+                }]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => {
+                                const day = stats.daily_rates[ctx.dataIndex];
+                                if (!day || day.is_future) return 'Future day';
+                                return ` ${day.rate}% (${day.completed_count}/${day.total_habits})`;
+                            }
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        min: 0,
+                        max: 100,
+                        ticks: { stepSize: 50, color: theme.tick, callback: v => `${v}%` },
+                        grid: { color: theme.grid }
+                    },
+                    x: {
+                        ticks: { color: theme.tick },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    } else {
+        weeklyChartInstance.data.labels = labels;
+        weeklyChartInstance.data.datasets[0].data = values;
+        weeklyChartInstance.data.datasets[0].backgroundColor = colors;
+        weeklyChartInstance.options.scales.y.ticks.color = theme.tick;
+        weeklyChartInstance.options.scales.y.grid.color = theme.grid;
+        weeklyChartInstance.options.scales.x.ticks.color = theme.tick;
+        weeklyChartInstance.update();
+    }
+}
+
+export function renderStreakComparisonChart(stats) {
+    if (typeof window.Chart === 'undefined') return;
+    const canvas = document.getElementById('streakComparisonChart');
+    const theme = getChartThemeColors();
+    const items = stats.habit_streaks.slice(0, 6);
+    const labels = items.map(h => `${h.emoji} ${h.name.length > 18 ? `${h.name.slice(0, 17)}…` : h.name}`);
+    const currentData = items.map(h => h.current_streak);
+    const bestData = items.map(h => h.best_streak);
+
+    if (!streakChartInstance) {
+        streakChartInstance = new window.Chart(canvas, {
+            type: 'bar',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: 'Current',
+                        data: currentData,
+                        backgroundColor: '#f59e0b',
+                        borderRadius: 6
+                    },
+                    {
+                        label: 'Best Record',
+                        data: bestData,
+                        backgroundColor: theme.bestBar,
+                        borderRadius: 6
+                    }
+                ]
+            },
+            options: {
+                indexAxis: 'y',
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.x} days`
+                        }
+                    }
+                },
+                scales: {
+                    x: {
+                        beginAtZero: true,
+                        ticks: { precision: 0, color: theme.tick },
+                        grid: { color: theme.grid }
+                    },
+                    y: {
+                        ticks: { color: theme.tick },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    } else {
+        streakChartInstance.data.labels = labels;
+        streakChartInstance.data.datasets[0].data = currentData;
+        streakChartInstance.data.datasets[1].data = bestData;
+        streakChartInstance.data.datasets[1].backgroundColor = theme.bestBar;
+        streakChartInstance.options.scales.x.ticks.color = theme.tick;
+        streakChartInstance.options.scales.x.grid.color = theme.grid;
+        streakChartInstance.options.scales.y.ticks.color = theme.tick;
+        streakChartInstance.update();
+    }
+}

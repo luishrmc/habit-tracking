@@ -1,0 +1,69 @@
+async function apiFetch(url, options = {}) {
+    const response = await fetch(url, {
+        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+        ...options
+    });
+    if (!response.ok) {
+        let detail = `Request failed (${response.status})`;
+        try {
+            const err = await response.json();
+            if (err && err.detail) detail = err.detail;
+        } catch (_e) {
+            // Keep fallback message
+        }
+        throw new Error(detail);
+    }
+    return response.json();
+}
+
+function buildQuery(today, weekOffset, category) {
+    const params = new URLSearchParams({
+        today,
+        week_offset: String(weekOffset)
+    });
+    if (category && category !== 'All') {
+        params.set('category', category);
+    }
+    return params.toString();
+}
+
+export function fetchHabits(today, weekOffset, category) {
+    return apiFetch(`/api/habits?${buildQuery(today, weekOffset, category)}`);
+}
+
+export function fetchStats(today, weekOffset, category) {
+    return apiFetch(`/api/stats?${buildQuery(today, weekOffset, category)}`);
+}
+
+export function createHabit(payload) {
+    return apiFetch('/api/habits', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+    });
+}
+
+export function archiveHabit(habitId) {
+    return apiFetch(`/api/habits/${habitId}`, { method: 'DELETE' });
+}
+
+export function toggleLog(habitId, completedDate, today) {
+    return apiFetch('/api/logs', {
+        method: 'POST',
+        body: JSON.stringify({
+            habit_id: habitId,
+            completed_date: completedDate,
+            today
+        })
+    });
+}
+
+export function completeAllToday(today, category) {
+    return apiFetch('/api/logs/complete-all', {
+        method: 'POST',
+        body: JSON.stringify({ today, category })
+    });
+}
+
+export function resetDemoSeed(today) {
+    return apiFetch(`/api/seed?today=${encodeURIComponent(today)}`, { method: 'POST' });
+}

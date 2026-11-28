@@ -1,0 +1,229 @@
+import {
+    archiveHabit,
+    completeAllToday,
+    createHabit,
+    fetchHabits,
+    fetchStats,
+    resetDemoSeed,
+    toggleLog
+} from './api.js';
+import { renderStreakComparisonChart, renderWeeklyBarChart } from './charts.js';
+import { CATEGORIES } from './config.js';
+import { getTodayNoon, getWeekDays, toDateKey } from './dates.js';
+import { initTheme, state, toggleTheme } from './state.js';
+import { renderKPIs } from './ui/kpis.js';
+import { renderMatrix } from './ui/matrix.js';
+import { closeModal, openModal, renderModalPickers } from './ui/modal.js';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js';
+
+function renderCategoryFilterBar() {
+    const bar = document.getElementById('categoryFilterBar');
+    if (!bar) return;
+    const pills = [{ id: 'All', label: 'All Habits' }, ...CATEGORIES];
+    bar.innerHTML = pills.map(cat => {
+        const isActive = cat.id === state.categoryFilter;
+        const classes = isActive
+            ? 'bg-brand-600 text-white shadow-sm'
+            : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400';
+        return `
+            <button type="button" data-action="filter-category" data-cat="${escapeHtml(cat.id)}"
+                class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${classes}">
+                ${escapeHtml(cat.label)}
+            </button>
+        `;
+    }).join('');
+}
+
+function renderDashboard() {
+    const today = getTodayNoon();
+    const todayKey = toDateKey(today);
+    const weekDays = getWeekDays(state.weekOffset);
+
+    document.getElementById('currentDateDisplay').textContent = today.toLocaleDateString('en-US', {
+        weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
+    });
+
+    const startFmt = weekDays[0].toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    const endFmt = weekDays[6].toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+    document.getElementById('weekRangeLabel').textContent =
+        state.weekOffset === 0 ? `This Week (${startFmt} – ${endFmt})` : `${startFmt} – ${endFmt}`;
+
+    document.getElementById('nextWeekBtn').disabled = state.weekOffset >= 0;
+    document.getElementById('resetWeekBtn').classList.toggle('hidden', state.weekOffset >= 0);
+
+    if (state.stats) {
+        renderKPIs(state.stats);
+        renderWeeklyBarChart(state.stats);
+        renderStreakComparisonChart(state.stats);
+    }
+    renderMatrix(state.habits, weekDays, todayKey);
+    if (typeof window.lucide !== 'undefined') {
+        window.lucide.createIcons();
+    }
+}
+
+async function refreshDashboard() {
+    const todayKey = toDateKey(getTodayNoon());
+    try {
+        const [habits, stats] = await Promise.all([
+            fetchHabits(todayKey, state.weekOffset, state.categoryFilter),
+            fetchStats(todayKey, state.weekOffset, state.categoryFilter)
+        ]);
+        state.habits = habits;
+        state.stats = stats;
+        renderDashboard();
+    } catch (error) {
+        showToast(error.message || 'Failed to load dashboard data', 'amber');
+    }
+}
+
+async function handleToggleDate(habitId, dateKey) {
+    const todayKey = toDateKey(getTodayNoon());
+    if (dateKey > todayKey) {
+        showToast('Cannot log future dates!', 'amber');
+        return;
+    }
+    try {
+        const result = await toggleLog(habitId, dateKey, todayKey);
+        await refreshDashboard();
+        if (
+            result.completed &&
+            dateKey === todayKey &&
+            state.stats &&
+            state.stats.today_total > 0 &&
+            state.stats.today_completed === state.stats.today_total
+        ) {
+            triggerCelebration();
+            showToast('All habits completed for today! Amazing!', 'emerald');
+        }
+    } catch (error) {
+        showToast(error.message, 'amber');
+    }
+}
+
+async function handleCompleteAll() {
+    const todayKey = toDateKey(getTodayNoon());
+    try {
+        const result = await completeAllToday(todayKey, state.categoryFilter);
+        await refreshDashboard();
+        if (result.added_count > 0) {
+            triggerCelebration();
+            showToast("Today's habits marked complete!", 'emerald');
+        } else {
+            showToast('All habits are already completed today.', 'indigo');
+        }
+    } catch (error) {
+        showToast(error.message, 'amber');
+    }
+}
+
+async function handleArchiveHabit(habitId, habitName) {
+    try {
+        await archiveHabit(habitId);
+        await refreshDashboard();
+        showToast(`Archived "${habitName}"`, 'slate');
+    } catch (error) {
+        showToast(error.message, 'amber');
+    }
+}
+
+async function handleResetDemo() {
+    const todayKey = toDateKey(getTodayNoon());
+    try {
+        await resetDemoSeed(todayKey);
+        state.weekOffset = 0;
+        state.categoryFilter = 'All';
+        renderCategoryFilterBar();
+        await refreshDashboard();
+        showToast('Demo habits and streaks restored!', 'indigo');
+    } catch (error) {
+        showToast(error.message, 'amber');
+    }
+}
+
+async function handleCreateHabit(event) {
+    event.preventDefault();
+    const nameInput = document.getElementById('habitNameInput');
+    const categoryInput = document.getElementById('habitCategoryInput');
+    const targetInput = document.getElementById('habitTargetInput');
+    const name = nameInput.value.trim();
+    if (!name) return;
+
+    try {
+        await createHabit({
+            name,
+            category: categoryInput.value,
+            emoji: state.selectedEmoji,
+            color: state.selectedColor,
+            target_per_week: parseInt(targetInput.value, 10) || 7
+        });
+        closeModal();
+        await refreshDashboard();
+        showToast(`Added "${name}" to your daily habits!`, 'emerald');
+    } catch (error) {
+        showToast(error.message, 'amber');
+    }
+}
+
+function bindEvents() {
+    document.addEventListener('click', event => {
+        const target = event.target.closest('[data-action]');
+        if (!target) return;
+
+        const action = target.dataset.action;
+        if (action === 'toggle-date') {
+            handleToggleDate(Number(target.dataset.habitId), target.dataset.date);
+        } else if (action === 'archive-habit') {
+            handleArchiveHabit(Number(target.dataset.habitId), target.dataset.habitName || 'Habit');
+        } else if (action === 'change-week') {
+            const nextOffset = state.weekOffset + Number(target.dataset.delta || 0);
+            if (nextOffset <= 0) {
+                state.weekOffset = nextOffset;
+                refreshDashboard();
+            }
+        } else if (action === 'jump-today') {
+            state.weekOffset = 0;
+            refreshDashboard();
+        } else if (action === 'toggle-theme') {
+            toggleTheme();
+            if (state.stats) {
+                renderWeeklyBarChart(state.stats);
+                renderStreakComparisonChart(state.stats);
+            }
+        } else if (action === 'filter-category') {
+            state.categoryFilter = target.dataset.cat || 'All';
+            renderCategoryFilterBar();
+            refreshDashboard();
+        } else if (action === 'complete-all') {
+            handleCompleteAll();
+        } else if (action === 'reset-demo') {
+            handleResetDemo();
+        } else if (action === 'open-modal') {
+            openModal();
+        } else if (action === 'close-modal') {
+            closeModal();
+        } else if (action === 'select-emoji') {
+            state.selectedEmoji = target.dataset.emoji || '💧';
+            renderModalPickers();
+        } else if (action === 'select-color') {
+            state.selectedColor = target.dataset.color || 'indigo';
+            renderModalPickers();
+        }
+    });
+
+    const form = document.getElementById('addHabitForm');
+    if (form) {
+        form.addEventListener('submit', handleCreateHabit);
+    }
+
+    window.addEventListener('keydown', event => {
+        if (event.key === 'Escape') closeModal();
+    });
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+    initTheme();
+    renderCategoryFilterBar();
+    bindEvents();
+    refreshDashboard();
+});

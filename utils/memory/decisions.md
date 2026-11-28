@@ -19,3 +19,14 @@
 ## ADR-005: Antigravity Harness Under `.agents/` & Deferred Docker Phase
 - **Context**: Antigravity CLI discovers customizations in `.agents/`, and application features will iterate on user feedback before containerization.
 - **Decision**: Use `.agents/` (`manifest.json`, 6 agents, 6 skills, `hooks.json` with `Stop` blocking only on failing `pytest`, `max_iterations=8`, `stagnation_cycles=3`) and defer `Dockerfile`/`docker-compose.yml` until app iterations conclude.
+
+## ADR-006: Habit Editing, Archive Lifecycle & JSON Export (Items 1–3)
+- **Context**: Moving Orbit from a demo to a personal app requires non-destructive editing, archive recovery, and safe backups without a destructive UI reset button.
+- **Decision**:
+  - `PATCH /api/habits/{id}` updates `name`, `category`, `emoji`, `color`, `target_per_week` on active habits without altering `completions`.
+  - `POST /api/habits/{id}/restore` clears `archived_at`; `DELETE /api/habits/{id}?permanent=true` hard-deletes with cascade; `GET /api/habits?archived_only=true` lists archived habits.
+  - `GET /api/export` downloads a full JSON backup (`habits` + `completions`); `Reset Demo` is removed from the UI toolbar (while `POST /api/seed` stays for CLI/dev).
+
+## ADR-007: Native ES Module Frontend Architecture
+- **Context**: Single-file `frontend/app.js` with inline `onclick` globals hindered adding new views and features cleanly.
+- **Decision**: Split `frontend/` into native ES modules (`frontend/js/{config,dates,api,state,charts,main}.js` and `frontend/js/ui/{kpis,matrix,modal,toast}.js`) using `data-action` event delegation and zero bundler overhead.

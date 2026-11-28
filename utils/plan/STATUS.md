@@ -6,5 +6,6 @@
 - **Deferred**: `Docker Packaging` (`Dockerfile`, `docker-compose.yml`) — scheduled after M2 feedback iterations conclude.
 
 ## Next Actions
-1. Gather user feedback on the running Orbit dashboard (`uvicorn backend.main:app --reload --port 8000`).
-2. For each requested feature/fix, run `/kickoff-grill` (`planner-architect-agent`) before editing code.
+1. Implement **M2.1** (`ADR-006`: Edit Habit, Archived Habits Modal with Restore/Permanent Delete, and `Export JSON` replacing `Reset Demo`).
+2. Verify with `.venv/bin/pytest -v` and refresh module digests (`memory_check.py`).
+3. Move to the new dashboard view requirements once M2.1 is verified.

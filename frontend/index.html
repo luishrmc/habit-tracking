@@ -54,27 +54,27 @@
 
             <div class="flex items-center gap-2 sm:gap-3">
                 <div class="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70">
-                    <button onclick="changeWeek(-1)" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow" title="Previous Week">
+                    <button type="button" data-action="change-week" data-delta="-1" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow" title="Previous Week">
                         <i data-lucide="chevron-left" class="w-4 h-4"></i>
                     </button>
                     <span id="weekRangeLabel" class="px-2.5 sm:px-3 text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap">
                         This Week
                     </span>
-                    <button id="nextWeekBtn" onclick="changeWeek(1)" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow disabled:opacity-30 disabled:pointer-events-none" title="Next Week">
+                    <button id="nextWeekBtn" type="button" data-action="change-week" data-delta="1" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow disabled:opacity-30 disabled:pointer-events-none" title="Next Week">
                         <i data-lucide="chevron-right" class="w-4 h-4"></i>
                     </button>
                 </div>
 
-                <button id="resetWeekBtn" onclick="jumpToCurrentWeek()" class="hidden text-xs font-medium px-2.5 py-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 border border-brand-200 dark:border-brand-800 hover:bg-brand-100 transition">
+                <button id="resetWeekBtn" type="button" data-action="jump-today" class="hidden text-xs font-medium px-2.5 py-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 border border-brand-200 dark:border-brand-800 hover:bg-brand-100 transition">
                     Today
                 </button>
 
-                <button onclick="toggleTheme()" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition border border-slate-200/70 dark:border-slate-700/70" title="Toggle Light/Dark Mode">
+                <button type="button" data-action="toggle-theme" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition border border-slate-200/70 dark:border-slate-700/70" title="Toggle Light/Dark Mode">
                     <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
                     <i data-lucide="moon" class="w-4 h-4 block dark:hidden text-slate-700"></i>
                 </button>
 
-                <button onclick="openModal()" class="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 active:scale-[0.99] text-white font-semibold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 rounded-xl shadow-md shadow-brand-600/20 transition">
+                <button type="button" data-action="open-modal" class="flex items-center gap-2 bg-brand-600 hover:bg-brand-500 active:scale-[0.99] text-white font-semibold text-xs sm:text-sm px-3.5 sm:px-4 py-2.5 rounded-xl shadow-md shadow-brand-600/20 transition">
                     <i data-lucide="plus" class="w-4 h-4"></i>
                     <span class="hidden sm:inline">Add Habit</span>
                 </button>
@@ -148,27 +148,14 @@
 
         <!-- Category Filter & Quick Actions Bar -->
         <section class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0" id="categoryFilterBar">
-                <button onclick="setCategoryFilter('All')" data-cat="All" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition bg-brand-600 text-white shadow-sm">
-                    All Habits
-                </button>
-                <button onclick="setCategoryFilter('Health')" data-cat="Health" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400">
-                    Health &amp; Fitness
-                </button>
-                <button onclick="setCategoryFilter('Mindset')" data-cat="Mindset" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400">
-                    Mindset
-                </button>
-                <button onclick="setCategoryFilter('Growth')" data-cat="Growth" class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400">
-                    Learning &amp; Growth
-                </button>
-            </div>
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0" id="categoryFilterBar"></div>
 
             <div class="flex items-center gap-2">
-                <button onclick="completeAllToday()" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 transition flex items-center gap-1.5">
+                <button type="button" data-action="complete-all" class="text-xs font-semibold px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 transition flex items-center gap-1.5">
                     <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
                     <span>Check All Today</span>
                 </button>
-                <button onclick="resetDemoData()" class="text-xs font-medium px-3 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 hover:bg-slate-300/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 transition flex items-center gap-1.5" title="Restore sample habits">
+                <button type="button" data-action="reset-demo" class="text-xs font-medium px-3 py-1.5 rounded-xl bg-slate-200/70 dark:bg-slate-800/80 hover:bg-slate-300/70 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-400 transition flex items-center gap-1.5" title="Restore sample habits">
                     <i data-lucide="rotate-ccw" class="w-3.5 h-3.5"></i>
                     <span>Reset Demo</span>
                 </button>
@@ -210,7 +197,7 @@
                 </div>
                 <h4 class="font-bold text-base">No habits in this view</h4>
                 <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1 mb-4">Add a new daily habit or switch your category filter to start building momentum.</p>
-                <button onclick="openModal()" class="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow">
+                <button type="button" data-action="open-modal" class="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow">
                     <i data-lucide="plus" class="w-4 h-4"></i> Create First Habit
                 </button>
             </div>
@@ -284,12 +271,12 @@
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl max-w-md w-full p-6 shadow-2xl transform transition-all">
             <div class="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
                 <h3 class="font-bold text-lg">Create New Daily Habit</h3>
-                <button onclick="closeModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
+                <button type="button" data-action="close-modal" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800">
                     <i data-lucide="x" class="w-5 h-5"></i>
                 </button>
             </div>
 
-            <form id="addHabitForm" onsubmit="handleCreateHabit(event)" class="mt-4 space-y-4">
+            <form id="addHabitForm" class="mt-4 space-y-4">
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Habit Title</label>
                     <input id="habitNameInput" type="text" required maxlength="60" placeholder="e.g., Read 20 pages, Morning Run..."
@@ -299,11 +286,7 @@
                 <div class="grid grid-cols-2 gap-3">
                     <div>
                         <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Category</label>
-                        <select id="habitCategoryInput" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                            <option value="Health">Health &amp; Fitness</option>
-                            <option value="Mindset">Mindset</option>
-                            <option value="Growth">Learning &amp; Growth</option>
-                        </select>
+                        <select id="habitCategoryInput" class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></select>
                     </div>
                     <div>
                         <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Weekly Target</label>
@@ -328,7 +311,7 @@
                 </div>
 
                 <div class="pt-3 flex items-center justify-end gap-2 border-t border-slate-200 dark:border-slate-800">
-                    <button type="button" onclick="closeModal()" class="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    <button type="button" data-action="close-modal" class="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
                         Cancel
                     </button>
                     <button type="submit" class="px-5 py-2.5 rounded-xl text-xs font-semibold bg-brand-600 hover:bg-brand-500 text-white shadow-md shadow-brand-600/20 transition">
@@ -341,6 +324,6 @@
 
     <div id="toastContainer" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
 
-    <script src="app.js"></script>
+    <script type="module" src="js/main.js"></script>
 </body>
 </html>
