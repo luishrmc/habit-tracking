@@ -3,8 +3,8 @@ module: tests
 status: verified
 sources:
   - tests/conftest.py sha256=230b4473438a57e0cb04747abe281e95568c78fb2d511a9f9db295e6bb57bc52
-  - tests/test_streaks.py sha256=60d0946bb40f31d157746e2594058b3100f3faa34887139f3474b2c959f75cf0
-  - tests/test_api.py sha256=a0c0192e8eafb6d6a44e629ef64dc60dae7dfe76ec83820679a0f7b64e3690d1
+  - tests/test_streaks.py sha256=c3106ca9c32fc5a417c21575c42893e26a9c1b858239c7ef0b2e3c92493592ad
+  - tests/test_api.py sha256=967fb96530f71638c18062f5133aaedd2a36bbf26ea02a3f6615bdc35915992e
 gates_passed: [pytest]
 ---
 

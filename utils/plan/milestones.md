@@ -21,5 +21,11 @@
   - Frontend `Week | Month` toggle, `‹ Month Year ›` navigation, clickable 1..N Monthly Habit Matrix with prorated Monthly Goal %, and Monthly Daily Completion Bar Chart
   - Pytest coverage for `get_month_dates`, monthly `/api/habits` & `/api/stats`, category filtering in month mode, and week-turn rollover (empty new week)
 
-## M3: Docker Packaging (Deferred)
+## M3: Chrome MV3 Time-Limit Habits (`ADR-009`, Complete)
+- [x] **M3.1 — Backend Schema & Limit Streak Engine** (`backend/database.py`, `backend/models.py`, `tests/test_streaks.py`)
+- [x] **M3.2 — Sync API & CORS** (`backend/main.py`, `tests/test_api.py`)
+- [x] **M3.3 — Chrome MV3 Extension** (`extension/{manifest.json,background.js,popup.html,popup.js}`)
+- [x] **M3.4 — Dashboard UI & Setup Docs** (`frontend/`, `README.md`)
+
+## M4: Docker Packaging (Deferred)
 - [ ] Author `Dockerfile` and `docker-compose.yml` with volume-mounted `DB_PATH` and healthcheck

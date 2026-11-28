@@ -87,3 +87,5 @@ uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```bash
 pytest -v
 ```
+5. *(Optional)* Load the Chrome Time-Limit Extension:
+   - Open `chrome://extensions/` in Google Chrome, enable **Developer mode**, click **Load unpacked**, and select the [`extension/`](extension/) directory.

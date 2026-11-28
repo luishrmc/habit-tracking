@@ -4,6 +4,15 @@ import { escapeHtml } from './toast.js';
 
 const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
+function formatLimitDuration(totalSeconds, unit = 'minutes') {
+    if (unit === 'hours') {
+        const hrs = Number((totalSeconds / 3600).toFixed(1));
+        return `${hrs}h`;
+    }
+    const mins = Math.floor(totalSeconds / 60);
+    return `${mins}m`;
+}
+
 export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
     const isMonth = viewMode === 'month';
     const headerRow = document.getElementById('matrixHeaderRow');
@@ -82,11 +91,56 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
         const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
         const iconSize = isMonth ? 'w-3.5 h-3.5' : 'w-4 h-4';
 
+        const isLimit = habit.habit_type === 'limit';
+        const maxMinutes = habit.max_minutes_per_day || 30;
+        const limitUnit = habit.limit_unit || 'minutes';
+        const maxSeconds = maxMinutes * 60;
+        const createdKey = (habit.created_at || '').slice(0, 10);
+        const dailyUsage = habit.daily_usage_seconds || {};
+        const todayUsedSecs = habit.today_usage_seconds || 0;
+        const limitPct = Math.min(100, Math.round((todayUsedSecs / maxSeconds) * 100));
+        const limitExceeded = todayUsedSecs > maxSeconds;
+        const usedLabel = formatLimitDuration(todayUsedSecs, limitUnit);
+        const maxLabel = formatLimitDuration(maxSeconds, limitUnit);
+
         const dayCellsHTML = periodDays.map(d => {
             const key = toDateKey(d);
             const isDone = completedSet.has(key);
             const isToday = key === todayKey;
             const isFuture = key > todayKey;
+
+            if (isLimit) {
+                const secs = dailyUsage[key] || 0;
+                const dayUsedLabel = formatLimitDuration(secs, limitUnit);
+                const beforeCreated = createdKey && key < createdKey;
+                let btnClasses = '';
+                let iconHtml = '';
+                let title = `${safeName} — ${key}`;
+
+                if (isFuture || beforeCreated) {
+                    btnClasses = 'bg-slate-100/50 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-800 opacity-40 cursor-not-allowed';
+                } else if (isDone) {
+                    btnClasses = `${palette.bg} text-white shadow-sm cursor-default`;
+                    iconHtml = `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`;
+                    title = `${safeName} — ${dayUsedLabel} / ${maxLabel} (${isToday ? 'on track' : 'passed'})`;
+                } else {
+                    btnClasses = 'bg-rose-500/15 text-rose-500 border border-rose-500/30 cursor-default';
+                    iconHtml = `<i data-lucide="x" class="${iconSize} stroke-[3]"></i>`;
+                    title = `${safeName} — ${dayUsedLabel} / ${maxLabel} (exceeded)`;
+                }
+
+                return `
+                    <td class="${cellPad}">
+                        <button
+                            type="button"
+                            disabled
+                            title="${title}"
+                            class="${btnSize} mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${btnClasses}">
+                            ${iconHtml}
+                        </button>
+                    </td>
+                `;
+            }
 
             let btnClasses = '';
             if (isDone) {
@@ -115,6 +169,30 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
             `;
         }).join('');
 
+        const goalCellHTML = isLimit
+            ? `
+                <div class="flex flex-col items-center">
+                    <div class="flex items-center justify-between w-full text-xs mb-1">
+                        <span class="font-semibold ${limitExceeded ? 'text-rose-500' : limitPct >= 80 ? 'text-amber-500' : 'text-emerald-500'}">${usedLabel} / ${maxLabel}</span>
+                        <span class="text-[11px] text-slate-400">${limitPct}%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                        <div class="h-full ${limitExceeded ? 'bg-rose-500' : limitPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500'} bar-transition rounded-full" style="width: ${limitPct}%"></div>
+                    </div>
+                </div>
+            `
+            : `
+                <div class="flex flex-col items-center">
+                    <div class="flex items-center justify-between w-full text-xs mb-1">
+                        <span class="font-semibold ${periodCompletedCount >= target ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'}">${periodCompletedCount}/${target}</span>
+                        <span class="text-[11px] text-slate-400">${goalPct}%</span>
+                    </div>
+                    <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                        <div class="h-full ${periodCompletedCount >= target ? 'bg-emerald-500' : palette.bg} bar-transition rounded-full" style="width: ${goalPct}%"></div>
+                    </div>
+                </div>
+            `;
+
         return `
             <tr class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                 <td class="py-3.5 pl-5 pr-3 ${stickyColClass}">
@@ -126,6 +204,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
                             <div class="font-semibold text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
                             <div class="flex items-center gap-2 mt-0.5">
                                 <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
+                                ${isLimit ? `<span class="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-brand-500/10 text-brand-500">&le;${maxLabel}/d</span>` : ''}
                                 <span class="text-[11px] text-slate-400">Best: ${habit.best_streak}d</span>
                             </div>
                         </div>
@@ -133,15 +212,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
                 </td>
                 ${dayCellsHTML}
                 <td class="py-3.5 px-3">
-                    <div class="flex flex-col items-center">
-                        <div class="flex items-center justify-between w-full text-xs mb-1">
-                            <span class="font-semibold ${periodCompletedCount >= target ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'}">${periodCompletedCount}/${target}</span>
-                            <span class="text-[11px] text-slate-400">${goalPct}%</span>
-                        </div>
-                        <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                            <div class="h-full ${periodCompletedCount >= target ? 'bg-emerald-500' : palette.bg} bar-transition rounded-full" style="width: ${goalPct}%"></div>
-                        </div>
-                    </div>
+                    ${goalCellHTML}
                 </td>
                 <td class="py-3.5 px-3 text-center">
                     <div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}">

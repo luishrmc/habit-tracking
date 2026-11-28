@@ -274,3 +274,139 @@ def test_week_turn_rollover_starts_empty(client: TestClient) -> None:
     new_stats = client.get("/api/stats", params={"today": "2026-11-30", "week_offset": 0}).json()
     assert new_stats["week_start"] == "2026-11-30"
     assert new_stats["weekly_checks"] == 0
+
+
+def test_limit_habit_usage_sync_cors_and_breach(client: TestClient) -> None:
+    """Time-limit habits sync Chrome domain deltas, enforce CORS, and detect breaches."""
+    # Limit habit requires max_minutes_per_day and tracked_domains.
+    bad = client.post("/api/habits", json={"name": "Bad Limit", "habit_type": "limit"})
+    assert bad.status_code == 422
+
+    created = client.post(
+        "/api/habits",
+        json={
+            "name": "Limit YouTube",
+            "category": "Growth",
+            "habit_type": "limit",
+            "max_minutes_per_day": 30,
+            "tracked_domains": ["https://www.youtube.com/"],
+        },
+    )
+    assert created.status_code == 201
+    habit = created.json()
+    hid = habit["id"]
+    assert habit["habit_type"] == "limit"
+    assert habit["tracked_domains"] == ["youtube.com"]
+
+    # Manual /api/logs toggle is rejected for limit habits.
+    manual = client.post(
+        "/api/logs",
+        json={"habit_id": hid, "completed_date": "2026-11-28", "today": "2026-11-28"},
+    )
+    assert manual.status_code == 400
+
+    # CORS preflight allows chrome-extension:// origins.
+    cors = client.options(
+        "/api/usage/sync",
+        headers={
+            "Origin": "chrome-extension://abcdefghijklmnop",
+            "Access-Control-Request-Method": "POST",
+        },
+    )
+    assert cors.status_code == 200
+    assert cors.headers.get("access-control-allow-origin") == "chrome-extension://abcdefghijklmnop"
+
+    # Tracked domains endpoint lists the active limit habit.
+    tracked = client.get("/api/usage/tracked-domains", params={"today": "2026-11-28"}).json()
+    assert len(tracked) == 1
+    assert tracked[0]["tracked_domains"] == ["youtube.com"]
+
+    # Incremental syncs accumulate seconds (including subdomain m.youtube.com).
+    s1 = client.post(
+        "/api/usage/sync",
+        json={
+            "today": "2026-11-28",
+            "entries": [{"date": "2026-11-28", "domain": "m.youtube.com", "delta_seconds": 1200}],
+        },
+    )
+    assert s1.status_code == 200
+    assert s1.json()["habits"][0]["today_usage_seconds"] == 1200
+    assert s1.json()["habits"][0]["exceeded"] is False
+
+    s2 = client.post(
+        "/api/usage/sync",
+        json={
+            "today": "2026-11-28",
+            "entries": [{"date": "2026-11-28", "domain": "youtube.com", "delta_seconds": 700}],
+        },
+    )
+    assert s2.status_code == 200
+    assert s2.json()["habits"][0]["today_usage_seconds"] == 1900
+    assert s2.json()["habits"][0]["exceeded"] is True
+
+    # Future usage sync is rejected with HTTP 400.
+    future = client.post(
+        "/api/usage/sync",
+        json={
+            "today": "2026-11-28",
+            "entries": [{"date": "2026-11-29", "domain": "youtube.com", "delta_seconds": 60}],
+        },
+    )
+    assert future.status_code == 400
+
+
+def test_limit_unit_hours_and_usage_history(client: TestClient) -> None:
+    """Limit habits preserve hours unit and expose weekly/monthly time-evolution history."""
+    created = client.post(
+        "/api/habits",
+        json={
+            "name": "Gaming Cap",
+            "category": "Mindset",
+            "habit_type": "limit",
+            "max_minutes_per_day": 90,
+            "limit_unit": "hours",
+            "tracked_domains": ["twitch.tv"],
+        },
+    )
+    assert created.status_code == 201
+    habit = created.json()
+    assert habit["limit_unit"] == "hours"
+    assert habit["max_minutes_per_day"] == 90
+
+    client.post(
+        "/api/usage/sync",
+        json={
+            "today": "2026-11-28",
+            "entries": [{"date": "2026-11-28", "domain": "twitch.tv", "delta_seconds": 5400}],
+        },
+    )
+
+    week_hist = client.get(
+        "/api/usage/history",
+        params={"habit_id": habit["id"], "today": "2026-11-28", "period": "week"},
+    ).json()
+    assert week_hist["limit_unit"] == "hours"
+    assert len(week_hist["points"]) == 7
+    sat = next(p for p in week_hist["points"] if p["date"] == "2026-11-28")
+    assert sat["minutes_spent"] == 90.0
+    assert sat["exceeded"] is False
+
+    month_hist = client.get(
+        "/api/usage/history",
+        params={"habit_id": habit["id"], "today": "2026-11-28", "period": "month"},
+    ).json()
+    assert len(month_hist["points"]) == 30
+
+
+def test_custom_categories_max_five_limit(client: TestClient) -> None:
+    """Categories start with 3 defaults and reject creation beyond 5 total."""
+    initial = client.get("/api/categories").json()
+    assert len(initial) == 3
+
+    assert client.post("/api/categories", json={"name": "Finance"}).status_code == 201
+    assert client.post("/api/categories", json={"name": "Social"}).status_code == 201
+
+    # 6th category is rejected with HTTP 400.
+    sixth = client.post("/api/categories", json={"name": "Extra"})
+    assert sixth.status_code == 400
+    assert "Maximum of 5" in sixth.json()["detail"]

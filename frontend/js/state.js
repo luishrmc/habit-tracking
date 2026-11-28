@@ -3,11 +3,15 @@ const THEME_STORAGE_KEY = 'orbit_theme_v1';
 export const state = {
     habits: [],
     archivedHabits: [],
+    categories: [],
     stats: null,
     viewMode: 'week',
     weekOffset: 0,
     monthOffset: 0,
     categoryFilter: 'All',
+    timeEvoHabitId: null,
+    timeEvoPeriod: 'week',
+    timeEvolution: null,
     editingHabitId: null,
     selectedEmoji: '💧',
     selectedColor: 'indigo'

@@ -1,5 +1,6 @@
 let weeklyChartInstance = null;
 let streakChartInstance = null;
+let timeEvoChartInstance = null;
 
 function getChartThemeColors() {
     const isDark = document.documentElement.classList.contains('dark');
@@ -176,5 +177,91 @@ export function renderStreakComparisonChart(stats) {
         streakChartInstance.options.scales.x.grid.color = theme.grid;
         streakChartInstance.options.scales.y.ticks.color = theme.tick;
         streakChartInstance.update();
+    }
+}
+
+export function renderTimeEvolutionChart(evolution) {
+    if (!evolution || typeof window.Chart === 'undefined') return;
+    const canvas = document.getElementById('timeEvolutionChart');
+    if (!canvas) return;
+    const theme = getChartThemeColors();
+    const isHours = evolution.limit_unit === 'hours';
+    const unitSuffix = isHours ? 'h' : 'm';
+    const divisor = isHours ? 60 : 1;
+
+    const labels = evolution.points.map(p => p.day_label);
+    const values = evolution.points.map(p => (p.is_future ? 0 : Number((p.minutes_spent / divisor).toFixed(2))));
+    const limitVal = Number((evolution.max_minutes_per_day / divisor).toFixed(2));
+    const thresholdSeries = evolution.points.map(() => limitVal);
+    const colors = evolution.points.map(p => {
+        if (p.is_future) return 'rgba(148, 163, 184, 0.2)';
+        if (p.exceeded) return '#f43f5e';
+        return '#10b981';
+    });
+
+    if (!timeEvoChartInstance) {
+        timeEvoChartInstance = new window.Chart(canvas, {
+            data: {
+                labels,
+                datasets: [
+                    {
+                        type: 'bar',
+                        label: 'Time Spent',
+                        data: values,
+                        backgroundColor: colors,
+                        borderRadius: evolution.period === 'month' ? 4 : 8,
+                        maxBarThickness: evolution.period === 'month' ? 14 : 38
+                    },
+                    {
+                        type: 'line',
+                        label: 'Daily Limit',
+                        data: thresholdSeries,
+                        borderColor: '#f59e0b',
+                        borderDash: [6, 4],
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        fill: false
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: true, labels: { color: theme.tick, boxWidth: 12 } },
+                    tooltip: {
+                        callbacks: {
+                            label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y}${unitSuffix}`
+                        }
+                    }
+                },
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        ticks: { color: theme.tick, callback: v => `${v}${unitSuffix}` },
+                        grid: { color: theme.grid }
+                    },
+                    x: {
+                        ticks: { color: theme.tick },
+                        grid: { display: false }
+                    }
+                }
+            }
+        });
+    } else {
+        timeEvoChartInstance.data.labels = labels;
+        timeEvoChartInstance.data.datasets[0].data = values;
+        timeEvoChartInstance.data.datasets[0].backgroundColor = colors;
+        timeEvoChartInstance.data.datasets[0].borderRadius = evolution.period === 'month' ? 4 : 8;
+        timeEvoChartInstance.data.datasets[0].maxBarThickness = evolution.period === 'month' ? 14 : 38;
+        timeEvoChartInstance.data.datasets[1].data = thresholdSeries;
+        timeEvoChartInstance.options.plugins.legend.labels.color = theme.tick;
+        timeEvoChartInstance.options.plugins.tooltip.callbacks.label = ctx =>
+            ` ${ctx.dataset.label}: ${ctx.parsed.y}${unitSuffix}`;
+        timeEvoChartInstance.options.scales.y.ticks.color = theme.tick;
+        timeEvoChartInstance.options.scales.y.ticks.callback = v => `${v}${unitSuffix}`;
+        timeEvoChartInstance.options.scales.y.grid.color = theme.grid;
+        timeEvoChartInstance.options.scales.x.ticks.color = theme.tick;
+        timeEvoChartInstance.update();
     }
 }

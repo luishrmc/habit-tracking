@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import asynccontextmanager
 from datetime import date, datetime
@@ -9,11 +10,14 @@ from pathlib import Path
 from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.database import get_db, init_db
 from backend.models import (
+    CategoryCreate,
+    CategoryResponse,
     CompleteAllTodayRequest,
     CompleteAllTodayResponse,
     DailyRate,
@@ -24,7 +28,17 @@ from backend.models import (
     LogToggleRequest,
     LogToggleResponse,
     StatsResponse,
+    StreakInfo,
+    TimeEvolutionPoint,
+    TimeEvolutionResponse,
+    TrackedDomainHabit,
+    UsageSyncHabitStatus,
+    UsageSyncRequest,
+    UsageSyncResponse,
+    calculate_limit_streaks,
     calculate_streaks,
+    domain_matches,
+    evaluate_limit_completed_dates,
     get_month_dates,
     get_week_dates,
     parse_local_date,
@@ -35,6 +49,7 @@ from backend.seed import seed_database
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 SHORT_DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+MAX_CATEGORIES = 5
 
 
 @asynccontextmanager
@@ -48,6 +63,14 @@ app = FastAPI(
     title="Orbit Habit Tracking API",
     version="1.0.0",
     lifespan=lifespan,
+)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origin_regex=r"(chrome-extension://.*|http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?)",
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -93,15 +116,82 @@ def _fetch_habits_with_logs(
     return habits, log_map
 
 
+def _parse_tracked_domains(raw: str | None) -> list[str]:
+    """Decode JSON-encoded tracked_domains column into a list of hostnames."""
+    if not raw:
+        return []
+    try:
+        parsed = json.loads(raw)
+        return [str(item) for item in parsed] if isinstance(parsed, list) else []
+    except (ValueError, TypeError):
+        return []
+
+
+def _fetch_usage_by_habit(
+    conn: sqlite3.Connection,
+    habit_ids: list[int],
+) -> dict[int, dict[str, int]]:
+    """Aggregate domain_usage seconds_spent per habit_id and local YYYY-MM-DD date."""
+    if not habit_ids:
+        return {}
+    placeholders = ",".join("?" for _ in habit_ids)
+    rows = conn.execute(
+        f"""
+        SELECT habit_id, usage_date, SUM(seconds_spent) AS total_seconds
+        FROM domain_usage
+        WHERE habit_id IN ({placeholders})
+        GROUP BY habit_id, usage_date
+        """,
+        habit_ids,
+    ).fetchall()
+    usage_map: dict[int, dict[str, int]] = {hid: {} for hid in habit_ids}
+    for row in rows:
+        usage_map[row["habit_id"]][row["usage_date"]] = int(row["total_seconds"] or 0)
+    return usage_map
+
+
+def _compute_habit_streaks(
+    row: sqlite3.Row,
+    all_dates: set[str],
+    usage_by_date: dict[str, int],
+    ref_date: date,
+) -> StreakInfo:
+    """Dispatch streak calculation for positive or time-limit habits."""
+    if row["habit_type"] == "limit" and row["max_minutes_per_day"]:
+        return calculate_limit_streaks(
+            usage_by_date,
+            row["max_minutes_per_day"],
+            row["created_at"],
+            reference_date=ref_date,
+        )
+    return calculate_streaks(all_dates, reference_date=ref_date)
+
+
 def _build_habit_response(
     row: sqlite3.Row,
     all_dates: set[str],
-    week_dates: set[str],
-    ref_date: object,
+    period_day_objs: list[date],
+    ref_date: date,
+    usage_by_date: dict[str, int] | None = None,
 ) -> HabitResponse:
-    """Construct a HabitResponse with computed streaks and week completions."""
-    streaks = calculate_streaks(all_dates, reference_date=ref_date)  # type: ignore[arg-type]
-    week_completed = sorted(d for d in all_dates if d in week_dates)
+    """Construct a HabitResponse with computed streaks, completions, and usage."""
+    usage = usage_by_date or {}
+    period_keys = {d.isoformat() for d in period_day_objs}
+    streaks = _compute_habit_streaks(row, all_dates, usage, ref_date)
+
+    if row["habit_type"] == "limit" and row["max_minutes_per_day"]:
+        period_completed = evaluate_limit_completed_dates(
+            usage,
+            row["max_minutes_per_day"],
+            row["created_at"],
+            period_day_objs,
+            ref_date,
+        )
+    else:
+        period_completed = sorted(d for d in all_dates if d in period_keys)
+
+    today_key = ref_date.isoformat()
+    daily_usage = {k: usage[k] for k in period_keys if k in usage}
     return HabitResponse(
         id=row["id"],
         name=row["name"],
@@ -109,11 +199,17 @@ def _build_habit_response(
         emoji=row["emoji"],
         color=row["color"],
         target_per_week=row["target_per_week"],
+        habit_type=row["habit_type"] or "positive",
+        max_minutes_per_day=row["max_minutes_per_day"],
+        limit_unit=row["limit_unit"] or "minutes",
+        tracked_domains=_parse_tracked_domains(row["tracked_domains"]),
         created_at=row["created_at"],
         archived_at=row["archived_at"],
         current_streak=streaks.current,
         best_streak=streaks.best,
-        completed_dates=week_completed,
+        completed_dates=period_completed,
+        today_usage_seconds=usage.get(today_key, 0),
+        daily_usage_seconds=daily_usage,
     )
 
 
@@ -140,17 +236,21 @@ def _fetch_single_habit_response(
 ) -> HabitResponse:
     """Fetch one habit by id with its streak metrics and period completions."""
     _, ref_date = _parse_today_param(today)
-    period_dates = {
-        d.isoformat()
-        for d in _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
-    }
+    period_day_objs = _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
     row = conn.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
     logs = conn.execute(
         "SELECT completed_date FROM completions WHERE habit_id = ?",
         (habit_id,),
     ).fetchall()
     all_dates = {log["completed_date"] for log in logs}
-    return _build_habit_response(row, all_dates, period_dates, ref_date)
+    usage_map = _fetch_usage_by_habit(conn, [habit_id])
+    return _build_habit_response(
+        row,
+        all_dates,
+        period_day_objs,
+        ref_date,  # type: ignore[arg-type]
+        usage_map.get(habit_id),
+    )
 
 
 def _parse_today_param(today: str | None) -> tuple[str, object]:
@@ -181,19 +281,23 @@ def list_habits(
 ) -> list[HabitResponse]:
     """List habits with computed streaks and completion dates for the selected week or month."""
     _, ref_date = _parse_today_param(today)
-    period_dates = {
-        d.isoformat()
-        for d in _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
-    }
+    period_day_objs = _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
     habits, log_map = _fetch_habits_with_logs(
         conn,
         category=category,
         include_archived=include_archived,
         archived_only=archived_only,
     )
+    usage_map = _fetch_usage_by_habit(conn, [row["id"] for row in habits])
 
     return [
-        _build_habit_response(row, log_map.get(row["id"], set()), period_dates, ref_date)
+        _build_habit_response(
+            row,
+            log_map.get(row["id"], set()),
+            period_day_objs,
+            ref_date,  # type: ignore[arg-type]
+            usage_map.get(row["id"]),
+        )
         for row in habits
     ]
 
@@ -203,12 +307,16 @@ def create_habit(
     payload: HabitCreate,
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HabitResponse:
-    """Create a new daily habit."""
+    """Create a new positive or time-limit daily habit."""
     now_iso = datetime.now().isoformat(timespec="seconds")
+    domains_json = json.dumps(payload.tracked_domains) if payload.habit_type == "limit" else None
     cursor = conn.execute(
         """
-        INSERT INTO habits (name, category, emoji, color, target_per_week, created_at)
-        VALUES (?, ?, ?, ?, ?, ?)
+        INSERT INTO habits (
+            name, category, emoji, color, target_per_week,
+            habit_type, max_minutes_per_day, limit_unit, tracked_domains, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.name,
@@ -216,6 +324,10 @@ def create_habit(
             payload.emoji,
             payload.color,
             payload.target_per_week,
+            payload.habit_type,
+            payload.max_minutes_per_day,
+            payload.limit_unit,
+            domains_json,
             now_iso,
         ),
     )
@@ -228,6 +340,10 @@ def create_habit(
         emoji=row["emoji"],
         color=row["color"],
         target_per_week=row["target_per_week"],
+        habit_type=row["habit_type"] or "positive",
+        max_minutes_per_day=row["max_minutes_per_day"],
+        limit_unit=row["limit_unit"] or "minutes",
+        tracked_domains=_parse_tracked_domains(row["tracked_domains"]),
         created_at=row["created_at"],
         archived_at=row["archived_at"],
         current_streak=0,
@@ -246,13 +362,21 @@ def update_habit(
 ) -> HabitResponse:
     """Update editable fields on an active habit without altering completion logs."""
     row = conn.execute(
-        "SELECT id, archived_at FROM habits WHERE id = ?",
+        "SELECT id, archived_at, habit_type FROM habits WHERE id = ?",
         (habit_id,),
     ).fetchone()
     if row is None or row["archived_at"] is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
 
     updates = payload.model_dump(exclude_unset=True)
+    if "tracked_domains" in updates:
+        updates["tracked_domains"] = (
+            json.dumps(updates["tracked_domains"]) if updates["tracked_domains"] is not None else None
+        )
+    if updates.get("habit_type") == "positive":
+        updates["max_minutes_per_day"] = None
+        updates["limit_unit"] = "minutes"
+        updates["tracked_domains"] = None
     if updates:
         assignments = ", ".join(f"{col} = ?" for col in updates)
         conn.execute(
@@ -325,11 +449,18 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
             "SELECT id, habit_id, completed_date, created_at FROM completions ORDER BY completed_date ASC, habit_id ASC"
         ).fetchall()
     ]
+    domain_usage = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, habit_id, usage_date, domain, seconds_spent, updated_at FROM domain_usage ORDER BY usage_date ASC, habit_id ASC"
+        ).fetchall()
+    ]
     now = datetime.now()
     payload = {
         "exported_at": now.isoformat(timespec="seconds"),
         "habits": habits,
         "completions": completions,
+        "domain_usage": domain_usage,
     }
     filename = f"orbit-habits-backup-{now.date().isoformat()}.json"
     return JSONResponse(
@@ -353,11 +484,16 @@ def toggle_log(
         )
 
     habit = conn.execute(
-        "SELECT id FROM habits WHERE id = ? AND archived_at IS NULL",
+        "SELECT id, habit_type FROM habits WHERE id = ? AND archived_at IS NULL",
         (payload.habit_id,),
     ).fetchone()
     if habit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+    if habit["habit_type"] == "limit":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Time-limit habits are tracked automatically via browser usage.",
+        )
 
     existing = conn.execute(
         "SELECT id FROM completions WHERE habit_id = ? AND completed_date = ?",
@@ -400,6 +536,8 @@ def complete_all_today(
 
     added = 0
     for row in habits:
+        if row["habit_type"] == "limit":
+            continue
         if today_key not in log_map.get(row["id"], set()):
             conn.execute(
                 "INSERT OR IGNORE INTO completions (habit_id, completed_date, created_at) VALUES (?, ?, ?)",
@@ -427,13 +565,40 @@ def get_stats(
 
     # Global KPIs across all active habits, plus filtered chart datasets.
     all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
+    usage_map = _fetch_usage_by_habit(conn, [h["id"] for h in all_habits])
+
+    # Precompute effective completion dates per habit for the requested period.
+    completed_by_habit: dict[int, set[str]] = {}
+    for row in all_habits:
+        hid = row["id"]
+        if row["habit_type"] == "limit" and row["max_minutes_per_day"]:
+            completed_by_habit[hid] = set(
+                evaluate_limit_completed_dates(
+                    usage_map.get(hid, {}),
+                    row["max_minutes_per_day"],
+                    row["created_at"],
+                    period_days,
+                    ref_date,  # type: ignore[arg-type]
+                )
+            )
+        else:
+            completed_by_habit[hid] = all_logs.get(hid, set())
+
     if category and category != "All":
         chart_habits = [h for h in all_habits if h["category"] == category]
     else:
         chart_habits = all_habits
 
     today_total = len(all_habits)
-    today_completed = sum(1 for h in all_habits if today_key in all_logs.get(h["id"], set()))
+    today_completed = sum(
+        1
+        for h in all_habits
+        if (
+            usage_map.get(h["id"], {}).get(today_key, 0) <= (h["max_minutes_per_day"] or 0) * 60
+            if h["habit_type"] == "limit" and h["max_minutes_per_day"]
+            else today_key in all_logs.get(h["id"], set())
+        )
+    )
     today_pct = round((today_completed / today_total) * 100) if today_total > 0 else 0
 
     weekly_checks = 0
@@ -444,16 +609,17 @@ def get_stats(
     top_best_habit = "Personal best streak"
 
     for row in all_habits:
-        dates = all_logs.get(row["id"], set())
+        hid = row["id"]
+        dates = all_logs.get(hid, set())
         target = (
             prorate_monthly_target(row["target_per_week"], days_in_period)
             if period == "month"
             else row["target_per_week"]
         )
         weekly_target_total += target
-        weekly_checks += sum(1 for k in period_keys if k in dates)
+        weekly_checks += sum(1 for k in period_keys if k in completed_by_habit[hid])
 
-        streaks = calculate_streaks(dates, reference_date=ref_date)  # type: ignore[arg-type]
+        streaks = _compute_habit_streaks(row, dates, usage_map.get(hid, {}), ref_date)  # type: ignore[arg-type]
         if streaks.current > top_active_streak:
             top_active_streak = streaks.current
             top_active_habit = f"{row['emoji']} {row['name']}"
@@ -478,7 +644,7 @@ def get_stats(
         day_key = day_obj.isoformat()
         is_future = day_key > today_key
         is_today = day_key == today_key
-        completed_count = sum(1 for h in chart_habits if day_key in all_logs.get(h["id"], set()))
+        completed_count = sum(1 for h in chart_habits if day_key in completed_by_habit[h["id"]])
         rate = round((completed_count / chart_total) * 100) if chart_total > 0 else 0
 
         if rate == 100 and chart_total > 0 and not is_future:
@@ -503,7 +669,13 @@ def get_stats(
 
     habit_streaks: list[HabitStreakItem] = []
     for row in chart_habits:
-        streaks = calculate_streaks(all_logs.get(row["id"], set()), reference_date=ref_date)  # type: ignore[arg-type]
+        hid = row["id"]
+        streaks = _compute_habit_streaks(
+            row,
+            all_logs.get(hid, set()),
+            usage_map.get(hid, {}),
+            ref_date,  # type: ignore[arg-type]
+        )
         habit_streaks.append(
             HabitStreakItem(
                 id=row["id"],
@@ -536,6 +708,190 @@ def get_stats(
         daily_rates=daily_rates,
         habit_streaks=habit_streaks,
     )
+
+
+@app.get("/api/categories", response_model=list[CategoryResponse])
+def list_categories(conn: sqlite3.Connection = Depends(get_db)) -> list[CategoryResponse]:
+    """List habit categories ordered by creation."""
+    rows = conn.execute(
+        "SELECT id, name, label, created_at FROM categories ORDER BY id ASC"
+    ).fetchall()
+    return [CategoryResponse(**dict(r)) for r in rows]
+
+
+@app.post("/api/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
+def create_category(
+    payload: CategoryCreate,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> CategoryResponse:
+    """Create a custom category while enforcing a strict maximum of 5 categories."""
+    count = conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
+    if count >= MAX_CATEGORIES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Maximum of {MAX_CATEGORIES} categories reached.",
+        )
+
+    existing = conn.execute(
+        "SELECT id FROM categories WHERE LOWER(name) = LOWER(?)",
+        (payload.name,),
+    ).fetchone()
+    if existing is not None:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Category '{payload.name}' already exists.",
+        )
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    label = payload.label or payload.name
+    cursor = conn.execute(
+        "INSERT INTO categories (name, label, created_at) VALUES (?, ?, ?)",
+        (payload.name, label, now_iso),
+    )
+    conn.commit()
+    row = conn.execute(
+        "SELECT id, name, label, created_at FROM categories WHERE id = ?",
+        (cursor.lastrowid,),
+    ).fetchone()
+    return CategoryResponse(**dict(row))
+
+
+@app.get("/api/usage/tracked-domains", response_model=list[TrackedDomainHabit])
+def get_tracked_domains(
+    today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> list[TrackedDomainHabit]:
+    """Return active time-limit habits and their today usage for the Chrome extension."""
+    today_key, _ = _parse_today_param(today)
+    rows = conn.execute(
+        """
+        SELECT id, name, emoji, max_minutes_per_day, limit_unit, tracked_domains
+        FROM habits
+        WHERE archived_at IS NULL AND habit_type = 'limit' AND max_minutes_per_day IS NOT NULL
+        ORDER BY id ASC
+        """
+    ).fetchall()
+    usage_map = _fetch_usage_by_habit(conn, [r["id"] for r in rows])
+    return [
+        TrackedDomainHabit(
+            id=r["id"],
+            name=r["name"],
+            emoji=r["emoji"],
+            max_minutes_per_day=r["max_minutes_per_day"],
+            limit_unit=r["limit_unit"] or "minutes",
+            tracked_domains=_parse_tracked_domains(r["tracked_domains"]),
+            today_usage_seconds=usage_map.get(r["id"], {}).get(today_key, 0),
+        )
+        for r in rows
+    ]
+
+
+@app.get("/api/usage/history", response_model=TimeEvolutionResponse)
+def get_usage_history(
+    habit_id: int = Query(..., description="Time-limit habit ID"),
+    today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
+    period: Literal["week", "month"] = Query(default="week"),
+    week_offset: int = Query(default=0, le=0),
+    month_offset: int = Query(default=0, le=0),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> TimeEvolutionResponse:
+    """Return daily time spent vs. limit threshold for a selected time-limit habit."""
+    today_key, ref_date = _parse_today_param(today)
+    row = conn.execute(
+        "SELECT id, name, emoji, habit_type, max_minutes_per_day, limit_unit FROM habits WHERE id = ? AND archived_at IS NULL",
+        (habit_id,),
+    ).fetchone()
+    if row is None or row["habit_type"] != "limit" or not row["max_minutes_per_day"]:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Time-limit habit not found.")
+
+    period_days = _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
+    usage_by_date = _fetch_usage_by_habit(conn, [habit_id]).get(habit_id, {})
+    max_mins = int(row["max_minutes_per_day"])
+    max_secs = max_mins * 60
+
+    points: list[TimeEvolutionPoint] = []
+    for idx, day_obj in enumerate(period_days):
+        day_key = day_obj.isoformat()
+        secs = usage_by_date.get(day_key, 0)
+        points.append(
+            TimeEvolutionPoint(
+                date=day_key,
+                day_label=str(day_obj.day) if period == "month" else SHORT_DAY_NAMES[idx],
+                seconds_spent=secs,
+                minutes_spent=round(secs / 60, 1),
+                exceeded=secs > max_secs,
+                is_future=day_key > today_key,
+            )
+        )
+
+    return TimeEvolutionResponse(
+        habit_id=row["id"],
+        name=row["name"],
+        emoji=row["emoji"],
+        limit_unit=row["limit_unit"] or "minutes",
+        max_minutes_per_day=max_mins,
+        period=period,
+        points=points,
+    )
+
+
+@app.post("/api/usage/sync", response_model=UsageSyncResponse)
+def sync_domain_usage(
+    payload: UsageSyncRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> UsageSyncResponse:
+    """Upsert accumulated browser usage deltas for matching active time-limit habits."""
+    today_key, ref_date = _parse_today_param(payload.today)
+    for entry in payload.entries:
+        if parse_local_date(entry.date) > ref_date:  # type: ignore[operator]
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Cannot sync browser usage for future dates.",
+            )
+
+    limit_rows = conn.execute(
+        """
+        SELECT id, name, max_minutes_per_day, tracked_domains
+        FROM habits
+        WHERE archived_at IS NULL AND habit_type = 'limit' AND max_minutes_per_day IS NOT NULL
+        ORDER BY id ASC
+        """
+    ).fetchall()
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    synced_entries = 0
+    for entry in payload.entries:
+        for row in limit_rows:
+            patterns = _parse_tracked_domains(row["tracked_domains"])
+            if any(domain_matches(entry.domain, pat) for pat in patterns):
+                conn.execute(
+                    """
+                    INSERT INTO domain_usage (habit_id, usage_date, domain, seconds_spent, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(habit_id, usage_date, domain) DO UPDATE SET
+                        seconds_spent = domain_usage.seconds_spent + excluded.seconds_spent,
+                        updated_at = excluded.updated_at
+                    """,
+                    (row["id"], entry.date, entry.domain, entry.delta_seconds, now_iso),
+                )
+                synced_entries += 1
+    conn.commit()
+
+    usage_map = _fetch_usage_by_habit(conn, [r["id"] for r in limit_rows])
+    statuses = []
+    for row in limit_rows:
+        today_secs = usage_map.get(row["id"], {}).get(today_key, 0)
+        max_mins = row["max_minutes_per_day"]
+        statuses.append(
+            UsageSyncHabitStatus(
+                habit_id=row["id"],
+                name=row["name"],
+                today_usage_seconds=today_secs,
+                max_minutes_per_day=max_mins,
+                exceeded=today_secs > max_mins * 60,
+            )
+        )
+    return UsageSyncResponse(synced_entries=synced_entries, habits=statuses)
 
 
 @app.post("/api/seed")

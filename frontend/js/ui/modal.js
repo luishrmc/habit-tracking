@@ -5,9 +5,19 @@ import { escapeHtml } from './toast.js';
 export function renderCategorySelect() {
     const select = document.getElementById('habitCategoryInput');
     if (!select) return;
-    select.innerHTML = CATEGORIES.map(
+    const list = state.categories.length > 0
+        ? state.categories.map(c => ({ id: c.name, label: c.label }))
+        : CATEGORIES;
+    select.innerHTML = list.map(
         c => `<option value="${escapeHtml(c.id)}">${escapeHtml(c.label)}</option>`
     ).join('');
+
+    const toggleBtn = document.getElementById('modalAddCategoryToggle');
+    if (toggleBtn) {
+        const atLimit = list.length >= 5;
+        toggleBtn.disabled = atLimit;
+        toggleBtn.textContent = atLimit ? 'Max 5' : '+ New';
+    }
 }
 
 export function renderModalPickers() {
@@ -32,6 +42,13 @@ export function renderModalPickers() {
     }
 }
 
+export function syncHabitTypeFields() {
+    const typeSelect = document.getElementById('habitTypeInput');
+    const limitGroup = document.getElementById('limitFieldsGroup');
+    if (!typeSelect || !limitGroup) return;
+    limitGroup.classList.toggle('hidden', typeSelect.value !== 'limit');
+}
+
 export function openModal(habit = null) {
     const modal = document.getElementById('habitModal');
     const titleEl = document.getElementById('habitModalTitle');
@@ -39,7 +56,13 @@ export function openModal(habit = null) {
     const nameInput = document.getElementById('habitNameInput');
     const categoryInput = document.getElementById('habitCategoryInput');
     const targetInput = document.getElementById('habitTargetInput');
+    const typeInput = document.getElementById('habitTypeInput');
+    const maxMinutesInput = document.getElementById('habitMaxMinutesInput');
+    const unitInput = document.getElementById('habitLimitUnitInput');
+    const domainsInput = document.getElementById('habitDomainsInput');
+    const inlineGroup = document.getElementById('inlineCategoryGroup');
 
+    if (inlineGroup) inlineGroup.classList.add('hidden');
     renderCategorySelect();
 
     if (habit) {
@@ -51,6 +74,16 @@ export function openModal(habit = null) {
         nameInput.value = habit.name;
         categoryInput.value = habit.category;
         targetInput.value = String(habit.target_per_week || 7);
+        const unit = habit.limit_unit || 'minutes';
+        const rawMinutes = habit.max_minutes_per_day || 30;
+        if (typeInput) typeInput.value = habit.habit_type || 'positive';
+        if (unitInput) unitInput.value = unit;
+        if (maxMinutesInput) {
+            maxMinutesInput.value = unit === 'hours'
+                ? String(Number((rawMinutes / 60).toFixed(2)))
+                : String(rawMinutes);
+        }
+        if (domainsInput) domainsInput.value = (habit.tracked_domains || []).join(', ');
     } else {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
@@ -58,8 +91,13 @@ export function openModal(habit = null) {
         titleEl.textContent = 'Create New Daily Habit';
         submitBtn.textContent = 'Save Habit';
         document.getElementById('addHabitForm').reset();
+        if (typeInput) typeInput.value = 'positive';
+        if (unitInput) unitInput.value = 'minutes';
+        if (maxMinutesInput) maxMinutesInput.value = '30';
+        if (domainsInput) domainsInput.value = '';
     }
 
+    syncHabitTypeFields();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
     renderModalPickers();

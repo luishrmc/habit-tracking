@@ -7,7 +7,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 @dataclass(frozen=True)
@@ -51,6 +51,30 @@ def get_month_dates(reference_date: date, month_offset: int = 0) -> list[date]:
 def prorate_monthly_target(target_per_week: int, days_in_month: int) -> int:
     """Scale a weekly habit target to a calendar month, capped at days_in_month."""
     return min(days_in_month, round((target_per_week * days_in_month) / 7))
+
+
+def normalize_domain(raw: str) -> str:
+    """Normalize a URL or hostname to a lowercase domain without scheme, path, port, or www."""
+    cleaned = raw.strip().lower()
+    if "://" in cleaned:
+        cleaned = cleaned.split("://", 1)[1]
+    cleaned = cleaned.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
+    cleaned = cleaned.split(":", 1)[0]
+    if cleaned.startswith("www."):
+        cleaned = cleaned[4:]
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        raise ValueError(f"Invalid domain pattern '{raw}'.")
+    return cleaned
+
+
+def domain_matches(hostname: str, pattern: str) -> bool:
+    """Return True when hostname matches pattern exactly or as a subdomain."""
+    try:
+        host = normalize_domain(hostname)
+        pat = normalize_domain(pattern)
+    except ValueError:
+        return False
+    return host == pat or host.endswith(f".{pat}")
 
 
 def calculate_streaks(
@@ -99,6 +123,55 @@ def calculate_streaks(
     return StreakInfo(current=current_streak, best=best_streak)
 
 
+def calculate_limit_streaks(
+    usage_by_date: dict[str, int],
+    max_minutes_per_day: int,
+    created_at_str: str,
+    reference_date: date | None = None,
+) -> StreakInfo:
+    """Compute current and best streaks for a time-limit habit (parity with daily goals)."""
+    today = reference_date or date.today()
+    created_date = parse_local_date(created_at_str[:10])
+    max_seconds = max_minutes_per_day * 60
+
+    if today < created_date:
+        return StreakInfo(current=0, best=0)
+
+    best_streak = 0
+    run = 0
+    cursor = created_date
+    while cursor <= today:
+        secs = usage_by_date.get(cursor.isoformat(), 0)
+        if secs <= max_seconds:
+            run += 1
+            if run > best_streak:
+                best_streak = run
+        else:
+            run = 0
+        cursor += timedelta(days=1)
+
+    return StreakInfo(current=run, best=best_streak)
+
+
+def evaluate_limit_completed_dates(
+    usage_by_date: dict[str, int],
+    max_minutes_per_day: int,
+    created_at_str: str,
+    period_days: Iterable[date],
+    today: date,
+) -> list[str]:
+    """Return dates from created_at through today where limit habit stayed within budget."""
+    created_date = parse_local_date(created_at_str[:10])
+    max_seconds = max_minutes_per_day * 60
+    completed: list[str] = []
+    for day in period_days:
+        if created_date <= day <= today:
+            key = day.isoformat()
+            if usage_by_date.get(key, 0) <= max_seconds:
+                completed.append(key)
+    return sorted(completed)
+
+
 class HabitCreate(BaseModel):
     """Request payload for creating a new habit."""
 
@@ -107,6 +180,10 @@ class HabitCreate(BaseModel):
     emoji: str = Field(default="🎯", min_length=1, max_length=16)
     color: str = Field(default="indigo", min_length=1, max_length=20)
     target_per_week: int = Field(default=7, ge=1, le=7)
+    habit_type: Literal["positive", "limit"] = "positive"
+    max_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
+    limit_unit: Literal["minutes", "hours"] = "minutes"
+    tracked_domains: list[str] = Field(default_factory=list)
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -117,6 +194,31 @@ class HabitCreate(BaseModel):
             raise ValueError("Field cannot be blank.")
         return cleaned
 
+    @field_validator("tracked_domains")
+    @classmethod
+    def normalize_domains_list(cls, values: list[str]) -> list[str]:
+        """Normalize and deduplicate tracked domain patterns."""
+        seen: list[str] = []
+        for raw in values:
+            norm = normalize_domain(raw)
+            if norm not in seen:
+                seen.append(norm)
+        return seen
+
+    @model_validator(mode="after")
+    def validate_limit_fields(self) -> HabitCreate:
+        """Require max_minutes_per_day and tracked_domains for limit habits."""
+        if self.habit_type == "limit":
+            if self.max_minutes_per_day is None:
+                raise ValueError("max_minutes_per_day is required for limit habits.")
+            if not self.tracked_domains:
+                raise ValueError("At least one tracked domain is required for limit habits.")
+        else:
+            self.max_minutes_per_day = None
+            self.limit_unit = "minutes"
+            self.tracked_domains = []
+        return self
+
 
 class HabitUpdate(BaseModel):
     """Request payload for partially updating an active habit."""
@@ -126,6 +228,10 @@ class HabitUpdate(BaseModel):
     emoji: str | None = Field(default=None, min_length=1, max_length=16)
     color: str | None = Field(default=None, min_length=1, max_length=20)
     target_per_week: int | None = Field(default=None, ge=1, le=7)
+    habit_type: Literal["positive", "limit"] | None = None
+    max_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
+    limit_unit: Literal["minutes", "hours"] | None = None
+    tracked_domains: list[str] | None = None
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -138,9 +244,22 @@ class HabitUpdate(BaseModel):
             raise ValueError("Field cannot be blank.")
         return cleaned
 
+    @field_validator("tracked_domains")
+    @classmethod
+    def normalize_optional_domains(cls, values: list[str] | None) -> list[str] | None:
+        """Normalize and deduplicate tracked domain patterns when provided."""
+        if values is None:
+            return None
+        seen: list[str] = []
+        for raw in values:
+            norm = normalize_domain(raw)
+            if norm not in seen:
+                seen.append(norm)
+        return seen
+
 
 class HabitResponse(BaseModel):
-    """Habit representation enriched with week completions and streak metrics."""
+    """Habit representation enriched with period completions and streak metrics."""
 
     id: int
     name: str
@@ -148,11 +267,17 @@ class HabitResponse(BaseModel):
     emoji: str
     color: str
     target_per_week: int
+    habit_type: Literal["positive", "limit"] = "positive"
+    max_minutes_per_day: int | None = None
+    limit_unit: Literal["minutes", "hours"] = "minutes"
+    tracked_domains: list[str] = Field(default_factory=list)
     created_at: str
     archived_at: str | None = None
     current_streak: int
     best_streak: int
     completed_dates: list[str]
+    today_usage_seconds: int = 0
+    daily_usage_seconds: dict[str, int] = Field(default_factory=dict)
 
 
 class LogToggleRequest(BaseModel):
@@ -252,3 +377,118 @@ class StatsResponse(BaseModel):
     top_best_habit: str
     daily_rates: list[DailyRate]
     habit_streaks: list[HabitStreakItem]
+
+
+class TrackedDomainHabit(BaseModel):
+    """Active time-limit habit descriptor exposed to the Chrome MV3 extension."""
+
+    id: int
+    name: str
+    emoji: str
+    max_minutes_per_day: int
+    limit_unit: Literal["minutes", "hours"] = "minutes"
+    tracked_domains: list[str]
+    today_usage_seconds: int
+
+
+class CategoryCreate(BaseModel):
+    """Request payload for creating a custom habit category."""
+
+    name: str = Field(..., min_length=1, max_length=30)
+    label: str | None = Field(default=None, min_length=1, max_length=40)
+
+    @field_validator("name", "label")
+    @classmethod
+    def strip_category_fields(cls, value: str | None) -> str | None:
+        """Trim whitespace and reject blank strings."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank.")
+        return cleaned
+
+
+class CategoryResponse(BaseModel):
+    """Habit category representation."""
+
+    id: int
+    name: str
+    label: str
+    created_at: str
+
+
+class TimeEvolutionPoint(BaseModel):
+    """Single day usage vs. limit threshold for the Time-Evolution chart."""
+
+    date: str
+    day_label: str
+    seconds_spent: int
+    minutes_spent: float
+    exceeded: bool
+    is_future: bool
+
+
+class TimeEvolutionResponse(BaseModel):
+    """Time-evolution dataset for a selected time-limit habit."""
+
+    habit_id: int
+    name: str
+    emoji: str
+    limit_unit: Literal["minutes", "hours"] = "minutes"
+    max_minutes_per_day: int
+    period: Literal["week", "month"]
+    points: list[TimeEvolutionPoint]
+
+
+class UsageSyncEntry(BaseModel):
+    """Single accumulated browser-usage delta for a local calendar date and domain."""
+
+    date: str
+    domain: str
+    delta_seconds: int = Field(..., gt=0, le=86400)
+
+    @field_validator("date")
+    @classmethod
+    def validate_date(cls, value: str) -> str:
+        """Validate usage date as YYYY-MM-DD."""
+        parse_local_date(value)
+        return value
+
+    @field_validator("domain")
+    @classmethod
+    def validate_domain(cls, value: str) -> str:
+        """Normalize incoming hostname."""
+        return normalize_domain(value)
+
+
+class UsageSyncRequest(BaseModel):
+    """Batch heartbeat payload from the Chrome MV3 extension."""
+
+    today: str | None = None
+    entries: list[UsageSyncEntry] = Field(default_factory=list)
+
+    @field_validator("today")
+    @classmethod
+    def validate_today(cls, value: str | None) -> str | None:
+        """Validate optional today override as YYYY-MM-DD."""
+        if value is not None:
+            parse_local_date(value)
+        return value
+
+
+class UsageSyncHabitStatus(BaseModel):
+    """Updated daily usage and breach status for a synced limit habit."""
+
+    habit_id: int
+    name: str
+    today_usage_seconds: int
+    max_minutes_per_day: int
+    exceeded: bool
+
+
+class UsageSyncResponse(BaseModel):
+    """Result of syncing browser domain usage deltas."""
+
+    synced_entries: int
+    habits: list[UsageSyncHabitStatus]

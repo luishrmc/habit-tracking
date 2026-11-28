@@ -17,8 +17,19 @@ CREATE TABLE IF NOT EXISTS habits (
     emoji TEXT NOT NULL DEFAULT '🎯',
     color TEXT NOT NULL DEFAULT 'indigo',
     target_per_week INTEGER NOT NULL DEFAULT 7,
+    habit_type TEXT NOT NULL DEFAULT 'positive',
+    max_minutes_per_day INTEGER,
+    limit_unit TEXT NOT NULL DEFAULT 'minutes',
+    tracked_domains TEXT,
     created_at TEXT NOT NULL,
     archived_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS categories (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL,
+    created_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS completions (
@@ -29,12 +40,38 @@ CREATE TABLE IF NOT EXISTS completions (
     UNIQUE(habit_id, completed_date)
 );
 
+CREATE TABLE IF NOT EXISTS domain_usage (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    usage_date TEXT NOT NULL,
+    domain TEXT NOT NULL,
+    seconds_spent INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    UNIQUE(habit_id, usage_date, domain)
+);
+
 CREATE INDEX IF NOT EXISTS idx_completions_habit_date
     ON completions(habit_id, completed_date);
 
 CREATE INDEX IF NOT EXISTS idx_completions_date
     ON completions(completed_date);
+
+CREATE INDEX IF NOT EXISTS idx_domain_usage_habit_date
+    ON domain_usage(habit_id, usage_date);
 """
+
+HABIT_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
+    ("habit_type", "TEXT NOT NULL DEFAULT 'positive'"),
+    ("max_minutes_per_day", "INTEGER"),
+    ("limit_unit", "TEXT NOT NULL DEFAULT 'minutes'"),
+    ("tracked_domains", "TEXT"),
+)
+
+DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (
+    ("Health", "Health & Fitness"),
+    ("Mindset", "Mindset"),
+    ("Growth", "Learning & Growth"),
+)
 
 
 def get_db_path() -> Path:
@@ -57,11 +94,24 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
 
 def init_db(conn: sqlite3.Connection | None = None) -> None:
-    """Create database tables and indexes if they do not exist."""
+    """Create database tables, indexes, and idempotent column migrations if missing."""
     owns_conn = conn is None
     active_conn = conn or get_connection()
     try:
         active_conn.executescript(SCHEMA_SQL)
+        existing_cols = {
+            row["name"]
+            for row in active_conn.execute("PRAGMA table_info(habits)").fetchall()
+        }
+        for col_name, col_def in HABIT_MIGRATION_COLUMNS:
+            if col_name not in existing_cols:
+                active_conn.execute(f"ALTER TABLE habits ADD COLUMN {col_name} {col_def}")
+        cat_count = active_conn.execute("SELECT COUNT(*) FROM categories").fetchone()[0]
+        if cat_count == 0:
+            active_conn.executemany(
+                "INSERT INTO categories (name, label, created_at) VALUES (?, ?, '1970-01-01T00:00:00')",
+                DEFAULT_CATEGORIES,
+            )
         active_conn.commit()
     finally:
         if owns_conn:

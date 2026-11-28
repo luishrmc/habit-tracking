@@ -38,3 +38,21 @@
   - Prorate each habit's monthly target as `min(days_in_month, round(target_per_week * days_in_month / 7))`.
   - Compute `daily_avg_pct` and `perfect_days` over elapsed days (`<= today`) in the selected month; future days in the current month are excluded from averages and disabled in the UI.
   - Add a `Week | Month` toggle in the header with `‹ Month Year ›` navigation, preserving `categoryFilter` across both views.
+
+## ADR-009: Chrome MV3 Time-Limit Habits & Domain Usage Sync (M3.1–M3.4)
+- **Context**: Support time-limit habits (e.g., `< 30 min/day` on `youtube.com`) by capturing active foreground Chrome tab time without losing state when MV3 service workers suspend.
+- **Decision**:
+  - Extend `habits` with `habit_type` (`'positive' | 'limit'`), `max_minutes_per_day`, and `tracked_domains` (JSON array), plus a `domain_usage` table (`habit_id, usage_date, domain, seconds_spent`) in `backend/database.py`.
+  - Match domains by normalized hostname + subdomain suffix (`host == pat or host.endswith("." + pat)`).
+  - Evaluate `limit` streaks from `created_at` local date through `yesterday` (provisional "On Track" during `today`, finalized at day close; immediate breach if `today_usage > max_seconds`).
+  - Expose `GET /api/usage/tracked-domains` and `POST /api/usage/sync` with `CORSMiddleware` (`chrome-extension://.*`, `localhost`, `127.0.0.1`).
+  - Build a zero-build unpacked MV3 extension in `extension/` using `chrome.tabs`, `chrome.windows.onFocusChanged`, `chrome.idle`, `chrome.alarms` (30s), and `chrome.storage.local`.
+
+## ADR-010: Time-Limit Parity, Units, Live Sync, Time-Evolution Chart & Custom Categories
+- **Context**: Refine Time Limit habits for real-time usability, unit flexibility, time-evolution analytics, and custom category organization.
+- **Decision**:
+  - **Goal & Streak Parity**: Time-limit habits count `today` as completed (and part of `current_streak`) while `today_usage_seconds <= max_minutes_per_day * 60`, revoking immediately if exceeded.
+  - **Units**: Store canonical `max_minutes_per_day` (integer) + `limit_unit` (`'minutes' | 'hours'`) in `habits` so the UI converts inputs/labels cleanly (e.g., `1.5h / 2h` or `45m / 60m`).
+  - **Live Sync**: `frontend/js/main.js` polls `/api/habits`, `/api/stats`, and `/api/usage/history` every 10s while `document.visibilityState === 'visible'` and updates DOM/Chart.js in place.
+  - **Time-Evolution Analytics**: `GET /api/usage/history` returns daily time spent vs. limit threshold for a selected `limit` habit across `week` or `month` periods.
+  - **Custom Categories (Max 5)**: Persist categories in a `categories` SQLite table (seeded with 3 defaults) and enforce a strict 5-category cap in `POST /api/categories` (HTTP 400) and the UI.

@@ -1,41 +1,58 @@
 import {
     archiveHabit,
     completeAllToday,
+    createCategory,
     createHabit,
     fetchArchivedHabits,
+    fetchCategories,
     fetchHabits,
     fetchStats,
+    fetchTimeEvolution,
     permanentlyDeleteHabit,
     restoreHabit,
     toggleLog,
     updateHabit
 } from './api.js';
-import { renderStreakComparisonChart, renderWeeklyBarChart } from './charts.js';
+import { renderStreakComparisonChart, renderTimeEvolutionChart, renderWeeklyBarChart } from './charts.js';
 import { CATEGORIES } from './config.js';
 import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js';
 import { initTheme, state, toggleTheme } from './state.js';
 import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
 import { renderKPIs } from './ui/kpis.js';
 import { renderMatrix } from './ui/matrix.js';
-import { closeModal, openModal, renderModalPickers } from './ui/modal.js';
+import { closeModal, openModal, renderCategorySelect, renderModalPickers, syncHabitTypeFields } from './ui/modal.js';
 import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
     if (!bar) return;
-    const pills = [{ id: 'All', label: 'All Habits' }, ...CATEGORIES];
-    bar.innerHTML = pills.map(cat => {
+    const catList = state.categories.length > 0
+        ? state.categories.map(c => ({ id: c.name, label: c.label }))
+        : CATEGORIES;
+    const pills = [{ id: 'All', label: 'All Habits' }, ...catList];
+    const atLimit = catList.length >= 5;
+
+    const pillsHtml = pills.map(cat => {
         const isActive = cat.id === state.categoryFilter;
         const classes = isActive
             ? 'bg-brand-600 text-white shadow-sm'
             : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 hover:border-brand-400';
         return `
             <button type="button" data-action="filter-category" data-cat="${escapeHtml(cat.id)}"
-                class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition ${classes}">
+                class="cat-pill px-3.5 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap ${classes}">
                 ${escapeHtml(cat.label)}
             </button>
         `;
     }).join('');
+
+    const addCatBtn = `
+        <button type="button" data-action="open-category-modal" ${atLimit ? 'disabled' : ''}
+            title="${atLimit ? 'Maximum of 5 categories reached' : 'Add custom category'}"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap border border-dashed ${atLimit ? 'border-slate-200 dark:border-slate-800 text-slate-400 opacity-50 cursor-not-allowed' : 'border-brand-400/60 text-brand-600 dark:text-brand-400 hover:bg-brand-500/10'}">
+            + Category (${catList.length}/5)
+        </button>
+    `;
+    bar.innerHTML = pillsHtml + addCatBtn;
 }
 
 function renderViewModeToggle() {
@@ -81,21 +98,76 @@ function renderDashboard() {
         renderWeeklyBarChart(state.stats, state.viewMode);
         renderStreakComparisonChart(state.stats);
     }
+    renderTimeEvolutionSection();
     renderMatrix(state.habits, periodDays, todayKey, state.viewMode);
     if (typeof window.lucide !== 'undefined') {
         window.lucide.createIcons();
     }
 }
 
+function renderTimeEvolutionSection() {
+    const pane = document.getElementById('timeEvolutionPane');
+    const select = document.getElementById('timeEvolutionHabitSelect');
+    const weekBtn = document.getElementById('timeEvoWeekBtn');
+    const monthBtn = document.getElementById('timeEvoMonthBtn');
+    if (!pane || !select) return;
+
+    const limitHabits = state.habits.filter(h => h.habit_type === 'limit');
+    if (limitHabits.length === 0) {
+        pane.classList.add('hidden');
+        return;
+    }
+    pane.classList.remove('hidden');
+
+    if (!limitHabits.some(h => h.id === state.timeEvoHabitId)) {
+        state.timeEvoHabitId = limitHabits[0].id;
+    }
+
+    select.innerHTML = limitHabits.map(h =>
+        `<option value="${h.id}" ${h.id === state.timeEvoHabitId ? 'selected' : ''}>${escapeHtml(h.emoji)} ${escapeHtml(h.name)}</option>`
+    ).join('');
+
+    if (weekBtn && monthBtn) {
+        const activeCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm';
+        const inactiveCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-500 dark:text-slate-400';
+        weekBtn.className = state.timeEvoPeriod === 'week' ? activeCls : inactiveCls;
+        monthBtn.className = state.timeEvoPeriod === 'month' ? activeCls : inactiveCls;
+    }
+
+    if (state.timeEvolution) {
+        renderTimeEvolutionChart(state.timeEvolution);
+    }
+}
+
 async function refreshDashboard() {
     const todayKey = toDateKey(getTodayNoon());
     try {
-        const [habits, stats] = await Promise.all([
+        const [habits, stats, categories] = await Promise.all([
             fetchHabits(todayKey, state.weekOffset, state.categoryFilter, state.viewMode, state.monthOffset),
-            fetchStats(todayKey, state.weekOffset, state.categoryFilter, state.viewMode, state.monthOffset)
+            fetchStats(todayKey, state.weekOffset, state.categoryFilter, state.viewMode, state.monthOffset),
+            fetchCategories()
         ]);
         state.habits = habits;
         state.stats = stats;
+        state.categories = categories;
+        renderCategoryFilterBar();
+
+        const limitHabits = habits.filter(h => h.habit_type === 'limit');
+        if (limitHabits.length > 0) {
+            const targetId = limitHabits.some(h => h.id === state.timeEvoHabitId)
+                ? state.timeEvoHabitId
+                : limitHabits[0].id;
+            state.timeEvoHabitId = targetId;
+            state.timeEvolution = await fetchTimeEvolution(
+                targetId,
+                todayKey,
+                state.timeEvoPeriod,
+                state.weekOffset,
+                state.monthOffset
+            );
+        } else {
+            state.timeEvolution = null;
+        }
         renderDashboard();
     } catch (error) {
         showToast(error.message || 'Failed to load dashboard data', 'amber');
@@ -195,16 +267,42 @@ async function handleSaveHabit(event) {
     const nameInput = document.getElementById('habitNameInput');
     const categoryInput = document.getElementById('habitCategoryInput');
     const targetInput = document.getElementById('habitTargetInput');
+    const typeInput = document.getElementById('habitTypeInput');
+    const maxMinutesInput = document.getElementById('habitMaxMinutesInput');
+    const unitInput = document.getElementById('habitLimitUnitInput');
+    const domainsInput = document.getElementById('habitDomainsInput');
     const name = nameInput.value.trim();
     if (!name) return;
 
+    const habitType = typeInput ? typeInput.value : 'positive';
     const payload = {
         name,
         category: categoryInput.value,
         emoji: state.selectedEmoji,
         color: state.selectedColor,
-        target_per_week: parseInt(targetInput.value, 10) || 7
+        target_per_week: parseInt(targetInput.value, 10) || 7,
+        habit_type: habitType
     };
+    if (habitType === 'limit') {
+        const domains = (domainsInput ? domainsInput.value : '')
+            .split(',')
+            .map(d => d.trim())
+            .filter(Boolean);
+        if (domains.length === 0) {
+            showToast('Enter at least one domain (e.g., youtube.com).', 'amber');
+            return;
+        }
+        const limitUnit = unitInput ? unitInput.value : 'minutes';
+        const rawVal = parseFloat(maxMinutesInput ? maxMinutesInput.value : '30') || 30;
+        const minutesVal = limitUnit === 'hours' ? Math.round(rawVal * 60) : Math.round(rawVal);
+        if (minutesVal < 1 || minutesVal > 1440) {
+            showToast('Daily limit must be between 1 minute and 24 hours.', 'amber');
+            return;
+        }
+        payload.max_minutes_per_day = minutesVal;
+        payload.limit_unit = limitUnit;
+        payload.tracked_domains = domains;
+    }
 
     try {
         if (state.editingHabitId !== null) {
@@ -227,6 +325,43 @@ async function handleSaveHabit(event) {
 function handleExportJson() {
     window.location.href = '/api/export';
     showToast('Downloading JSON backup...', 'indigo');
+}
+
+function openCategoryModal() {
+    const modal = document.getElementById('categoryModal');
+    const input = document.getElementById('newCategoryNameInput');
+    if (!modal) return;
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    if (input) {
+        input.value = '';
+        setTimeout(() => input.focus(), 50);
+    }
+}
+
+function closeCategoryModal() {
+    const modal = document.getElementById('categoryModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+}
+
+async function handleCreateCategory(name) {
+    const cleaned = (name || '').trim();
+    if (!cleaned) return false;
+    try {
+        const created = await createCategory(cleaned);
+        state.categories = await fetchCategories();
+        renderCategoryFilterBar();
+        renderCategorySelect();
+        const catSelect = document.getElementById('habitCategoryInput');
+        if (catSelect) catSelect.value = created.name;
+        showToast(`Added category "${created.label}"`, 'emerald');
+        return true;
+    } catch (error) {
+        showToast(error.message || 'Could not create category', 'amber');
+        return false;
+    }
 }
 
 function bindEvents() {
@@ -302,6 +437,30 @@ function bindEvents() {
         } else if (action === 'select-color') {
             state.selectedColor = target.dataset.color || 'indigo';
             renderModalPickers();
+        } else if (action === 'set-time-evo-period') {
+            const nextPeriod = target.dataset.period === 'month' ? 'month' : 'week';
+            if (state.timeEvoPeriod !== nextPeriod) {
+                state.timeEvoPeriod = nextPeriod;
+                refreshDashboard();
+            }
+        } else if (action === 'open-category-modal') {
+            openCategoryModal();
+        } else if (action === 'close-category-modal') {
+            closeCategoryModal();
+        } else if (action === 'toggle-inline-category') {
+            const group = document.getElementById('inlineCategoryGroup');
+            if (group) group.classList.toggle('hidden');
+        } else if (action === 'save-inline-category') {
+            const input = document.getElementById('inlineCategoryInput');
+            if (input) {
+                handleCreateCategory(input.value).then(ok => {
+                    if (ok) {
+                        input.value = '';
+                        const group = document.getElementById('inlineCategoryGroup');
+                        if (group) group.classList.add('hidden');
+                    }
+                });
+            }
         }
     });
 
@@ -310,17 +469,61 @@ function bindEvents() {
         form.addEventListener('submit', handleSaveHabit);
     }
 
+    const catForm = document.getElementById('addCategoryForm');
+    if (catForm) {
+        catForm.addEventListener('submit', async event => {
+            event.preventDefault();
+            const input = document.getElementById('newCategoryNameInput');
+            if (input && (await handleCreateCategory(input.value))) {
+                closeCategoryModal();
+            }
+        });
+    }
+
+    const timeEvoSelect = document.getElementById('timeEvolutionHabitSelect');
+    if (timeEvoSelect) {
+        timeEvoSelect.addEventListener('change', () => {
+            state.timeEvoHabitId = Number(timeEvoSelect.value);
+            refreshDashboard();
+        });
+    }
+
+    const maxMinutesInput = document.getElementById('habitMaxMinutesInput');
+    if (maxMinutesInput) {
+        maxMinutesInput.addEventListener('wheel', event => event.preventDefault(), { passive: false });
+    }
+
+    const typeSelect = document.getElementById('habitTypeInput');
+    if (typeSelect) {
+        typeSelect.addEventListener('change', syncHabitTypeFields);
+    }
+
     window.addEventListener('keydown', event => {
         if (event.key === 'Escape') {
             closeModal();
             closeArchivedModal();
+            closeCategoryModal();
         }
     });
 }
+
+const LIVE_SYNC_INTERVAL_MS = 10000;
 
 window.addEventListener('DOMContentLoaded', () => {
     initTheme();
     renderCategoryFilterBar();
     bindEvents();
     refreshDashboard();
+
+    setInterval(() => {
+        if (document.visibilityState === 'visible') {
+            refreshDashboard();
+        }
+    }, LIVE_SYNC_INTERVAL_MS);
+
+    document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') {
+            refreshDashboard();
+        }
+    });
 });

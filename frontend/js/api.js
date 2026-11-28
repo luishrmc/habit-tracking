@@ -90,3 +90,25 @@ export function completeAllToday(today, category) {
 export function resetDemoSeed(today) {
     return apiFetch(`/api/seed?today=${encodeURIComponent(today)}`, { method: 'POST' });
 }
+
+export function fetchCategories() {
+    return apiFetch('/api/categories');
+}
+
+export function createCategory(name, label = null) {
+    return apiFetch('/api/categories', {
+        method: 'POST',
+        body: JSON.stringify(label ? { name, label } : { name })
+    });
+}
+
+export function fetchTimeEvolution(habitId, today, period, weekOffset, monthOffset) {
+    const params = new URLSearchParams({
+        habit_id: String(habitId),
+        today,
+        period,
+        week_offset: String(weekOffset),
+        month_offset: String(monthOffset)
+    });
+    return apiFetch(`/api/usage/history?${params.toString()}`);
+}
