@@ -2,9 +2,11 @@ const THEME_STORAGE_KEY = 'orbit_theme_v1';
 
 export const state = {
     habits: [],
+    archivedHabits: [],
     stats: null,
     weekOffset: 0,
     categoryFilter: 'All',
+    editingHabitId: null,
     selectedEmoji: '💧',
     selectedColor: 'indigo'
 };

@@ -32,18 +32,44 @@ export function renderModalPickers() {
     }
 }
 
-export function openModal() {
+export function openModal(habit = null) {
     const modal = document.getElementById('habitModal');
+    const titleEl = document.getElementById('habitModalTitle');
+    const submitBtn = document.getElementById('habitSubmitBtn');
+    const nameInput = document.getElementById('habitNameInput');
+    const categoryInput = document.getElementById('habitCategoryInput');
+    const targetInput = document.getElementById('habitTargetInput');
+
+    renderCategorySelect();
+
+    if (habit) {
+        state.editingHabitId = habit.id;
+        state.selectedEmoji = habit.emoji || '💧';
+        state.selectedColor = habit.color || 'indigo';
+        titleEl.textContent = 'Edit Daily Habit';
+        submitBtn.textContent = 'Update Habit';
+        nameInput.value = habit.name;
+        categoryInput.value = habit.category;
+        targetInput.value = String(habit.target_per_week || 7);
+    } else {
+        state.editingHabitId = null;
+        state.selectedEmoji = '💧';
+        state.selectedColor = 'indigo';
+        titleEl.textContent = 'Create New Daily Habit';
+        submitBtn.textContent = 'Save Habit';
+        document.getElementById('addHabitForm').reset();
+    }
+
     modal.classList.remove('hidden');
     modal.classList.add('flex');
-    renderCategorySelect();
     renderModalPickers();
-    setTimeout(() => document.getElementById('habitNameInput').focus(), 50);
+    setTimeout(() => nameInput.focus(), 50);
 }
 
 export function closeModal() {
     const modal = document.getElementById('habitModal');
     modal.classList.add('hidden');
     modal.classList.remove('flex');
+    state.editingHabitId = null;
     document.getElementById('addHabitForm').reset();
 }

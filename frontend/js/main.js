@@ -2,15 +2,19 @@ import {
     archiveHabit,
     completeAllToday,
     createHabit,
+    fetchArchivedHabits,
     fetchHabits,
     fetchStats,
-    resetDemoSeed,
-    toggleLog
+    permanentlyDeleteHabit,
+    restoreHabit,
+    toggleLog,
+    updateHabit
 } from './api.js';
 import { renderStreakComparisonChart, renderWeeklyBarChart } from './charts.js';
 import { CATEGORIES } from './config.js';
 import { getTodayNoon, getWeekDays, toDateKey } from './dates.js';
 import { initTheme, state, toggleTheme } from './state.js';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
 import { renderKPIs } from './ui/kpis.js';
 import { renderMatrix } from './ui/matrix.js';
 import { closeModal, openModal, renderModalPickers } from './ui/modal.js';
@@ -127,21 +131,45 @@ async function handleArchiveHabit(habitId, habitName) {
     }
 }
 
-async function handleResetDemo() {
+async function handleOpenArchived() {
     const todayKey = toDateKey(getTodayNoon());
     try {
-        await resetDemoSeed(todayKey);
-        state.weekOffset = 0;
-        state.categoryFilter = 'All';
-        renderCategoryFilterBar();
-        await refreshDashboard();
-        showToast('Demo habits and streaks restored!', 'indigo');
+        state.archivedHabits = await fetchArchivedHabits(todayKey);
+        openArchivedModal();
     } catch (error) {
         showToast(error.message, 'amber');
     }
 }
 
-async function handleCreateHabit(event) {
+async function handleRestoreHabit(habitId, habitName) {
+    const todayKey = toDateKey(getTodayNoon());
+    try {
+        await restoreHabit(habitId, todayKey, state.weekOffset);
+        state.archivedHabits = await fetchArchivedHabits(todayKey);
+        renderArchivedList();
+        await refreshDashboard();
+        showToast(`Restored "${habitName}"`, 'emerald');
+    } catch (error) {
+        showToast(error.message, 'amber');
+    }
+}
+
+async function handlePermanentDelete(habitId, habitName) {
+    if (!window.confirm(`Permanently delete "${habitName}" and all its completion history?`)) {
+        return;
+    }
+    const todayKey = toDateKey(getTodayNoon());
+    try {
+        await permanentlyDeleteHabit(habitId);
+        state.archivedHabits = await fetchArchivedHabits(todayKey);
+        renderArchivedList();
+        showToast(`Permanently deleted "${habitName}"`, 'slate');
+    } catch (error) {
+        showToast(error.message, 'amber');
+    }
+}
+
+async function handleSaveHabit(event) {
     event.preventDefault();
     const nameInput = document.getElementById('habitNameInput');
     const categoryInput = document.getElementById('habitCategoryInput');
@@ -149,20 +177,35 @@ async function handleCreateHabit(event) {
     const name = nameInput.value.trim();
     if (!name) return;
 
+    const payload = {
+        name,
+        category: categoryInput.value,
+        emoji: state.selectedEmoji,
+        color: state.selectedColor,
+        target_per_week: parseInt(targetInput.value, 10) || 7
+    };
+
     try {
-        await createHabit({
-            name,
-            category: categoryInput.value,
-            emoji: state.selectedEmoji,
-            color: state.selectedColor,
-            target_per_week: parseInt(targetInput.value, 10) || 7
-        });
-        closeModal();
-        await refreshDashboard();
-        showToast(`Added "${name}" to your daily habits!`, 'emerald');
+        if (state.editingHabitId !== null) {
+            const todayKey = toDateKey(getTodayNoon());
+            await updateHabit(state.editingHabitId, payload, todayKey, state.weekOffset);
+            closeModal();
+            await refreshDashboard();
+            showToast(`Updated "${name}"`, 'emerald');
+        } else {
+            await createHabit(payload);
+            closeModal();
+            await refreshDashboard();
+            showToast(`Added "${name}" to your daily habits!`, 'emerald');
+        }
     } catch (error) {
         showToast(error.message, 'amber');
     }
+}
+
+function handleExportJson() {
+    window.location.href = '/api/export';
+    showToast('Downloading JSON backup...', 'indigo');
 }
 
 function bindEvents() {
@@ -173,8 +216,21 @@ function bindEvents() {
         const action = target.dataset.action;
         if (action === 'toggle-date') {
             handleToggleDate(Number(target.dataset.habitId), target.dataset.date);
+        } else if (action === 'edit-habit') {
+            const habit = state.habits.find(h => h.id === Number(target.dataset.habitId));
+            if (habit) openModal(habit);
         } else if (action === 'archive-habit') {
             handleArchiveHabit(Number(target.dataset.habitId), target.dataset.habitName || 'Habit');
+        } else if (action === 'open-archived') {
+            handleOpenArchived();
+        } else if (action === 'close-archived') {
+            closeArchivedModal();
+        } else if (action === 'restore-habit') {
+            handleRestoreHabit(Number(target.dataset.habitId), target.dataset.habitName || 'Habit');
+        } else if (action === 'permanent-delete-habit') {
+            handlePermanentDelete(Number(target.dataset.habitId), target.dataset.habitName || 'Habit');
+        } else if (action === 'export-json') {
+            handleExportJson();
         } else if (action === 'change-week') {
             const nextOffset = state.weekOffset + Number(target.dataset.delta || 0);
             if (nextOffset <= 0) {
@@ -196,8 +252,6 @@ function bindEvents() {
             refreshDashboard();
         } else if (action === 'complete-all') {
             handleCompleteAll();
-        } else if (action === 'reset-demo') {
-            handleResetDemo();
         } else if (action === 'open-modal') {
             openModal();
         } else if (action === 'close-modal') {
@@ -213,11 +267,14 @@ function bindEvents() {
 
     const form = document.getElementById('addHabitForm');
     if (form) {
-        form.addEventListener('submit', handleCreateHabit);
+        form.addEventListener('submit', handleSaveHabit);
     }
 
     window.addEventListener('keydown', event => {
-        if (event.key === 'Escape') closeModal();
+        if (event.key === 'Escape') {
+            closeModal();
+            closeArchivedModal();
+        }
     });
 }
 

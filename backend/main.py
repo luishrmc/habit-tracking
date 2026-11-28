@@ -8,6 +8,7 @@ from datetime import datetime
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from backend.database import get_db, init_db
@@ -18,6 +19,7 @@ from backend.models import (
     HabitCreate,
     HabitResponse,
     HabitStreakItem,
+    HabitUpdate,
     LogToggleRequest,
     LogToggleResponse,
     StatsResponse,
@@ -51,12 +53,15 @@ def _fetch_habits_with_logs(
     *,
     category: str | None = None,
     include_archived: bool = False,
+    archived_only: bool = False,
 ) -> tuple[list[sqlite3.Row], dict[int, set[str]]]:
     """Load habits and map each habit_id to its set of completed YYYY-MM-DD strings."""
     conditions: list[str] = []
     params: list[object] = []
 
-    if not include_archived:
+    if archived_only:
+        conditions.append("archived_at IS NOT NULL")
+    elif not include_archived:
         conditions.append("archived_at IS NULL")
     if category and category != "All":
         conditions.append("category = ?")
@@ -85,6 +90,49 @@ def _fetch_habits_with_logs(
     return habits, log_map
 
 
+def _build_habit_response(
+    row: sqlite3.Row,
+    all_dates: set[str],
+    week_dates: set[str],
+    ref_date: object,
+) -> HabitResponse:
+    """Construct a HabitResponse with computed streaks and week completions."""
+    streaks = calculate_streaks(all_dates, reference_date=ref_date)  # type: ignore[arg-type]
+    week_completed = sorted(d for d in all_dates if d in week_dates)
+    return HabitResponse(
+        id=row["id"],
+        name=row["name"],
+        category=row["category"],
+        emoji=row["emoji"],
+        color=row["color"],
+        target_per_week=row["target_per_week"],
+        created_at=row["created_at"],
+        archived_at=row["archived_at"],
+        current_streak=streaks.current,
+        best_streak=streaks.best,
+        completed_dates=week_completed,
+    )
+
+
+def _fetch_single_habit_response(
+    conn: sqlite3.Connection,
+    habit_id: int,
+    *,
+    today: str | None = None,
+    week_offset: int = 0,
+) -> HabitResponse:
+    """Fetch one habit by id with its streak metrics and week completions."""
+    _, ref_date = _parse_today_param(today)
+    week_dates = {d.isoformat() for d in get_week_dates(ref_date, week_offset)}  # type: ignore[arg-type]
+    row = conn.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
+    logs = conn.execute(
+        "SELECT completed_date FROM completions WHERE habit_id = ?",
+        (habit_id,),
+    ).fetchall()
+    all_dates = {log["completed_date"] for log in logs}
+    return _build_habit_response(row, all_dates, week_dates, ref_date)
+
+
 def _parse_today_param(today: str | None) -> tuple[str, object]:
     """Parse optional YYYY-MM-DD query param or raise HTTP 400."""
     try:
@@ -106,6 +154,7 @@ def list_habits(
     week_offset: int = Query(default=0, le=0, description="Week offset (0 = current week, -1 = last week)"),
     category: str | None = Query(default=None),
     include_archived: bool = Query(default=False),
+    archived_only: bool = Query(default=False),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> list[HabitResponse]:
     """List habits with computed streaks and completion dates for the selected week."""
@@ -115,29 +164,13 @@ def list_habits(
         conn,
         category=category,
         include_archived=include_archived,
+        archived_only=archived_only,
     )
 
-    results: list[HabitResponse] = []
-    for row in habits:
-        all_dates = log_map.get(row["id"], set())
-        streaks = calculate_streaks(all_dates, reference_date=ref_date)  # type: ignore[arg-type]
-        week_completed = sorted(d for d in all_dates if d in week_dates)
-        results.append(
-            HabitResponse(
-                id=row["id"],
-                name=row["name"],
-                category=row["category"],
-                emoji=row["emoji"],
-                color=row["color"],
-                target_per_week=row["target_per_week"],
-                created_at=row["created_at"],
-                archived_at=row["archived_at"],
-                current_streak=streaks.current,
-                best_streak=streaks.best,
-                completed_dates=week_completed,
-            )
-        )
-    return results
+    return [
+        _build_habit_response(row, log_map.get(row["id"], set()), week_dates, ref_date)
+        for row in habits
+    ]
 
 
 @app.post("/api/habits", response_model=HabitResponse, status_code=status.HTTP_201_CREATED)
@@ -178,12 +211,15 @@ def create_habit(
     )
 
 
-@app.delete("/api/habits/{habit_id}")
-def archive_habit(
+@app.patch("/api/habits/{habit_id}", response_model=HabitResponse)
+def update_habit(
     habit_id: int,
+    payload: HabitUpdate,
+    today: str | None = Query(default=None),
+    week_offset: int = Query(default=0, le=0),
     conn: sqlite3.Connection = Depends(get_db),
-) -> dict[str, object]:
-    """Soft-archive a habit by setting archived_at."""
+) -> HabitResponse:
+    """Update editable fields on an active habit without altering completion logs."""
     row = conn.execute(
         "SELECT id, archived_at FROM habits WHERE id = ?",
         (habit_id,),
@@ -191,10 +227,90 @@ def archive_habit(
     if row is None or row["archived_at"] is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
 
+    updates = payload.model_dump(exclude_unset=True)
+    if updates:
+        assignments = ", ".join(f"{col} = ?" for col in updates)
+        conn.execute(
+            f"UPDATE habits SET {assignments} WHERE id = ?",
+            [*updates.values(), habit_id],
+        )
+        conn.commit()
+
+    return _fetch_single_habit_response(conn, habit_id, today=today, week_offset=week_offset)
+
+
+@app.post("/api/habits/{habit_id}/restore", response_model=HabitResponse)
+def restore_habit(
+    habit_id: int,
+    today: str | None = Query(default=None),
+    week_offset: int = Query(default=0, le=0),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> HabitResponse:
+    """Restore a soft-archived habit by clearing archived_at."""
+    row = conn.execute(
+        "SELECT id, archived_at FROM habits WHERE id = ?",
+        (habit_id,),
+    ).fetchone()
+    if row is None or row["archived_at"] is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Archived habit not found.")
+
+    conn.execute("UPDATE habits SET archived_at = NULL WHERE id = ?", (habit_id,))
+    conn.commit()
+    return _fetch_single_habit_response(conn, habit_id, today=today, week_offset=week_offset)
+
+
+@app.delete("/api/habits/{habit_id}")
+def delete_or_archive_habit(
+    habit_id: int,
+    permanent: bool = Query(default=False, description="Hard-delete habit and cascade completions"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict[str, object]:
+    """Soft-archive an active habit, or permanently delete it when permanent=true."""
+    row = conn.execute(
+        "SELECT id, archived_at FROM habits WHERE id = ?",
+        (habit_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+
+    if permanent:
+        conn.execute("DELETE FROM habits WHERE id = ?", (habit_id,))
+        conn.commit()
+        return {"deleted": True, "id": habit_id}
+
+    if row["archived_at"] is not None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+
     now_iso = datetime.now().isoformat(timespec="seconds")
     conn.execute("UPDATE habits SET archived_at = ? WHERE id = ?", (now_iso, habit_id))
     conn.commit()
     return {"archived": True, "id": habit_id}
+
+
+@app.get("/api/export")
+def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
+    """Export all habits and completion logs as a downloadable JSON backup."""
+    habits = [
+        dict(row)
+        for row in conn.execute("SELECT * FROM habits ORDER BY id ASC").fetchall()
+    ]
+    completions = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, habit_id, completed_date, created_at FROM completions ORDER BY completed_date ASC, habit_id ASC"
+        ).fetchall()
+    ]
+    now = datetime.now()
+    payload = {
+        "exported_at": now.isoformat(timespec="seconds"),
+        "habits": habits,
+        "completions": completions,
+    }
+    filename = f"orbit-habits-backup-{now.date().isoformat()}.json"
+    return JSONResponse(
+        content=payload,
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @app.post("/api/logs", response_model=LogToggleResponse)
@@ -399,4 +515,12 @@ def reset_demo_seed(
 
 
 if FRONTEND_DIR.is_dir():
+    @app.middleware("http")
+    async def disable_static_cache(request, call_next):
+        """Prevent VS Code Simple Browser from serving stale cached frontend assets."""
+        response = await call_next(request)
+        if not request.url.path.startswith("/api/"):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        return response
+
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")

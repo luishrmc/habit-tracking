@@ -124,3 +124,78 @@ def test_seed_database_is_idempotent(client: TestClient) -> None:
         assert forced == 6
     finally:
         conn.close()
+
+
+def test_habit_update_preserves_streaks_and_rejects_blank(client: TestClient) -> None:
+    """PATCH /api/habits/{id} updates fields while preserving completion history."""
+    hid = client.post("/api/habits", json={"name": "Old Name", "target_per_week": 5}).json()["id"]
+    client.post(
+        "/api/logs",
+        json={"habit_id": hid, "completed_date": "2026-11-27", "today": "2026-11-27"},
+    )
+
+    patch_resp = client.patch(
+        f"/api/habits/{hid}",
+        params={"today": "2026-11-27"},
+        json={"name": "New Name", "category": "Growth", "target_per_week": 6, "color": "emerald"},
+    )
+    assert patch_resp.status_code == 200
+    updated = patch_resp.json()
+    assert updated["name"] == "New Name"
+    assert updated["category"] == "Growth"
+    assert updated["target_per_week"] == 6
+    assert updated["color"] == "emerald"
+    assert updated["current_streak"] == 1
+    assert updated["completed_dates"] == ["2026-11-27"]
+
+    assert client.patch(f"/api/habits/{hid}", json={"name": "   "}).status_code == 422
+    assert client.patch("/api/habits/9999", json={"name": "Missing"}).status_code == 404
+
+
+def test_archive_restore_and_permanent_delete(client: TestClient) -> None:
+    """Archived habits can be listed, restored with logs, or permanently deleted."""
+    hid = client.post("/api/habits", json={"name": "Journal"}).json()["id"]
+    client.post(
+        "/api/logs",
+        json={"habit_id": hid, "completed_date": "2026-11-27", "today": "2026-11-27"},
+    )
+
+    assert client.delete(f"/api/habits/{hid}").status_code == 200
+    assert client.get("/api/habits", params={"today": "2026-11-27"}).json() == []
+
+    archived = client.get("/api/habits", params={"today": "2026-11-27", "archived_only": True}).json()
+    assert len(archived) == 1
+    assert archived[0]["id"] == hid
+
+    restored = client.post(f"/api/habits/{hid}/restore", params={"today": "2026-11-27"})
+    assert restored.status_code == 200
+    assert restored.json()["archived_at"] is None
+    assert restored.json()["current_streak"] == 1
+
+    # Permanent delete removes habit and cascades completions.
+    perm = client.delete(f"/api/habits/{hid}", params={"permanent": True})
+    assert perm.status_code == 200
+    assert perm.json() == {"deleted": True, "id": hid}
+    assert client.get("/api/habits", params={"include_archived": True}).json() == []
+    conn = get_connection()
+    try:
+        assert conn.execute("SELECT COUNT(*) FROM completions WHERE habit_id = ?", (hid,)).fetchone()[0] == 0
+    finally:
+        conn.close()
+
+
+def test_export_backup_returns_json_attachment(client: TestClient) -> None:
+    """GET /api/export returns habits and completions as a downloadable JSON payload."""
+    hid = client.post("/api/habits", json={"name": "Walk"}).json()["id"]
+    client.post(
+        "/api/logs",
+        json={"habit_id": hid, "completed_date": "2026-11-27", "today": "2026-11-27"},
+    )
+
+    resp = client.get("/api/export")
+    assert resp.status_code == 200
+    assert "attachment; filename=\"orbit-habits-backup-" in resp.headers.get("content-disposition", "")
+    data = resp.json()
+    assert len(data["habits"]) == 1
+    assert len(data["completions"]) == 1
+    assert data["habits"][0]["name"] == "Walk"

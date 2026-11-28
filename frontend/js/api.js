@@ -31,6 +31,10 @@ export function fetchHabits(today, weekOffset, category) {
     return apiFetch(`/api/habits?${buildQuery(today, weekOffset, category)}`);
 }
 
+export function fetchArchivedHabits(today) {
+    return apiFetch(`/api/habits?today=${encodeURIComponent(today)}&archived_only=true`);
+}
+
 export function fetchStats(today, weekOffset, category) {
     return apiFetch(`/api/stats?${buildQuery(today, weekOffset, category)}`);
 }
@@ -42,8 +46,25 @@ export function createHabit(payload) {
     });
 }
 
+export function updateHabit(habitId, payload, today, weekOffset) {
+    const query = `today=${encodeURIComponent(today)}&week_offset=${weekOffset}`;
+    return apiFetch(`/api/habits/${habitId}?${query}`, {
+        method: 'PATCH',
+        body: JSON.stringify(payload)
+    });
+}
+
 export function archiveHabit(habitId) {
     return apiFetch(`/api/habits/${habitId}`, { method: 'DELETE' });
+}
+
+export function restoreHabit(habitId, today, weekOffset) {
+    const query = `today=${encodeURIComponent(today)}&week_offset=${weekOffset}`;
+    return apiFetch(`/api/habits/${habitId}/restore?${query}`, { method: 'POST' });
+}
+
+export function permanentlyDeleteHabit(habitId) {
+    return apiFetch(`/api/habits/${habitId}?permanent=true`, { method: 'DELETE' });
 }
 
 export function toggleLog(habitId, completedDate, today) {

@@ -26,7 +26,7 @@ export function renderMatrix(habits, weekDays, todayKey) {
     headerHTML += `
         <th class="py-3.5 px-3 text-center w-28">Weekly Goal</th>
         <th class="py-3.5 px-3 text-center w-28">Streak</th>
-        <th class="py-3.5 pr-4 pl-2 text-right w-12"></th>
+        <th class="py-3.5 pr-4 pl-2 text-right w-20"></th>
     `;
     headerRow.innerHTML = headerHTML;
 
@@ -118,15 +118,25 @@ export function renderMatrix(habits, weekDays, todayKey) {
                     </div>
                 </td>
                 <td class="py-3.5 pr-4 pl-2 text-right">
-                    <button
-                        type="button"
-                        data-action="archive-habit"
-                        data-habit-id="${habit.id}"
-                        data-habit-name="${safeName}"
-                        class="opacity-0 group-hover:opacity-100 focus:opacity-100 p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
-                        title="Archive Habit">
-                        <i data-lucide="trash-2" class="w-4 h-4"></i>
-                    </button>
+                    <div class="inline-flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition">
+                        <button
+                            type="button"
+                            data-action="edit-habit"
+                            data-habit-id="${habit.id}"
+                            class="p-1.5 rounded-lg text-slate-400 hover:text-brand-500 hover:bg-brand-500/10 transition"
+                            title="Edit Habit">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                        <button
+                            type="button"
+                            data-action="archive-habit"
+                            data-habit-id="${habit.id}"
+                            data-habit-name="${safeName}"
+                            class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
+                            title="Archive Habit">
+                            <i data-lucide="archive" class="w-4 h-4"></i>
+                        </button>
+                    </div>
                 </td>
             </tr>
         `;

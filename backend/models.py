@@ -102,6 +102,27 @@ class HabitCreate(BaseModel):
         return cleaned
 
 
+class HabitUpdate(BaseModel):
+    """Request payload for partially updating an active habit."""
+
+    name: str | None = Field(default=None, min_length=1, max_length=60)
+    category: str | None = Field(default=None, min_length=1, max_length=30)
+    emoji: str | None = Field(default=None, min_length=1, max_length=16)
+    color: str | None = Field(default=None, min_length=1, max_length=20)
+    target_per_week: int | None = Field(default=None, ge=1, le=7)
+
+    @field_validator("name", "category", "emoji", "color")
+    @classmethod
+    def strip_non_empty_optional(cls, value: str | None) -> str | None:
+        """Trim whitespace and reject blank strings when provided."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("Field cannot be blank.")
+        return cleaned
+
+
 class HabitResponse(BaseModel):
     """Habit representation enriched with week completions and streak metrics."""
 
