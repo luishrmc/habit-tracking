@@ -117,8 +117,14 @@ export function renderWeeklyBarChart(stats, viewMode = 'week', { animate = true 
 export function renderStreakComparisonChart(stats, { animate = true } = {}) {
     if (typeof window.Chart === 'undefined') return;
     const canvas = document.getElementById('streakComparisonChart');
+    const wrapper = document.getElementById('streakChartCanvasWrapper');
     const theme = getChartThemeColors();
-    const items = stats.habit_streaks.slice(0, 6);
+    const items = stats.habit_streaks;
+    const targetHeightPx = `${Math.max(240, items.length * 44)}px`;
+    const heightChanged = wrapper ? wrapper.style.height !== targetHeightPx : false;
+    if (wrapper && heightChanged) {
+        wrapper.style.height = targetHeightPx;
+    }
     const labels = items.map(h => `${h.emoji} ${h.name.length > 18 ? `${h.name.slice(0, 17)}…` : h.name}`);
     const currentData = items.map(h => h.current_streak);
     const bestData = items.map(h => h.best_streak);
@@ -176,6 +182,9 @@ export function renderStreakComparisonChart(stats, { animate = true } = {}) {
         streakChartInstance.options.scales.x.ticks.color = theme.tick;
         streakChartInstance.options.scales.x.grid.color = theme.grid;
         streakChartInstance.options.scales.y.ticks.color = theme.tick;
+        if (heightChanged) {
+            streakChartInstance.resize();
+        }
         streakChartInstance.update(animate ? undefined : 'none');
     }
 }
@@ -193,8 +202,10 @@ export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
     const labels = evolution.points.map(p => p.day_label);
     const values = evolution.points.map(p => (p.is_future ? 0 : Number((p.minutes_spent / divisor).toFixed(2))));
     const thresholdMinutes = evolution.target_minutes_per_day ?? evolution.max_minutes_per_day ?? 0;
-    const limitVal = Number((thresholdMinutes / divisor).toFixed(2));
-    const thresholdSeries = evolution.points.map(() => limitVal);
+    const thresholdSeries = evolution.points.map(p => {
+        const pointThreshold = typeof p.target_minutes === 'number' ? p.target_minutes : thresholdMinutes;
+        return Number((pointThreshold / divisor).toFixed(2));
+    });
     const thresholdLabel = isFocus ? 'Daily Target' : 'Daily Limit';
     const colors = evolution.points.map(p => {
         if (p.is_future) return 'rgba(148, 163, 184, 0.2)';
@@ -219,6 +230,7 @@ export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
                         type: 'line',
                         label: thresholdLabel,
                         data: thresholdSeries,
+                        stepped: 'before',
                         borderColor: '#f59e0b',
                         borderDash: [6, 4],
                         borderWidth: 2,
@@ -259,6 +271,7 @@ export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
         timeEvoChartInstance.data.datasets[0].maxBarThickness = evolution.period === 'month' ? 14 : 38;
         timeEvoChartInstance.data.datasets[1].label = thresholdLabel;
         timeEvoChartInstance.data.datasets[1].data = thresholdSeries;
+        timeEvoChartInstance.data.datasets[1].stepped = 'before';
         timeEvoChartInstance.options.plugins.legend.labels.color = theme.tick;
         timeEvoChartInstance.options.plugins.tooltip.callbacks.label = ctx =>
             ` ${ctx.dataset.label}: ${ctx.parsed.y}${unitSuffix}`;

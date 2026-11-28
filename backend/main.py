@@ -313,6 +313,55 @@ def _parse_today_param(today: str | None) -> tuple[str, object]:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
 
 
+def _resolve_habit_threshold_minutes(
+    habit_type: str | None,
+    max_minutes: int | None,
+    target_minutes: int | None,
+) -> int | None:
+    """Return the active daily threshold in minutes for limit or focus_timer habits."""
+    raw = target_minutes if habit_type == "focus_timer" else max_minutes if habit_type == "limit" else None
+    return int(raw) if raw is not None and int(raw) > 0 else None
+
+
+def _upsert_target_history(
+    conn: sqlite3.Connection,
+    habit_id: int,
+    target_minutes: int,
+    effective_date: str,
+    now_iso: str | None = None,
+) -> None:
+    """Insert or update a dated threshold snapshot in habit_target_history."""
+    timestamp = now_iso or datetime.now().isoformat(timespec="seconds")
+    conn.execute(
+        """
+        INSERT INTO habit_target_history (habit_id, target_minutes, effective_date, created_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(habit_id, effective_date)
+        DO UPDATE SET target_minutes = excluded.target_minutes
+        """,
+        (habit_id, target_minutes, effective_date, timestamp),
+    )
+
+
+def _resolve_effective_target_minutes(
+    history_rows: list[sqlite3.Row],
+    day_key: str,
+    fallback_minutes: int,
+) -> int:
+    """Resolve the active threshold for day_key (latest effective_date <= day_key, else earliest)."""
+    if not history_rows:
+        return fallback_minutes
+    matched: int | None = None
+    for row in history_rows:
+        if row["effective_date"] <= day_key:
+            matched = int(row["target_minutes"])
+        else:
+            break
+    if matched is not None:
+        return matched
+    return int(history_rows[0]["target_minutes"])
+
+
 @app.get("/api/health")
 def health_check() -> dict[str, str]:
     """Return service health status."""
@@ -358,9 +407,11 @@ def list_habits(
 @app.post("/api/habits", response_model=HabitResponse, status_code=status.HTTP_201_CREATED)
 def create_habit(
     payload: HabitCreate,
+    today: str | None = Query(default=None),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HabitResponse:
     """Create a new positive or time-limit daily habit."""
+    today_key, _ = _parse_today_param(today)
     now_iso = datetime.now().isoformat(timespec="seconds")
     domains_json = json.dumps(payload.tracked_domains) if payload.habit_type == "limit" else None
     cursor = conn.execute(
@@ -388,8 +439,16 @@ def create_habit(
             now_iso,
         ),
     )
+    habit_id = int(cursor.lastrowid)
+    initial_threshold = _resolve_habit_threshold_minutes(
+        payload.habit_type,
+        payload.max_minutes_per_day,
+        payload.target_minutes_per_day,
+    )
+    if initial_threshold is not None:
+        _upsert_target_history(conn, habit_id, initial_threshold, today_key, now_iso)
     conn.commit()
-    row = conn.execute("SELECT * FROM habits WHERE id = ?", (cursor.lastrowid,)).fetchone()
+    row = conn.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
     return HabitResponse(
         id=row["id"],
         name=row["name"],
@@ -444,11 +503,25 @@ def update_habit(
     elif updates.get("habit_type") == "limit":
         updates["target_minutes_per_day"] = None
     if updates:
+        today_key, _ = _parse_today_param(today)
         assignments = ", ".join(f"{col} = ?" for col in updates)
         conn.execute(
             f"UPDATE habits SET {assignments} WHERE id = ?",
             [*updates.values(), habit_id],
         )
+        if any(k in updates for k in ("habit_type", "max_minutes_per_day", "target_minutes_per_day")):
+            updated_row = conn.execute(
+                "SELECT habit_type, max_minutes_per_day, target_minutes_per_day FROM habits WHERE id = ?",
+                (habit_id,),
+            ).fetchone()
+            if updated_row is not None:
+                threshold = _resolve_habit_threshold_minutes(
+                    updated_row["habit_type"],
+                    updated_row["max_minutes_per_day"],
+                    updated_row["target_minutes_per_day"],
+                )
+                if threshold is not None:
+                    _upsert_target_history(conn, habit_id, threshold, today_key)
         conn.commit()
 
     return _fetch_single_habit_response(conn, habit_id, today=today, week_offset=week_offset)
@@ -899,21 +972,34 @@ def get_usage_history(
         else _fetch_usage_by_habit(conn, [habit_id]).get(habit_id, {})
     )
     threshold_mins = int(raw_threshold)
-    threshold_secs = threshold_mins * 60
+    history_rows = conn.execute(
+        """
+        SELECT effective_date, target_minutes
+        FROM habit_target_history
+        WHERE habit_id = ?
+        ORDER BY effective_date ASC
+        """,
+        (habit_id,),
+    ).fetchall()
 
     points: list[TimeEvolutionPoint] = []
+    target_series: list[int] = []
     for idx, day_obj in enumerate(period_days):
         day_key = day_obj.isoformat()
         secs = secs_by_date.get(day_key, 0)
+        eff_mins = _resolve_effective_target_minutes(history_rows, day_key, threshold_mins)
+        eff_secs = eff_mins * 60
+        target_series.append(eff_mins)
         points.append(
             TimeEvolutionPoint(
                 date=day_key,
                 day_label=str(day_obj.day) if period == "month" else SHORT_DAY_NAMES[idx],
                 seconds_spent=secs,
                 minutes_spent=round(secs / 60, 1),
-                exceeded=False if is_focus else (secs > threshold_secs),
-                met_target=(secs >= threshold_secs) if is_focus else False,
+                exceeded=False if is_focus else (secs > eff_secs),
+                met_target=(secs >= eff_secs) if is_focus else False,
                 is_future=day_key > today_key,
+                target_minutes=eff_mins,
             )
         )
 
@@ -927,6 +1013,7 @@ def get_usage_history(
         target_minutes_per_day=threshold_mins if is_focus else None,
         period=period,
         points=points,
+        target_minutes=target_series,
     )
 
 

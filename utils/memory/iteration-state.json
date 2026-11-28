@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-11-28-06",
-  "goal": "Remove external pop-out/companion windows (keep in-app MiniWindowRegistry + extension popup), ergonomic Month-view horizontal scrolling with sticky column, and unified Time Tracking Evolution pane (Time Limit + Focus Timer across Week/Month)",
+  "iteration_id": "iter-2026-11-28-07",
+  "goal": "Strict scroll isolation in Monthly Check-In Board, scrollable wheel-isolated Streak Momentum chart (>5 habits), and historical threshold persistence (habit_target_history + stepped reference line)",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-11-28-06",
+      "iteration_id": "iter-2026-11-28-07",
       "status": "completed",
-      "summary": "Audited external pop-out/companion files, Month view scroll container & sticky columns, and Time-Limit Evolution endpoint/UI; wrote scoped contract to utils/plan/current-iteration.md."
+      "summary": "Audited matrixScrollContainer wheel/CSS, streakComparisonChart horizontal bar layout, and habit_target_history persistence; wrote scoped contract to utils/plan/current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-11-28-06",
+      "iteration_id": "iter-2026-11-28-07",
       "status": "completed",
-      "summary": "Deleted obsolete pop-out/companion HTML/JS files, removed #openCompanionHeaderBtn/#openCompanionBtn and openCompanionWindow, added ergonomic Month-view scroll container (.orbit-matrix-scroll, .orbit-sticky-header, .orbit-sticky-col, wheel horizontal scroll, smart scroll-to-today), and unified Time Tracking Evolution UI and Chart.js rendering for both limit and focus_timer habits."
+      "summary": "Added strict overscroll-behavior/wheel isolation on #matrixScrollContainer and #streakChartScrollContainer, styled .orbit-streak-scroll using --orbit-* tokens, removed 6-habit cap in renderStreakComparisonChart with dynamic wrapper height + resize(), and added per-date stepped: 'before' threshold line in renderTimeEvolutionChart."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-11-28-06",
+      "iteration_id": "iter-2026-11-28-07",
       "status": "completed",
-      "summary": "Removed content_scripts from extension/manifest.json and openOrFocusCompanionWindow/companion handlers from extension/background.js (preserving SYNC_NOW, OPEN_ORBIT_DASHBOARD, tracking, and notifications); generalized TimeEvolutionPoint/TimeEvolutionResponse in backend/models.py and GET /api/usage/history in backend/main.py for both limit and focus_timer habits; updated tests/test_api.py (30/30 pytest passing) and recorded ADR-019 in utils/memory/decisions.md."
+      "summary": "Added habit_target_history table/index and startup backfill in backend/database.py, target_minutes fields on TimeEvolutionPoint/TimeEvolutionResponse in backend/models.py, _upsert_target_history + per-date threshold resolution in GET /api/usage/history in backend/main.py, test_habit_target_history_snapshots_and_backfill in tests/test_api.py, and ADR-020 in utils/memory/decisions.md. Verified 31/31 pytest tests passing."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-11-28-06",
+      "iteration_id": "iter-2026-11-28-07",
       "status": "completed",
-      "summary": "Verified git diff against utils/plan/current-iteration.md (external pop-out/companion files and handlers removed, Month-view #matrixScrollContainer.orbit-matrix-scroll with sticky column and wheel horizontal scroll, unified Time Tracking Evolution for limit and focus_timer across week/month), updated/verified memory digests, 30/30 pytest passing, and design_audit_gate.py passing."
+      "summary": "Verified git diff against utils/plan/current-iteration.md, refreshed memory_check.py digests, and confirmed 31/31 pytest tests and design_audit_gate.py pass."
     }
   }
 }

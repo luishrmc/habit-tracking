@@ -465,6 +465,7 @@ class TimeEvolutionPoint(BaseModel):
     exceeded: bool
     met_target: bool = False
     is_future: bool
+    target_minutes: int | None = None
 
 
 class TimeEvolutionResponse(BaseModel):
@@ -479,6 +480,7 @@ class TimeEvolutionResponse(BaseModel):
     target_minutes_per_day: int | None = None
     period: Literal["week", "month"]
     points: list[TimeEvolutionPoint]
+    target_minutes: list[int] = Field(default_factory=list)
 
 
 class FocusSyncRequest(BaseModel):

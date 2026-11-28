@@ -562,16 +562,34 @@ function bindEvents() {
         matrixScrollContainer.addEventListener(
             'wheel',
             event => {
-                if (
-                    matrixScrollContainer.scrollWidth > matrixScrollContainer.clientWidth &&
-                    Math.abs(event.deltaY) > Math.abs(event.deltaX) &&
-                    event.deltaY !== 0
-                ) {
-                    const prevScrollLeft = matrixScrollContainer.scrollLeft;
-                    matrixScrollContainer.scrollLeft += event.deltaY;
-                    if (matrixScrollContainer.scrollLeft !== prevScrollLeft) {
-                        event.preventDefault();
-                    }
+                if (matrixScrollContainer.scrollWidth > matrixScrollContainer.clientWidth) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const delta = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+                    const maxLeft = matrixScrollContainer.scrollWidth - matrixScrollContainer.clientWidth;
+                    matrixScrollContainer.scrollLeft = Math.max(
+                        0,
+                        Math.min(maxLeft, matrixScrollContainer.scrollLeft + delta)
+                    );
+                }
+            },
+            { passive: false }
+        );
+    }
+
+    const streakScrollContainer = document.getElementById('streakChartScrollContainer');
+    if (streakScrollContainer) {
+        streakScrollContainer.addEventListener(
+            'wheel',
+            event => {
+                if (streakScrollContainer.scrollHeight > streakScrollContainer.clientHeight) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const maxTop = streakScrollContainer.scrollHeight - streakScrollContainer.clientHeight;
+                    streakScrollContainer.scrollTop = Math.max(
+                        0,
+                        Math.min(maxTop, streakScrollContainer.scrollTop + event.deltaY)
+                    );
                 }
             },
             { passive: false }

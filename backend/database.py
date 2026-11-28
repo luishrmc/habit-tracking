@@ -74,6 +74,18 @@ CREATE TABLE IF NOT EXISTS focus_logs (
 CREATE INDEX IF NOT EXISTS idx_focus_logs_habit_date
     ON focus_logs(habit_id, focus_date);
 
+CREATE TABLE IF NOT EXISTS habit_target_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    target_minutes INTEGER NOT NULL,
+    effective_date TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(habit_id, effective_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_habit_target_history_habit_date
+    ON habit_target_history(habit_id, effective_date);
+
 CREATE TABLE IF NOT EXISTS pomodoro_state (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     habit_id INTEGER REFERENCES habits(id) ON DELETE SET NULL,
@@ -142,6 +154,28 @@ def init_db(conn: sqlite3.Connection | None = None) -> None:
                 "INSERT INTO categories (name, label, created_at) VALUES (?, ?, '1970-01-01T00:00:00')",
                 DEFAULT_CATEGORIES,
             )
+        active_conn.execute(
+            """
+            INSERT OR IGNORE INTO habit_target_history (habit_id, target_minutes, effective_date, created_at)
+            SELECT
+                h.id,
+                CASE
+                    WHEN h.habit_type = 'limit' THEN h.max_minutes_per_day
+                    ELSE h.target_minutes_per_day
+                END AS target_minutes,
+                substr(h.created_at, 1, 10) AS effective_date,
+                h.created_at
+            FROM habits h
+            WHERE h.habit_type IN ('limit', 'focus_timer')
+              AND (
+                  (h.habit_type = 'limit' AND COALESCE(h.max_minutes_per_day, 0) > 0)
+                  OR (h.habit_type = 'focus_timer' AND COALESCE(h.target_minutes_per_day, 0) > 0)
+              )
+              AND NOT EXISTS (
+                  SELECT 1 FROM habit_target_history th WHERE th.habit_id = h.id
+              )
+            """
+        )
         active_conn.commit()
     finally:
         if owns_conn:

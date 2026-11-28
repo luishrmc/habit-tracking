@@ -474,6 +474,9 @@ body.orbit-pip {
 }
 
 .orbit-matrix-scroll {
+    overscroll-behavior: contain;
+    overscroll-behavior-x: contain;
+    overscroll-behavior-y: contain;
     scrollbar-width: auto;
     scrollbar-color: var(--orbit-border) var(--orbit-surface);
 }
@@ -494,6 +497,32 @@ body.orbit-pip {
 
 .orbit-matrix-scroll::-webkit-scrollbar-thumb:hover,
 .orbit-matrix-scroll::-webkit-scrollbar-thumb:active {
+    background: var(--orbit-accent);
+}
+
+.orbit-streak-scroll {
+    overscroll-behavior: contain;
+    overscroll-behavior-y: contain;
+    scrollbar-width: auto;
+    scrollbar-color: var(--orbit-border) var(--orbit-surface);
+}
+
+.orbit-streak-scroll::-webkit-scrollbar {
+    width: 10px;
+}
+
+.orbit-streak-scroll::-webkit-scrollbar-track {
+    background: var(--orbit-surface);
+}
+
+.orbit-streak-scroll::-webkit-scrollbar-thumb {
+    background: var(--orbit-border);
+    border-radius: 9999px;
+    border: 2px solid var(--orbit-surface);
+}
+
+.orbit-streak-scroll::-webkit-scrollbar-thumb:hover,
+.orbit-streak-scroll::-webkit-scrollbar-thumb:active {
     background: var(--orbit-accent);
 }
 

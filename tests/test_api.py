@@ -649,3 +649,113 @@ def test_companion_widget_and_combined_payloads(client):
     assert pomo["status"] == "idle"
     assert pomo["phase"] == "focus"
     assert any(h["id"] == focus_id for h in pomo["focus_habits"])
+
+
+def test_habit_target_history_snapshots_and_backfill(client: TestClient) -> None:
+    """Target changes record dated snapshots and preserve historical thresholds in /api/usage/history."""
+    from backend.database import get_connection, init_db
+
+    # 1. Limit habit: 30m on Mon 2026-11-23 -> updated to 60m on Thu 2026-11-26
+    limit_res = client.post(
+        "/api/habits",
+        params={"today": "2026-11-23"},
+        json={
+            "name": "Social Cap",
+            "category": "Mindset",
+            "habit_type": "limit",
+            "max_minutes_per_day": 30,
+            "limit_unit": "minutes",
+            "tracked_domains": ["x.com"],
+        },
+    )
+    assert limit_res.status_code == 201
+    limit_id = limit_res.json()["id"]
+
+    client.post(
+        "/api/usage/sync",
+        json={
+            "today": "2026-11-28",
+            "entries": [
+                {"date": "2026-11-24", "domain": "x.com", "delta_seconds": 40 * 60},
+                {"date": "2026-11-27", "domain": "x.com", "delta_seconds": 45 * 60},
+            ],
+        },
+    )
+
+    patch_limit = client.patch(
+        f"/api/habits/{limit_id}",
+        params={"today": "2026-11-26"},
+        json={"max_minutes_per_day": 60},
+    )
+    assert patch_limit.status_code == 200
+
+    limit_hist = client.get(
+        "/api/usage/history",
+        params={"habit_id": limit_id, "today": "2026-11-28", "period": "week"},
+    ).json()
+    assert limit_hist["target_minutes"] == [30, 30, 30, 60, 60, 60, 60]
+    by_date = {p["date"]: p for p in limit_hist["points"]}
+    assert by_date["2026-11-24"]["target_minutes"] == 30
+    assert by_date["2026-11-24"]["exceeded"] is True
+    assert by_date["2026-11-27"]["target_minutes"] == 60
+    assert by_date["2026-11-27"]["exceeded"] is False
+
+    # 2. Focus timer habit: 25m on Mon 2026-11-23 -> updated to 60m on Thu 2026-11-26
+    focus_res = client.post(
+        "/api/habits",
+        params={"today": "2026-11-23"},
+        json={
+            "name": "Reading",
+            "category": "Growth",
+            "habit_type": "focus_timer",
+            "target_minutes_per_day": 25,
+        },
+    )
+    assert focus_res.status_code == 201
+    focus_id = focus_res.json()["id"]
+
+    client.post(
+        "/api/focus/sync",
+        json={"habit_id": focus_id, "date": "2026-11-24", "delta_seconds": 30 * 60, "today": "2026-11-28"},
+    )
+    client.post(
+        "/api/focus/sync",
+        json={"habit_id": focus_id, "date": "2026-11-27", "delta_seconds": 45 * 60, "today": "2026-11-28"},
+    )
+    patch_focus = client.patch(
+        f"/api/habits/{focus_id}",
+        params={"today": "2026-11-26"},
+        json={"target_minutes_per_day": 60},
+    )
+    assert patch_focus.status_code == 200
+
+    focus_hist = client.get(
+        "/api/usage/history",
+        params={"habit_id": focus_id, "today": "2026-11-28", "period": "week"},
+    ).json()
+    assert focus_hist["target_minutes"] == [25, 25, 25, 60, 60, 60, 60]
+    focus_by_date = {p["date"]: p for p in focus_hist["points"]}
+    assert focus_by_date["2026-11-24"]["met_target"] is True
+    assert focus_by_date["2026-11-27"]["met_target"] is False
+
+    # 3. Startup backfill in init_db populates missing history for legacy habits
+    conn = get_connection()
+    try:
+        cur = conn.execute(
+            """
+            INSERT INTO habits (name, category, habit_type, max_minutes_per_day, created_at)
+            VALUES ('Legacy Cap', 'Mindset', 'limit', 45, '2026-11-20T09:00:00')
+            """
+        )
+        legacy_id = cur.lastrowid
+        conn.commit()
+        init_db(conn)
+        rows = conn.execute(
+            "SELECT target_minutes, effective_date FROM habit_target_history WHERE habit_id = ?",
+            (legacy_id,),
+        ).fetchall()
+        assert len(rows) == 1
+        assert rows[0]["target_minutes"] == 45
+        assert rows[0]["effective_date"] == "2026-11-20"
+    finally:
+        conn.close()
