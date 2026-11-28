@@ -38,8 +38,8 @@ def audit() -> list[str]:
         errors.append("Time Limit and Focus Timer rows must share renderTimeGoalCell in matrix.js")
 
     pomodoro_text = POMODORO_JS.read_text() if POMODORO_JS.exists() else ""
-    if "disallowReturnToOpener: true" not in pomodoro_text:
-        errors.append("Pomodoro PiP must set disallowReturnToOpener: true in frontend/js/pomodoro.js")
+    if "view=mini" not in pomodoro_text:
+        errors.append("Pomodoro pop-out must launch standalone mini-window (?view=mini or extension mini.html) in frontend/js/pomodoro.js")
 
     return errors
 

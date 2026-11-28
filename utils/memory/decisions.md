@@ -86,3 +86,10 @@
   - Added `pomodoro_state` singleton table in `backend/database.py` and `GET /api/pomodoro/state`, `POST /api/pomodoro/start`, `POST /api/pomodoro/pause`, `POST /api/pomodoro/reset` in `backend/main.py` with server-side phase rollover and `focus_logs` crediting.
   - Added `frontend/manifest.webmanifest` (`Habit Orbit`), `#pomodoroBrandStrip` in PiP/mini mode, and `CORSMiddleware` support for `http://habit-orbit.localhost:8000`.
   - Updated `extension/{manifest.json,background.js,popup.html,popup.css,popup.js}` to host the Orbit Focus Timer mini-player synced against `/api/pomodoro/state`.
+
+## ADR-015: Enforced 4-Agent Harness, Duration Row Parity & Extension Popup Mini-Window
+- **Context**: Needed deterministic multi-agent governance (`GEMINI.md`, `.gemini/skills/`, `.gemini/hooks/verify-iteration.sh`, `.git/hooks/pre-commit`), exact visual/cursor parity between `limit` and `focus_timer` rows, and an app-branded Focus Timer mini-window without Document PiP's raw origin bar.
+- **Decision**:
+  - Added Orchestrator Write Lock and sequential 4-agent checkpointing (`utils/memory/iteration-state.json`) enforced by `.gemini/hooks/verify-iteration.sh` and `.git/hooks/pre-commit` (`scripts/install-git-hooks.sh`).
+  - Removed `isLimit && beforeCreated` dimming and non-future `disabled` / `cursor-default` in `frontend/js/ui/matrix.js` (`renderDurationDayCell`) so `limit` and `focus_timer` rows share identical brightness, borders, hover, and `cursor-pointer`.
+  - Replaced `documentPictureInPicture` in `frontend/js/pomodoro.js` with `ORBIT_OPEN_MINI_POPUP` -> `extension/content_bridge.js` -> `chrome.windows.create({ url: chrome.runtime.getURL("mini.html"), type: "popup", width: 340, height: 410 })` + `/?view=mini` fallback, and added the Habit Orbit gradient flame SVG logo to `#pomodoroBrandStrip` and `extension/mini.html`.

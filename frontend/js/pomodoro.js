@@ -6,15 +6,10 @@ import {
 } from './api.js';
 import { COLOR_PALETTES } from './config.js';
 import { getTodayNoon, toDateKey } from './dates.js';
-import { bindCustomSelectDocument } from './ui/select.js';
 import { escapeHtml, showToast } from './ui/toast.js';
 
 const STORAGE_KEY = 'orbit_pomodoro_v1';
 const POLL_INTERVAL_MS = 3000;
-const DOCKED_EXPANDED_CLASS =
-    'w-72 sm:w-80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-4 space-y-3';
-const PIP_EXPANDED_CLASS =
-    'w-full h-full bg-white dark:bg-slate-900 p-4 space-y-3 flex flex-col justify-between';
 
 export function isMiniViewMode() {
     return new URLSearchParams(window.location.search).get('view') === 'mini';
@@ -37,7 +32,6 @@ let focusHabits = [];
 let onSyncCallback = null;
 let tickIntervalId = null;
 let pollIntervalId = null;
-let activePipWindow = null;
 let isSyncing = false;
 
 function loadUiPrefs() {
@@ -120,14 +114,6 @@ function formatDurationShort(totalSeconds, unit = 'minutes') {
         return `${Number((totalSeconds / 3600).toFixed(1))}h`;
     }
     return `${Math.floor(totalSeconds / 60)}m`;
-}
-
-function isPipOpen() {
-    return Boolean(activePipWindow && !activePipWindow.closed);
-}
-
-function getActiveRootDoc() {
-    return isPipOpen() ? activePipWindow.document : document;
 }
 
 function getLiveFocusSeconds(habit) {
@@ -223,12 +209,11 @@ export async function syncPomodoroFromServer() {
     }
 }
 
-export function renderPomodoroUI(rootDoc = getActiveRootDoc()) {
+export function renderPomodoroUI(rootDoc = document) {
     const container = document.getElementById('pomodoroPlayer');
     if (!container) return;
 
     const isMini = isMiniViewMode();
-    const isPip = isPipOpen() && rootDoc === activePipWindow.document;
     const expandedEl = rootDoc.getElementById('pomodoroExpanded');
     const brandStrip = rootDoc.getElementById('pomodoroBrandStrip');
     const collapsedEl = document.getElementById('pomodoroCollapsed');
@@ -238,19 +223,13 @@ export function renderPomodoroUI(rootDoc = getActiveRootDoc()) {
     const minimizeBtn = rootDoc.getElementById('pomodoroMinimizeBtn');
 
     if (brandStrip) {
-        const showBrand = isMini || isPip;
-        brandStrip.classList.toggle('hidden', !showBrand);
-        brandStrip.classList.toggle('flex', showBrand);
+        brandStrip.classList.toggle('hidden', !isMini);
+        brandStrip.classList.toggle('flex', isMini);
     }
 
     if (isMini) {
         container.className = 'fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950';
         if (openFullBtn) openFullBtn.classList.remove('hidden');
-        if (popoutBtn) popoutBtn.classList.add('hidden');
-        if (minimizeBtn) minimizeBtn.classList.add('hidden');
-    } else if (isPip) {
-        container.classList.add('hidden');
-        if (openFullBtn) openFullBtn.classList.add('hidden');
         if (popoutBtn) popoutBtn.classList.add('hidden');
         if (minimizeBtn) minimizeBtn.classList.add('hidden');
     } else {
@@ -272,18 +251,14 @@ export function renderPomodoroUI(rootDoc = getActiveRootDoc()) {
         return;
     }
     if (emptyMiniEl) emptyMiniEl.classList.add('hidden');
-    if (!isPip) {
-        container.classList.remove('hidden');
-    }
+    container.classList.remove('hidden');
 
     const habit = getActiveHabit();
-    const showCollapsed = !isMini && !isPip && timerState.collapsed;
-    if (expandedEl && collapsedEl && !isPip) {
+    const showCollapsed = !isMini && timerState.collapsed;
+    if (expandedEl && collapsedEl) {
         expandedEl.classList.toggle('hidden', showCollapsed);
         collapsedEl.classList.toggle('hidden', !showCollapsed);
         collapsedEl.classList.toggle('inline-flex', showCollapsed);
-    } else if (expandedEl && isPip) {
-        expandedEl.classList.remove('hidden');
     }
 
     const selectEl = rootDoc.getElementById('pomodoroHabitSelect');
@@ -420,81 +395,39 @@ export function togglePomodoroSound() {
     renderPomodoroUI();
 }
 
-function cloneDocumentStyles(targetDoc) {
-    targetDoc.title = 'Habit Orbit — Focus Timer';
-    targetDoc.documentElement.className = `${document.documentElement.className} orbit-pip`.trim();
-    document.querySelectorAll('link[rel="stylesheet"], style').forEach(node => {
-        targetDoc.head.appendChild(node.cloneNode(true));
-    });
-    document.querySelectorAll('script').forEach(node => {
-        if (node.src && node.src.includes('tailwindcss')) {
-            const s = targetDoc.createElement('script');
-            s.src = node.src;
-            targetDoc.head.appendChild(s);
-        } else if (!node.src && node.textContent.includes('tailwind.config')) {
-            const s = targetDoc.createElement('script');
-            s.textContent = node.textContent;
-            targetDoc.head.appendChild(s);
-        }
-    });
-}
+export function openPomodoroPopout() {
+    let settled = false;
+    let timerId = null;
 
-function bindPipDocumentEvents(pipDoc) {
-    pipDoc.addEventListener('click', event => {
-        const target = event.target.closest('[data-action]');
-        if (!target) return;
-        const action = target.dataset.action;
-        if (action === 'toggle-pomodoro-run') {
-            togglePomodoroRun();
-        } else if (action === 'reset-pomodoro') {
-            resetPomodoro();
-        } else if (action === 'toggle-pomodoro-sound') {
-            togglePomodoroSound();
-        } else if (action === 'open-full-dashboard') {
-            window.focus();
-        }
-    });
-    bindCustomSelectDocument(pipDoc);
-}
-
-export async function openPomodoroPopout() {
-    const expandedEl = document.getElementById('pomodoroExpanded');
-    const playerEl = document.getElementById('pomodoroPlayer');
-    if (!expandedEl || !playerEl) return;
-
-    if ('documentPictureInPicture' in window) {
-        if (activePipWindow && !activePipWindow.closed) {
-            activePipWindow.focus();
-            return;
-        }
-        try {
-            const pipWin = await window.documentPictureInPicture.requestWindow({
-                width: 300,
-                height: 256,
-                disallowReturnToOpener: true
-            });
-            activePipWindow = pipWin;
-            cloneDocumentStyles(pipWin.document);
-            pipWin.document.body.className =
-                'orbit-pip m-0 p-0 w-full h-full overflow-hidden bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 font-sans';
-            expandedEl.className = PIP_EXPANDED_CLASS;
-            pipWin.document.body.appendChild(expandedEl);
-            bindPipDocumentEvents(pipWin.document);
-            renderPomodoroUI(pipWin.document);
-
-            pipWin.addEventListener('pagehide', () => {
-                expandedEl.className = DOCKED_EXPANDED_CLASS;
-                playerEl.prepend(expandedEl);
-                activePipWindow = null;
-                renderPomodoroUI(document);
-            });
-            return;
-        } catch (_e) {
-            // Fallback to standalone ?view=mini window below
+    function cleanup() {
+        window.removeEventListener('message', onMessage);
+        if (timerId !== null) {
+            clearTimeout(timerId);
+            timerId = null;
         }
     }
 
-    window.open('/?view=mini', 'orbit-pomodoro', 'width=320,height=280');
+    function onMessage(event) {
+        if (event.source !== window || event.origin !== window.location.origin) return;
+        const msgType = event.data?.type;
+        if (msgType !== 'ORBIT_OPEN_MINI_POPUP_ACK' && msgType !== 'ORBIT_MINI_POPUP_ACK') return;
+        if (settled) return;
+        settled = true;
+        cleanup();
+        if (event.data?.ok === false) {
+            window.open('/?view=mini', 'orbit-pomodoro', 'popup=yes,width=340,height=410');
+        }
+    }
+
+    window.addEventListener('message', onMessage);
+    timerId = setTimeout(() => {
+        if (settled) return;
+        settled = true;
+        cleanup();
+        window.open('/?view=mini', 'orbit-pomodoro', 'popup=yes,width=340,height=410');
+    }, 150);
+
+    window.postMessage({ type: 'ORBIT_OPEN_MINI_POPUP' }, window.location.origin);
 }
 
 export function initPomodoro(onSync) {
@@ -505,7 +438,7 @@ export function initPomodoro(onSync) {
     }
     if (!pollIntervalId) {
         pollIntervalId = setInterval(() => {
-            if (document.visibilityState === 'visible' || isPipOpen()) {
+            if (document.visibilityState === 'visible') {
                 syncPomodoroFromServer();
             }
         }, POLL_INTERVAL_MS);

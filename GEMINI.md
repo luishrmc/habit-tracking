@@ -26,28 +26,23 @@ You are operating inside Antigravity CLI on **Gemini 4 Hydrogen** as the coordin
 
 If two levels conflict, stop and ask the user. Never resolve conflicts silently.
 
-## 3. Session & Execution Protocol (3 Gates)
+## 3. Session & Execution Protocol (Mandatory Multi-Agent Pipeline)
 
-### Gate 1: `PRE-FLIGHT MEMORY GATE`
-Before planning or editing any source file:
-1. Run `bash .agents/hooks/pre_task_audit.sh` (or activate `/session-resume`).
-2. Read `utils/memory/INDEX.md`, `utils/plan/STATUS.md`, `utils/memory/decisions.md`, `utils/memory/known-issues.md`, and relevant `utils/memory/modules/*.md` digests.
-3. For new features or ambiguous requests, run `/kickoff-grill` (`planner-architect-agent`) before writing code.
+### Orchestrator Write Lock (Zero Tolerance)
+- **Strict Role Separation**: The root orchestrator is **strictly forbidden** from directly editing `backend/`, `frontend/`, `extension/`, or `tests/`. All source and test edits must be delegated to the sub-agent roles below.
 
-### Gate 2: `MULTI-AGENT CONVERGENCE LOOP`
-1. **Dispatch**: Orchestrator constructs task-scoped prompts for `backend-agent`, `frontend-agent`, and/or `test-runner-agent` using XML-segmented instructions (`<role>`, `<context>`, `<scope>`, `<output_contract>`) and injects relevant `decisions.md` / `known-issues.md` rules.
-2. **Inner Loop (Deterministic Gates)**:
-   - Run `python3 .agents/hooks/boundary_guard.py check --agent <name>` after worker edits.
-   - Run `.venv/bin/pytest -v` via `test-runner-agent` (or `.agents/hooks/loop_guard.py tick <task> pytest <errfile>` on failure).
-   - Failures route directly back to the responsible developer sub-agent (`backend-agent` / `frontend-agent`) up to `max_iterations = 8` or `stagnation_cycles = 3`.
-3. **Outer Loop (Adversarial & Design Critique)**:
-   - Once deterministic tests pass, `critic-agent` (read-only, `HIGH` thinking) audits code quality, API-to-frontend contracts, date/DB invariants, and test coverage, returning strict JSON `APPROVE` or `REJECT` with `veto_reasons`.
-   - For UI edits (`frontend/**`), run the **Design Consistency Critique Gate** (`python3 .agents/hooks/design_audit_gate.py`, capped at `N <= 5` iterations) via `ui-design-architect` to verify CSS token reuse, unified row layouts, zero unstyled native `<select>` elements, and styled pop-out windows before exiting the loop.
+### Mandatory 4-Agent Sequential Pipeline
+Every iteration must execute these four roles sequentially, with each agent writing a signed checkpoint entry into `utils/memory/iteration-state.json` before the next role may run:
+1. **`planner-architect`**: Audits target files and writes a scoped task contract in `utils/plan/current-iteration.md`.
+2. **`ui-design-architect`**: Implements `frontend/` and `extension/` UI/CSS changes strictly reusing existing `--orbit-*` CSS custom properties.
+3. **`fullstack-engineer`**: Implements `backend/` FastAPI/SQLite or `extension/` background/sync updates.
+4. **`independent-critic-verifier`**: Runs `.venv/bin/pytest -v`, inspects `git diff` against visual requirements, and rejects the iteration if any criterion fails.
 
-### Gate 3: `POST-TASK RETRO & MEMORY GATE`
-1. Update `utils/memory/modules/<module>.md` digests (`python3 .agents/hooks/memory_check.py --update <module>`).
-2. Append any new architectural decisions to `utils/memory/decisions.md` and bugs/quirks to `utils/memory/known-issues.md`.
-3. Update `utils/plan/STATUS.md` and `utils/plan/CHANGELOG.md`, then validate line budgets and SHA-256 digests with `python3 .agents/hooks/memory_check.py`.
+### Mandatory End-of-Iteration Skills & Git Gate
+Before committing, every iteration must:
+1. Invoke `.gemini/skills/design-system-audit/SKILL.md` and `.gemini/skills/iteration-gate/SKILL.md`.
+2. Run `.gemini/hooks/verify-iteration.sh` (also enforced automatically by `.git/hooks/pre-commit`).
+3. Update `utils/memory/decisions.md` and `utils/memory/modules/*.md`, then stage and commit verified changes.
 
 ## 4. Multi-Agent Topology (`.agents/manifest.json`)
 

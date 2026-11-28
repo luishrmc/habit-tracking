@@ -33,27 +33,26 @@ function renderTimeGoalCell({ habitId, isFocus, usedLabel, targetLabel, pct, tex
 function renderDurationDayCell({ key, todayKey, isDone, createdKey, isLimit, secs, maxLabel, limitUnit, safeName, btnSize, cellPad, iconSize, palette }) {
     const isToday = key === todayKey;
     const isFuture = key > todayKey;
-    const beforeCreated = createdKey && key < createdKey;
     const dayUsedLabel = formatLimitDuration(secs, limitUnit);
     let btnClasses = '';
     let iconHtml = '';
     let title = `${safeName} — ${key}`;
 
-    if (isFuture || (isLimit && beforeCreated)) {
+    if (isFuture) {
         btnClasses = 'bg-slate-100/50 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-800 opacity-40 cursor-not-allowed';
     } else if (isDone) {
-        btnClasses = `${palette.bg} text-white shadow-sm animate-pop cursor-default`;
+        btnClasses = `${palette.bg} text-white shadow-sm animate-pop cursor-pointer hover:scale-105`;
         iconHtml = `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`;
         title = `${safeName} — ${dayUsedLabel} / ${maxLabel} (${isToday ? 'on track' : 'completed'})`;
     } else if (isLimit) {
-        btnClasses = 'bg-rose-500/15 text-rose-500 border border-rose-500/30 cursor-default';
+        btnClasses = 'bg-rose-500/15 text-rose-500 border border-rose-500/30 cursor-pointer hover:scale-105';
         iconHtml = `<i data-lucide="x" class="${iconSize} stroke-[3]"></i>`;
         title = `${safeName} — ${dayUsedLabel} / ${maxLabel} (exceeded)`;
     } else if (isToday) {
-        btnClasses = `bg-slate-50 dark:bg-slate-800/80 border-2 ${palette.border} cursor-default`;
+        btnClasses = `bg-slate-50 dark:bg-slate-800/80 border-2 ${palette.border} cursor-pointer hover:scale-105`;
         title = `${safeName} — ${dayUsedLabel} / ${maxLabel} (in progress)`;
     } else {
-        btnClasses = 'bg-slate-100/90 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 cursor-default';
+        btnClasses = 'bg-slate-100/90 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 hover:border-slate-400 dark:hover:border-slate-500 cursor-pointer hover:scale-105';
         title = `${safeName} — ${dayUsedLabel} / ${maxLabel}`;
     }
 
@@ -61,7 +60,7 @@ function renderDurationDayCell({ key, todayKey, isDone, createdKey, isLimit, sec
         <td class="${cellPad}">
             <button
                 type="button"
-                disabled
+                ${isFuture ? 'disabled' : ''}
                 title="${title}"
                 class="${btnSize} mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${btnClasses}">
                 ${iconHtml}

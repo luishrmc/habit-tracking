@@ -224,9 +224,40 @@ chrome.idle.onStateChanged.addListener(async newState => {
     }
 });
 
+async function openOrFocusMiniPopup() {
+    const miniUrl = chrome.runtime.getURL('mini.html');
+    const existingTabs = await chrome.tabs.query({ url: miniUrl });
+    if (existingTabs.length > 0) {
+        const tab = existingTabs[0];
+        if (typeof tab.windowId === 'number') {
+            await chrome.windows.update(tab.windowId, { focused: true });
+        }
+        if (typeof tab.id === 'number') {
+            await chrome.tabs.update(tab.id, { active: true });
+        }
+        return { ok: true, windowId: tab.windowId };
+    }
+    const created = await chrome.windows.create({
+        url: miniUrl,
+        type: 'popup',
+        width: 340,
+        height: 410
+    });
+    return { ok: true, windowId: created ? created.id : null };
+}
+
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg && msg.type === 'SYNC_NOW') {
         syncWithBackend().then(() => sendResponse({ ok: true }));
+        return true;
+    }
+    if (msg && (msg.type === 'OPEN_MINI_POPUP' || msg.type === 'ORBIT_OPEN_MINI_POPUP')) {
+        openOrFocusMiniPopup()
+            .then(res => sendResponse(res))
+            .catch(err => sendResponse({
+                ok: false,
+                error: err && err.message ? err.message : 'Failed to open mini popup'
+            }));
         return true;
     }
     return false;
