@@ -67,7 +67,8 @@ Before committing, every iteration must:
 <constraints>
 - **Local Dates Only**: All habit logs, week calculations (Monday–Sunday), and streak queries use `YYYY-MM-DD` local date strings. Reject future-date logs (`completed_date > today`).
 - **Database Path Isolation**: `backend/database.py` must resolve `DB_PATH` from the environment (defaulting to `~/.local/share/habit-tracking/habits.db`), enable `PRAGMA foreign_keys = ON` and `PRAGMA journal_mode = WAL`, and never hardcode production paths in tests (`tests/conftest.py` always overrides `DB_PATH` with `tmp_path`).
-- **Same-Origin Relative API**: `frontend/app.js` must use relative `/api/...` URLs and update Chart.js instances in place via `chart.update()`.
+- **Same-Origin Relative API**: `frontend/app.js` (and `frontend/js/api.js`) must use relative `/api/...` URLs and update Chart.js instances in place via `chart.update('none')` on background refreshes.
+- **Form & Input Styling Invariant**: Ban raw `<datalist>` elements, unstyled `<select>` elements (without `.orbit-select`), and browser autocomplete popups (`autocomplete="on"`). Every `<input>` must set `autocomplete="off"` and use `--orbit-*` dark surface/border/accent CSS tokens.
 - **Git & File Safety**: Never run `git reset --hard`, `git clean -fd`, `--no-verify`, or delete `utils/plan/` or `utils/memory/` logs.
 </constraints>
 

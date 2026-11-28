@@ -66,7 +66,25 @@ if re.search(r"\.(limit|time-limit)[^{]*\{[^}]*cursor\s*:\s*not-allowed", css_te
     print("[FAIL][verify-iteration] Found cursor: not-allowed override on time_limit in styles.css", file=sys.stderr)
     sys.exit(1)
 
-print("[OK][verify-iteration] Static CSS/JS row parity assertions passed.")
+if match and 'data-lucide="x"' in match.group(0):
+    print("[FAIL][verify-iteration] Found forbidden X marker in renderDurationDayCell in matrix.js", file=sys.stderr)
+    sys.exit(1)
+
+for folder in ("frontend", "extension"):
+    for path in Path(folder).rglob("*"):
+        if path.suffix in {".html", ".js", ".css"}:
+            txt = path.read_text(errors="ignore")
+            if "<datalist" in txt.lower() or 'autocomplete="on"' in txt.lower():
+                print(f"[FAIL][verify-iteration] Found banned <datalist> or autocomplete=\"on\" in {path}", file=sys.stderr)
+                sys.exit(1)
+
+html_text = Path("frontend/index.html").read_text()
+for inp in re.finditer(r"<input\b([^>]*)>", html_text):
+    if 'autocomplete="off"' not in inp.group(1):
+        print(f"[FAIL][verify-iteration] <input> missing autocomplete=\"off\" in frontend/index.html: <input{inp.group(1)}>", file=sys.stderr)
+        sys.exit(1)
+
+print("[OK][verify-iteration] Static CSS/JS row parity and form-styling assertions passed.")
 PY
 
 .venv/bin/pytest -v

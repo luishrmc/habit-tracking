@@ -11,7 +11,7 @@ function getChartThemeColors() {
     };
 }
 
-export function renderWeeklyBarChart(stats, viewMode = 'week') {
+export function renderWeeklyBarChart(stats, viewMode = 'week', { animate = true } = {}) {
     const isMonth = viewMode === 'month';
     const chartTitle = document.getElementById('chartTitle');
     const chartSubtitle = document.getElementById('chartSubtitle');
@@ -110,11 +110,11 @@ export function renderWeeklyBarChart(stats, viewMode = 'week') {
         weeklyChartInstance.options.scales.y.ticks.color = theme.tick;
         weeklyChartInstance.options.scales.y.grid.color = theme.grid;
         weeklyChartInstance.options.scales.x.ticks.color = theme.tick;
-        weeklyChartInstance.update();
+        weeklyChartInstance.update(animate ? undefined : 'none');
     }
 }
 
-export function renderStreakComparisonChart(stats) {
+export function renderStreakComparisonChart(stats, { animate = true } = {}) {
     if (typeof window.Chart === 'undefined') return;
     const canvas = document.getElementById('streakComparisonChart');
     const theme = getChartThemeColors();
@@ -176,11 +176,11 @@ export function renderStreakComparisonChart(stats) {
         streakChartInstance.options.scales.x.ticks.color = theme.tick;
         streakChartInstance.options.scales.x.grid.color = theme.grid;
         streakChartInstance.options.scales.y.ticks.color = theme.tick;
-        streakChartInstance.update();
+        streakChartInstance.update(animate ? undefined : 'none');
     }
 }
 
-export function renderTimeEvolutionChart(evolution) {
+export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
     if (!evolution || typeof window.Chart === 'undefined') return;
     const canvas = document.getElementById('timeEvolutionChart');
     if (!canvas) return;
@@ -262,6 +262,6 @@ export function renderTimeEvolutionChart(evolution) {
         timeEvoChartInstance.options.scales.y.ticks.callback = v => `${v}${unitSuffix}`;
         timeEvoChartInstance.options.scales.y.grid.color = theme.grid;
         timeEvoChartInstance.options.scales.x.ticks.color = theme.tick;
-        timeEvoChartInstance.update();
+        timeEvoChartInstance.update(animate ? undefined : 'none');
     }
 }

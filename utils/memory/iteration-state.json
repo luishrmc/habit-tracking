@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-11-28-02",
-  "goal": "Time Limit vs Focus Timer visual/cursor parity and app-branded Focus Timer mini-window without raw IP/origin bar",
+  "iteration_id": "iter-2026-11-28-03",
+  "goal": "Custom habit title autocomplete, unified Focus Timer & Time Limit row without X markers, keyed in-place DOM/Chart.js updates without zero-reset, and Form & Input Styling Invariant",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-11-28-02",
+      "iteration_id": "iter-2026-11-28-03",
       "status": "completed",
-      "summary": "Audited matrix.js, styles.css, index.html, pomodoro.js, and extension/*; wrote scoped contract in utils/plan/current-iteration.md for limit/focus_timer row & cursor parity, Chrome extension popup mini-window bridge + /?view=mini fallback, and official Habit Orbit flame SVG logo in #pomodoroBrandStrip."
+      "summary": "Audited frontend/extension forms, matrix.js renderDurationDayCell/renderTimeGoalCell, and main.js/charts.js polling loop; wrote scoped task contract to utils/plan/current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-11-28-02",
+      "iteration_id": "iter-2026-11-28-03",
       "status": "completed",
-      "summary": "Unified limit vs focus_timer day cell styling and cursor-pointer parity in frontend/js/ui/matrix.js; replaced #pomodoroBrandStrip dot with official Habit Orbit gradient flame SVG in frontend/index.html; replaced documentPictureInPicture with ORBIT_OPEN_MINI_POPUP postMessage + /?view=mini fallback in frontend/js/pomodoro.js; created extension/mini.html & extension/mini.js styled with extension/popup.css --orbit-* tokens."
+      "summary": "Added autocomplete=\"off\" (and spellcheck=\"false\" on text inputs) to all 7 inputs in frontend/index.html; added .orbit-autocomplete-menu/.orbit-autocomplete-item in frontend/styles.css and custom #habitTitleSuggestions dropdown in frontend/js/ui/modal.js; removed X markers from renderDurationDayCell and added keyed in-place DOM patching in frontend/js/ui/matrix.js; added { animate } support with chart.update('none') in frontend/js/charts.js and { backgroundRefresh } in frontend/js/main.js."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-11-28-02",
+      "iteration_id": "iter-2026-11-28-03",
       "status": "completed",
-      "summary": "Created extension/content_bridge.js listening for ORBIT_OPEN_MINI_POPUP and posting ORBIT_OPEN_MINI_POPUP_ACK + forwarding OPEN_MINI_POPUP; registered content_scripts in extension/manifest.json for 127.0.0.1:8000, localhost:8000, and habit-orbit.localhost:8000; added openOrFocusMiniPopup() in extension/background.js to focus an existing mini.html window or create a 340x410 popup window."
+      "summary": "Audited extension/ (popup.html, popup.css, popup.js, mini.html, mini.js, background.js) and backend/ (29/29 pytest passing): confirmed zero <datalist> or autocomplete=\"on\", .orbit-select styled with --orbit-* tokens, and in-place style.width/textContent updates on Pomodoro cards without innerHTML replacement. Added ADR-016 to utils/memory/decisions.md."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-11-28-02",
+      "iteration_id": "iter-2026-11-28-03",
       "status": "completed",
-      "summary": "Verified .venv/bin/pytest -v (29 passed), python3 .agents/hooks/design_audit_gate.py (passed), git diff against utils/plan/current-iteration.md, and bash .gemini/hooks/verify-iteration.sh (exit 0)."
+      "summary": "Verified 29/29 pytest, design_audit_gate.py, verify-iteration.sh, and git diff against utils/plan/current-iteration.md: all 7 inputs have autocomplete=\"off\", #habitNameInput uses #habitTitleSuggestions (.orbit-autocomplete-menu), renderDurationDayCell has no X markers or else if (isLimit), patchMatrixInPlace and chart.update('none') run on backgroundRefresh."
     }
   }
 }

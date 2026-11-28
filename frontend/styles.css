@@ -180,6 +180,41 @@
     font-weight: 700;
 }
 
+.orbit-autocomplete-menu {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 60;
+    max-height: 12rem;
+    overflow-y: auto;
+    background-color: var(--orbit-surface);
+    border: 1px solid var(--orbit-border);
+    border-radius: var(--orbit-radius-md);
+    box-shadow: var(--orbit-shadow);
+    padding: 0.25rem;
+}
+
+.orbit-autocomplete-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.45rem 0.65rem;
+    border-radius: 0.5rem;
+    font-size: 0.8125rem;
+    color: var(--orbit-text);
+    text-align: left;
+    cursor: pointer;
+    transition: background-color 0.12s ease, color 0.12s ease;
+}
+
+.orbit-autocomplete-item:hover,
+.orbit-autocomplete-item[data-active="true"] {
+    background-color: var(--orbit-accent-soft);
+    color: var(--orbit-accent);
+}
+
 html.orbit-pip,
 body.orbit-pip {
     margin: 0;

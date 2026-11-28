@@ -314,8 +314,13 @@
             <form id="addHabitForm" class="mt-4 space-y-4">
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Habit Title</label>
-                    <input id="habitNameInput" type="text" required maxlength="60" placeholder="e.g., Read 20 pages, Morning Run..."
-                        class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    <div class="relative">
+                        <input id="habitNameInput" type="text" required maxlength="60" autocomplete="off" spellcheck="false"
+                            aria-autocomplete="list" aria-controls="habitTitleSuggestions" aria-expanded="false"
+                            placeholder="e.g., Read 20 pages, Morning Run..."
+                            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <div id="habitTitleSuggestions" class="orbit-autocomplete-menu hidden" role="listbox"></div>
+                    </div>
                 </div>
 
                 <div>
@@ -331,7 +336,7 @@
                     <div class="grid grid-cols-2 gap-3">
                         <div>
                             <label id="durationValueLabel" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Daily Limit</label>
-                            <input id="habitMaxMinutesInput" type="number" step="any" min="0.1" max="1440" value="30"
+                            <input id="habitMaxMinutesInput" type="number" step="any" min="0.1" max="1440" value="30" autocomplete="off"
                                 class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         </div>
                         <div>
@@ -344,18 +349,18 @@
                     </div>
                     <div id="trackedDomainsGroup" class="hidden">
                         <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Tracked Domains</label>
-                        <input id="habitDomainsInput" type="text" placeholder="youtube.com, x.com"
+                        <input id="habitDomainsInput" type="text" autocomplete="off" spellcheck="false" placeholder="youtube.com, x.com"
                             class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                     </div>
                     <div id="pomodoroConfigGroup" class="hidden grid grid-cols-2 gap-3">
                         <div>
                             <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Focus Block (min)</label>
-                            <input id="habitFocusMinInput" type="number" min="1" max="180" value="25"
+                            <input id="habitFocusMinInput" type="number" min="1" max="180" value="25" autocomplete="off"
                                 class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         </div>
                         <div>
                             <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Break Block (min)</label>
-                            <input id="habitBreakMinInput" type="number" min="1" max="60" value="5"
+                            <input id="habitBreakMinInput" type="number" min="1" max="60" value="5" autocomplete="off"
                                 class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         </div>
                     </div>
@@ -369,7 +374,7 @@
                         </div>
                         <select id="habitCategoryInput" class="orbit-select w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></select>
                         <div id="inlineCategoryGroup" class="hidden mt-2 flex items-center gap-1.5">
-                            <input id="inlineCategoryInput" type="text" maxlength="30" placeholder="Category name"
+                            <input id="inlineCategoryInput" type="text" maxlength="30" autocomplete="off" spellcheck="false" placeholder="Category name"
                                 class="w-full px-2.5 py-1.5 rounded-lg bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs focus:outline-none focus:ring-2 focus:ring-brand-500">
                             <button type="button" data-action="save-inline-category" class="px-2.5 py-1.5 rounded-lg bg-brand-600 text-white text-xs font-semibold">Add</button>
                         </div>
@@ -519,7 +524,7 @@
             <form id="addCategoryForm" class="mt-4 space-y-3">
                 <div>
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Category Name</label>
-                    <input id="newCategoryNameInput" type="text" required maxlength="30" placeholder="e.g., Finance, Social..."
+                    <input id="newCategoryNameInput" type="text" required maxlength="30" autocomplete="off" spellcheck="false" placeholder="e.g., Finance, Social..."
                         class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                 </div>
                 <p id="categoryLimitHint" class="text-[11px] text-slate-400">Up to 5 categories total.</p>

@@ -1,65 +1,81 @@
-# Iteration Task Contract: `iter-2026-11-28-02`
+# Iteration Contract: `iter-2026-11-28-03`
 
-**Goal**: Achieve visual & cursor parity between `limit` and `focus_timer` habit rows in the check-in matrix, and replace `documentPictureInPicture` with an app-branded Chrome Extension popup window (plus `/?view=mini` standalone fallback) featuring the official Habit Orbit SVG logo.
-
----
-
-## 1. Scope & Ownership
-
-| Role | Target Files | Responsibility |
-|---|---|---|
-| `ui-design-architect` | `frontend/js/ui/matrix.js`, `frontend/index.html`, `frontend/styles.css`, `extension/mini.html`, `extension/popup.css` | Matrix row/cursor parity, `#pomodoroBrandStrip` official SVG logo, and `mini.html` Focus Timer UI styling |
-| `fullstack-engineer` | `frontend/js/pomodoro.js`, `extension/manifest.json`, `extension/content_bridge.js`, `extension/background.js`, `extension/mini.html`, `extension/popup.js` (or `extension/mini.js`) | Replace `documentPictureInPicture` with `ORBIT_OPEN_MINI_POPUP` postMessage bridge, `chrome.windows.create` popup, and `/?view=mini` fallback |
-| `independent-critic-verifier` | `.venv/bin/pytest -v`, `git diff` | Verify all tests pass, design-system audit passes, and all contract criteria are met |
+**Goal**: Custom habit title autocomplete (`autocomplete="off"` + `--orbit-*` suggestion dropdown), unified Focus Timer & Time Limit row without `X` markers, keyed in-place DOM/Chart.js updates without zero-reset on polling, and Form & Input Styling Invariant enforcement.
 
 ---
 
-## 2. Exact Specifications
+## Phase 1 Audit Findings
 
-### A. `limit` vs `focus_timer` Row & Cursor Parity (`frontend/js/ui/matrix.js`)
-Audit findings in `renderDurationDayCell` (lines 33–71) and `renderTimeGoalCell` (lines 16–31):
-- `renderTimeGoalCell` is already shared uniformly by both `limit` (`FVCK YT`) and `focus_timer` (`Read Pages`).
-- In `renderDurationDayCell`:
-  1. **Remove `isLimit && beforeCreated` dimming**: Change `if (isFuture || (isLimit && beforeCreated))` (line 42) to `if (isFuture)` so pre-creation days on `limit` habits are not dimmed with `opacity-40` + dashed border.
-  2. **Cursor & Hover Parity**: Replace `cursor-default` (lines 45, 49, 53, 56) with `cursor-pointer` on all non-future duration cells, and add `hover:border-slate-400 dark:hover:border-slate-500` on neutral past cells (line 56) so `limit` (`FVCK YT`) and `focus_timer` (`Read Pages`) cells match in brightness, border contrast, hover feedback, and pointer cursor.
-  3. **Button `disabled` Attribute**: Change `disabled` (line 64) to `${isFuture ? 'disabled' : ''}` so non-future duration cells are not browser-disabled (`cursor-not-allowed` / dimmed focus), while keeping them non-toggling (no `data-action="toggle-date"`).
+### 1. `<input>`, `<select>`, and `<datalist>` Catalog
+- **`frontend/index.html` — `#habitModal` ("Create New Daily Habit" / "Edit Daily Habit")**:
+  - `<input id="habitNameInput" type="text" required maxlength="60">` (L317): Missing `autocomplete="off"`; triggers browser native autofill dropdown. Needs `autocomplete="off"` + custom `.orbit-autocomplete` suggestion dropdown styled with `--orbit-*` tokens.
+  - `<select id="habitTypeInput" class="orbit-select">` (L323): Already uses `.orbit-select`.
+  - `<input id="habitMaxMinutesInput" type="number">` (L334): Missing `autocomplete="off"`.
+  - `<select id="habitLimitUnitInput" class="orbit-select">` (L339): Already uses `.orbit-select`.
+  - `<input id="habitDomainsInput" type="text">` (L347): Missing `autocomplete="off"`.
+  - `<input id="habitFocusMinInput" type="number">` (L353): Missing `autocomplete="off"`.
+  - `<input id="habitBreakMinInput" type="number">` (L358): Missing `autocomplete="off"`.
+  - `<select id="habitCategoryInput" class="orbit-select">` (L370): Already uses `.orbit-select`.
+  - `<input id="inlineCategoryInput" type="text" maxlength="30">` (L372): Missing `autocomplete="off"`.
+  - `<select id="habitTargetInput" class="orbit-select">` (L379): Already uses `.orbit-select`.
+- **`frontend/index.html` — `#categoryModal` ("New Category")**:
+  - `<input id="newCategoryNameInput" type="text" required maxlength="30">` (L522): Missing `autocomplete="off"`.
+- **`frontend/index.html` — Dashboard & Mini-Player**:
+  - `<select id="timeEvolutionHabitSelect" class="orbit-select">` (L290): Already uses `.orbit-select`.
+  - `<select id="pomodoroHabitSelect" class="orbit-select">` (L472): Already uses `.orbit-select`.
+- **`extension/popup.html` & `extension/mini.html`**:
+  - `<select id="pomoHabitSelect" class="orbit-select">` (`popup.html` L24, `mini.html` L30): Styled via `.orbit-select` in `extension/popup.css`. No `<input>` or `<datalist>` elements.
+- **`<datalist>`**: None present anywhere (must remain forbidden).
 
-### B. Chrome Extension Popup Mini-Window & Content-Script Bridge
-Audit findings: `frontend/js/pomodoro.js` (`openPomodoroPopout`, lines 460–498) currently uses `window.documentPictureInPicture.requestWindow(...)`, which displays a browser-forced `127.0.0.1:8000` origin bar.
+### 2. `frontend/js/ui/matrix.js` (`renderDurationDayCell`, `renderTimeGoalCell`)
+- In `renderDurationDayCell` (L33–70):
+  - `if (isFuture)` (L41): dashed muted disabled button (`cursor-not-allowed`).
+  - `else if (isDone)` (L43): `${palette.bg} text-white shadow-sm animate-pop cursor-pointer hover:scale-105` with `<i data-lucide="check">`.
+  - **`else if (isLimit)` (L47–50)**: Divergent branch rendering `bg-rose-500/15 text-rose-500 border-rose-500/30` with **`<i data-lucide="x">`** (`X` marker) and `(exceeded)` tooltip for every non-completed `limit` day (even `0m` days).
+  - `else if (isToday)` (L51–53) and `else` (L54–57): neutral bordered/slate empty cell used by `focus_timer`.
+- `renderTimeGoalCell` (L16–31) is already shared by `limit` and `focus_timer`.
+- **Required Fix**: Remove the `else if (isLimit)` branch and `<i data-lucide="x">` from `renderDurationDayCell` so `limit` and `focus_timer` render identical day cells (check icon when `isDone`, active border on `isToday`, neutral cell otherwise; no `X` icons).
 
-1. **`extension/manifest.json`**:
-   - Add `content_scripts` entry matching:
-     - `http://127.0.0.1:8000/*`
-     - `http://localhost:8000/*`
-     - `http://habit-orbit.localhost:8000/*`
-   - Load `["content_bridge.js"]` at `run_at: "document_idle"`.
-
-2. **`extension/content_bridge.js`** (new file):
-   - Listen for `window.addEventListener('message', ...)` where `event.source === window` and `event.data?.type === 'ORBIT_OPEN_MINI_POPUP'`.
-   - Forward `{ type: 'ORBIT_OPEN_MINI_POPUP' }` via `chrome.runtime.sendMessage` and post back `{ type: 'ORBIT_MINI_POPUP_ACK', ok: Boolean(resp?.ok) }` to `window`.
-
-3. **`extension/background.js`**:
-   - Add `chrome.runtime.onMessage.addListener` handling `msg?.type === 'ORBIT_OPEN_MINI_POPUP'`:
-     - Track or query existing popup window opened for `chrome.runtime.getURL("mini.html")`; if open, focus it (`chrome.windows.update(id, { focused: true })`).
-     - Otherwise call `chrome.windows.create({ url: chrome.runtime.getURL("mini.html"), type: "popup", width: 340, height: 410 })`.
-     - Respond asynchronously with `sendResponse({ ok: true, windowId })` and `return true`.
-
-4. **`extension/mini.html`** (new file, reusing `extension/popup.css` + `extension/popup.js` or dedicated `mini.js`):
-   - Dedicated Focus Timer mini-window page (`<title>Habit Orbit</title>`), responsive to the `340x410` popup viewport.
-   - Contains `#pomodoroBrandStrip` with the official Habit Orbit SVG logo icon (matching the main header's `from-brand-600 to-purple-500` gradient badge + Lucide `flame` SVG path), Focus/Break badge, habit selector, countdown clock, daily progress bar, and Start/Pause + Reset controls synced with `/api/pomodoro/*`.
-
-5. **`frontend/js/pomodoro.js`**:
-   - Remove `documentPictureInPicture` branching in `openPomodoroPopout()`.
-   - Post `{ type: 'ORBIT_OPEN_MINI_POPUP' }` via `window.postMessage` and await `{ type: 'ORBIT_MINI_POPUP_ACK', ok: true }` with a short timeout (~250ms).
-   - If the extension does not acknowledge, fall back to `window.open('/?view=mini', 'orbit-pomodoro', 'width=340,height=410')`.
-
-6. **`frontend/index.html`**:
-   - Update `#pomodoroBrandStrip` (lines 444–450) to replace the plain `w-2 h-2 rounded-full bg-brand-500` dot with the official Habit Orbit SVG logo icon (matching the main header's `bg-gradient-to-tr from-brand-600 to-purple-500` rounded-lg badge + `flame` SVG path).
+### 3. Background Polling Loop & Zero-Reset Root Cause
+- `frontend/js/main.js` (L566–576) polls `refreshDashboard()` every `10000ms` when `document.visibilityState === 'visible'` and on `visibilitychange`.
+- **DOM Reset**: `renderDashboard()` -> `renderMatrix()` (`frontend/js/ui/matrix.js` L120, L130) unconditionally executes `headerRow.innerHTML = headerHTML` and `body.innerHTML = habits.map(...).join('')`, destroying all `<tr>` nodes on every tick. This forces `animate-pop` to replay, resets `.bar-transition` progress bar state, and forces `lucide.createIcons()` to re-scan the table. Similarly, `renderCategoryFilterBar()` (`main.js` L67) and `renderTimeEvolutionSection()` (`main.js` L138) overwrite `.innerHTML` on every tick.
+- **Chart.js Reset**: `frontend/js/charts.js` (`renderWeeklyBarChart` L99–113, `renderStreakComparisonChart` L172–179, `renderTimeEvolutionChart` L252–265) replaces `labels` and `dataset.data` with fresh array references and calls `chart.update()` unconditionally on every poll, causing Chart.js to re-animate bars from `0` even when values are unchanged.
+- **Required Fix**:
+  - Keyed in-place DOM reconciliation in `renderMatrix()` (`data-habit-row-id`, updating existing rows/cells/bars/streaks in place when the habit list & period keys match, and only rebuilding when rows/columns are added, removed, or reordered) + skip redundant `innerHTML` writes in `renderCategoryFilterBar()` and `renderTimeEvolutionSection()`.
+  - Signature/diff check + in-place array mutation in `charts.js` so `chart.update('none')` (or skipping `update()` completely when data & theme are unchanged) prevents zero-reset animations on polling ticks.
 
 ---
 
-## 3. Acceptance Criteria
-- `limit` (`FVCK YT`) and `focus_timer` (`Read Pages`) day cells have identical brightness, border contrast, hover behavior, and `cursor-pointer` on all non-future dates; only future dates (`key > todayKey`) are dimmed with `cursor-not-allowed` and `disabled`.
-- Clicking the Pomodoro pop-out button sends `ORBIT_OPEN_MINI_POPUP` to `extension/content_bridge.js`, opening `extension/mini.html` in a `340x410` Chrome popup window (`type: "popup"`) with no raw IP/origin bar; when the extension is absent, `window.open('/?view=mini', 'orbit-pomodoro', 'width=340,height=410')` opens cleanly.
-- `#pomodoroBrandStrip` in both `frontend/index.html` and `extension/mini.html` renders the official Habit Orbit gradient flame SVG badge.
-- `.venv/bin/pytest -v` passes with zero failures.
+## Scoped File-Change Plan
+
+### Role 2: `ui-design-architect`
+1. **`frontend/index.html`**:
+   - Add `autocomplete="off"` to all `<input>` elements (`#habitNameInput`, `#habitMaxMinutesInput`, `#habitDomainsInput`, `#habitFocusMinInput`, `#habitBreakMinInput`, `#inlineCategoryInput`, `#newCategoryNameInput`).
+   - Add container/wrapper markup for `#habitNameAutocomplete` around `#habitNameInput` if needed for positioning.
+2. **`frontend/styles.css`**:
+   - Add `.orbit-autocomplete`, `.orbit-autocomplete-menu`, `.orbit-autocomplete-item` styles reusing `--orbit-surface`, `--orbit-surface-alt`, `--orbit-border`, `--orbit-text`, `--orbit-muted`, `--orbit-accent-soft`, `--orbit-shadow`.
+3. **`frontend/js/ui/autocomplete.js`** (new module) & **`frontend/js/ui/modal.js`**:
+   - Build custom accessible suggestion dropdown for `#habitNameInput` (populated from existing habit names + curated Orbit suggestions, filtered as user types, keyboard ArrowUp/ArrowDown/Enter/Escape + click-outside close, `aria-expanded` / `role="listbox"`).
+4. **`frontend/js/ui/matrix.js`**:
+   - Remove `else if (isLimit)` branch and `<i data-lucide="x">` in `renderDurationDayCell` so `limit` and `focus_timer` share identical cell markup without `X` markers.
+   - Implement keyed in-place `<tr>` reconciliation (`data-habit-id` + period signature) so polling ticks update progress bars (`style.width`), labels, streaks, and day cells in place without destroying DOM nodes or replaying `animate-pop`.
+5. **`frontend/js/charts.js` & `frontend/js/main.js`**:
+   - Add data/theme signature caching and in-place data mutation in `renderWeeklyBarChart`, `renderStreakComparisonChart`, and `renderTimeEvolutionChart`, calling `chart.update('none')` on background polling (or skipping `update()` when unchanged).
+   - Avoid unnecessary `innerHTML` replacement in `renderCategoryFilterBar()` and `renderTimeEvolutionSection()` when options/categories are unchanged.
+
+### Role 3: `fullstack-engineer`
+1. **`GEMINI.md`**:
+   - Document the **Form & Input Styling Invariant** under Section 6 (Core Invariants): all `<input>` elements must set `autocomplete="off"`, native `<datalist>` is forbidden, text suggestions must use `.orbit-autocomplete` styled with `--orbit-*` tokens, and all `<select>` elements must use `.orbit-select`.
+2. **`.gemini/skills/design-system-audit/SKILL.md`**:
+   - Add checks for `autocomplete="off"` on `<input>` elements, zero `<datalist>` usage, no `data-lucide="x"` in `renderDurationDayCell`, and keyed in-place matrix/chart updates.
+3. **`.gemini/hooks/verify-iteration.sh`**:
+   - Add static assertions verifying:
+     - Every `<input` in `frontend/index.html` has `autocomplete="off"`.
+     - Zero `<datalist` tags in `frontend/index.html`, `extension/popup.html`, `extension/mini.html`.
+     - `renderDurationDayCell` in `frontend/js/ui/matrix.js` does not contain `data-lucide="x"` or `else if (isLimit)`.
+4. **`tests/`** (if applicable):
+   - Verify `.venv/bin/pytest -v` passes with any new/updated tests.
+
+### Role 4: `independent-critic-verifier`
+- Run `.venv/bin/pytest -v`, `.gemini/hooks/verify-iteration.sh`, and `python3 .agents/hooks/design_audit_gate.py`.
+- Inspect `git diff` against all iteration requirements and approve or reject.

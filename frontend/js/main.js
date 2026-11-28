@@ -64,7 +64,11 @@ function renderCategoryFilterBar() {
             + Category (${catList.length}/5)
         </button>
     `;
-    bar.innerHTML = pillsHtml + addCatBtn;
+    const html = pillsHtml + addCatBtn;
+    if (bar.dataset.renderedHtml !== html) {
+        bar.dataset.renderedHtml = html;
+        bar.innerHTML = html;
+    }
 }
 
 function renderViewModeToggle() {
@@ -78,7 +82,7 @@ function renderViewModeToggle() {
     monthBtn.className = state.viewMode === 'month' ? activeClasses : inactiveClasses;
 }
 
-function renderDashboard() {
+function renderDashboard({ backgroundRefresh = false } = {}) {
     const today = getTodayNoon();
     const todayKey = toDateKey(today);
     const isMonth = state.viewMode === 'month';
@@ -105,19 +109,22 @@ function renderDashboard() {
 
     renderViewModeToggle();
 
+    const chartOpts = { animate: !backgroundRefresh };
     if (state.stats) {
         renderKPIs(state.stats, state.viewMode);
-        renderWeeklyBarChart(state.stats, state.viewMode);
-        renderStreakComparisonChart(state.stats);
+        renderWeeklyBarChart(state.stats, state.viewMode, chartOpts);
+        renderStreakComparisonChart(state.stats, chartOpts);
     }
-    renderTimeEvolutionSection();
-    renderMatrix(state.habits, periodDays, todayKey, state.viewMode);
-    if (typeof window.lucide !== 'undefined') {
+    renderTimeEvolutionSection({ backgroundRefresh });
+    const matrixResult = renderMatrix(state.habits, periodDays, todayKey, state.viewMode, {
+        patchInPlace: backgroundRefresh
+    });
+    if (typeof window.lucide !== 'undefined' && (!backgroundRefresh || matrixResult?.needsLucide)) {
         window.lucide.createIcons();
     }
 }
 
-function renderTimeEvolutionSection() {
+function renderTimeEvolutionSection({ backgroundRefresh = false } = {}) {
     const pane = document.getElementById('timeEvolutionPane');
     const select = document.getElementById('timeEvolutionHabitSelect');
     const weekBtn = document.getElementById('timeEvoWeekBtn');
@@ -135,9 +142,13 @@ function renderTimeEvolutionSection() {
         state.timeEvoHabitId = limitHabits[0].id;
     }
 
-    select.innerHTML = limitHabits.map(h =>
+    const optionsHtml = limitHabits.map(h =>
         `<option value="${h.id}" ${h.id === state.timeEvoHabitId ? 'selected' : ''}>${escapeHtml(h.emoji)} ${escapeHtml(h.name)}</option>`
     ).join('');
+    if (select.dataset.renderedOptions !== optionsHtml) {
+        select.dataset.renderedOptions = optionsHtml;
+        select.innerHTML = optionsHtml;
+    }
 
     if (weekBtn && monthBtn) {
         const activeCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm';
@@ -147,11 +158,11 @@ function renderTimeEvolutionSection() {
     }
 
     if (state.timeEvolution) {
-        renderTimeEvolutionChart(state.timeEvolution);
+        renderTimeEvolutionChart(state.timeEvolution, { animate: !backgroundRefresh });
     }
 }
 
-async function refreshDashboard() {
+async function refreshDashboard({ backgroundRefresh = false } = {}) {
     const todayKey = toDateKey(getTodayNoon());
     try {
         const [habits, stats, categories] = await Promise.all([
@@ -180,7 +191,7 @@ async function refreshDashboard() {
         } else {
             state.timeEvolution = null;
         }
-        renderDashboard();
+        renderDashboard({ backgroundRefresh });
         updatePomodoroHabits(habits);
     } catch (error) {
         showToast(error.message || 'Failed to load dashboard data', 'amber');
@@ -565,13 +576,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
     setInterval(() => {
         if (document.visibilityState === 'visible') {
-            refreshDashboard();
+            refreshDashboard({ backgroundRefresh: true });
         }
     }, LIVE_SYNC_INTERVAL_MS);
 
     document.addEventListener('visibilitychange', () => {
         if (document.visibilityState === 'visible') {
-            refreshDashboard();
+            refreshDashboard({ backgroundRefresh: true });
         }
     });
 });

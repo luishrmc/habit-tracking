@@ -2,6 +2,135 @@ import { CATEGORIES, COLOR_PALETTES, EMOJI_OPTIONS } from '../config.js';
 import { state } from '../state.js';
 import { escapeHtml } from './toast.js';
 
+let activeSuggestionIndex = -1;
+
+function getUniqueHabitNames() {
+    const seen = new Set();
+    const names = [];
+    for (const habit of state.habits || []) {
+        const raw = (habit.name || '').trim();
+        const key = raw.toLowerCase();
+        if (raw && !seen.has(key)) {
+            seen.add(key);
+            names.push(raw);
+        }
+    }
+    return names;
+}
+
+function hideHabitTitleSuggestions() {
+    const input = document.getElementById('habitNameInput');
+    const menu = document.getElementById('habitTitleSuggestions');
+    if (menu) {
+        menu.classList.add('hidden');
+        menu.innerHTML = '';
+    }
+    if (input) {
+        input.setAttribute('aria-expanded', 'false');
+    }
+    activeSuggestionIndex = -1;
+}
+
+function renderHabitTitleSuggestions() {
+    const input = document.getElementById('habitNameInput');
+    const menu = document.getElementById('habitTitleSuggestions');
+    if (!input || !menu) return;
+
+    const query = input.value.trim().toLowerCase();
+    const matches = getUniqueHabitNames()
+        .filter(name => !query || name.toLowerCase().includes(query))
+        .slice(0, 8);
+
+    if (matches.length === 0) {
+        hideHabitTitleSuggestions();
+        return;
+    }
+
+    if (activeSuggestionIndex >= matches.length) {
+        activeSuggestionIndex = matches.length - 1;
+    }
+
+    menu.innerHTML = matches.map((name, idx) => `
+        <button
+            type="button"
+            role="option"
+            aria-selected="${idx === activeSuggestionIndex ? 'true' : 'false'}"
+            data-suggestion="${escapeHtml(name)}"
+            data-active="${idx === activeSuggestionIndex ? 'true' : 'false'}"
+            class="orbit-autocomplete-item">
+            <span>${escapeHtml(name)}</span>
+        </button>
+    `).join('');
+
+    menu.classList.remove('hidden');
+    input.setAttribute('aria-expanded', 'true');
+}
+
+function selectHabitTitleSuggestion(name) {
+    const input = document.getElementById('habitNameInput');
+    if (!input) return;
+    input.value = name;
+    hideHabitTitleSuggestions();
+    input.focus();
+}
+
+export function initHabitTitleAutocomplete() {
+    const input = document.getElementById('habitNameInput');
+    const menu = document.getElementById('habitTitleSuggestions');
+    if (!input || !menu || input.dataset.autocompleteBound === 'true') return;
+    input.dataset.autocompleteBound = 'true';
+
+    input.addEventListener('focus', () => {
+        activeSuggestionIndex = -1;
+        renderHabitTitleSuggestions();
+    });
+
+    input.addEventListener('input', () => {
+        activeSuggestionIndex = -1;
+        renderHabitTitleSuggestions();
+    });
+
+    input.addEventListener('keydown', event => {
+        if (menu.classList.contains('hidden')) return;
+        const items = Array.from(menu.querySelectorAll('.orbit-autocomplete-item'));
+        if (items.length === 0) return;
+
+        if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            activeSuggestionIndex = (activeSuggestionIndex + 1) % items.length;
+            renderHabitTitleSuggestions();
+            menu.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+        } else if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            activeSuggestionIndex = activeSuggestionIndex <= 0 ? items.length - 1 : activeSuggestionIndex - 1;
+            renderHabitTitleSuggestions();
+            menu.querySelector('[data-active="true"]')?.scrollIntoView({ block: 'nearest' });
+        } else if (event.key === 'Enter' && activeSuggestionIndex >= 0) {
+            event.preventDefault();
+            const chosen = items[activeSuggestionIndex]?.dataset.suggestion;
+            if (chosen) selectHabitTitleSuggestion(chosen);
+        } else if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            hideHabitTitleSuggestions();
+        }
+    });
+
+    menu.addEventListener('mousedown', event => {
+        const item = event.target.closest('.orbit-autocomplete-item');
+        if (!item) return;
+        event.preventDefault();
+        const chosen = item.dataset.suggestion;
+        if (chosen) selectHabitTitleSuggestion(chosen);
+    });
+
+    document.addEventListener('click', event => {
+        if (!input.contains(event.target) && !menu.contains(event.target)) {
+            hideHabitTitleSuggestions();
+        }
+    });
+}
+
 export function renderCategorySelect() {
     const select = document.getElementById('habitCategoryInput');
     if (!select) return;
@@ -116,6 +245,8 @@ export function openModal(habit = null) {
         if (breakMinInput) breakMinInput.value = '5';
     }
 
+    initHabitTitleAutocomplete();
+    hideHabitTitleSuggestions();
     syncHabitTypeFields();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
@@ -124,6 +255,7 @@ export function openModal(habit = null) {
 }
 
 export function closeModal() {
+    hideHabitTitleSuggestions();
     const modal = document.getElementById('habitModal');
     modal.classList.add('hidden');
     modal.classList.remove('flex');
