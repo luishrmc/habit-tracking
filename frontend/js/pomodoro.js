@@ -510,6 +510,27 @@ export function openPomodoroPopout() {
     renderPomodoroUI();
 }
 
+export function openCompanionWindow() {
+    let acked = false;
+    const onAck = event => {
+        if (event.source !== window || !event.data || event.data.type !== 'ORBIT_OPEN_COMPANION_ACK') {
+            return;
+        }
+        acked = true;
+        window.removeEventListener('message', onAck);
+    };
+
+    window.addEventListener('message', onAck);
+    window.postMessage({ type: 'ORBIT_OPEN_COMPANION' }, window.location.origin);
+
+    setTimeout(() => {
+        window.removeEventListener('message', onAck);
+        if (!acked) {
+            window.open('/widget.html', 'orbit-companion', 'popup=yes,width=360,height=520');
+        }
+    }, 200);
+}
+
 MiniWindowRegistry.registerAdapter('focus_timer', {
     renderHeaderMeta(_container, _ctx) {
         const badgeEl = document.getElementById('pomodoroPhaseBadge');

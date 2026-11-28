@@ -15,6 +15,9 @@ description: Verify CSS custom property reuse, custom selects, Time Limit vs Foc
    - Inspect `frontend/js/ui/matrix.js` (`renderDurationDayCell`, `renderTimeGoalCell`) and `frontend/styles.css`.
    - Confirm `limit` rows do NOT apply `isLimit && beforeCreated` dimming, `cursor: not-allowed` / `cursor-not-allowed`, or `X` markers (`data-lucide="x"`) on Weekly Check-In Board day cells.
    - Confirm `limit` and `focus_timer` rows share identical cell backgrounds, border contrast, hover states, and progress bar geometry via keyed in-place DOM patching (`data-habit-id`).
-4. **Branded Focus Timer Window**:
+4. **Dark-Theme Button & Segmented-Control Parity**:
+   - Verify "Week" / "Month" / "Weekly" / "Monthly" / "Today" / "This Month" buttons use `.orbit-segmented`, `.orbit-segmented-btn`, `.orbit-nav-icon-btn`, and `.orbit-today-btn` backed by `--orbit-*` tokens (never undefined `brand-950` or unstyled light/white backgrounds).
+   - Flag any `#fff`, `#ffffff`, `white`, or `rgb(255, 255, 255)` background color on `<button>` / `.btn` rules in `frontend/` and `extension/`.
+5. **Branded Persistent Companion Window (`MiniWindowRegistry`)**:
    - Confirm `frontend/manifest.webmanifest` exists with `"name": "Habit Orbit"`.
-   - Confirm Focus Timer mini-window (`frontend/index.html` `#pomodoroBrandStrip` and `extension/mini.html`) renders the Habit Orbit SVG logo icon and launches via Chrome Extension popup or `/?view=mini` without Document PiP's raw origin bar.
+   - Confirm `extension/widget.html` and `frontend/widget.html` render the Habit Orbit SVG logo, **Open Dashboard** button, and pluggable `MiniWindowRegistry` (`focus_timer` & `time_limit` adapters).

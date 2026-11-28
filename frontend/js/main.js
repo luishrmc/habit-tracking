@@ -20,6 +20,7 @@ import {
     dismissPomodoroAlert,
     initPomodoro,
     isMiniViewMode,
+    openCompanionWindow,
     openPomodoroPopout,
     resetPomodoro,
     selectPomodoroHabit,
@@ -77,10 +78,12 @@ function renderViewModeToggle() {
     const monthBtn = document.getElementById('viewMonthBtn');
     if (!weekBtn || !monthBtn) return;
 
-    const activeClasses = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm';
-    const inactiveClasses = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
-    weekBtn.className = state.viewMode === 'week' ? activeClasses : inactiveClasses;
-    monthBtn.className = state.viewMode === 'month' ? activeClasses : inactiveClasses;
+    const isWeek = state.viewMode === 'week';
+    const isMonth = state.viewMode === 'month';
+    weekBtn.dataset.active = isWeek ? 'true' : 'false';
+    monthBtn.dataset.active = isMonth ? 'true' : 'false';
+    weekBtn.classList.toggle('is-active', isWeek);
+    monthBtn.classList.toggle('is-active', isMonth);
 }
 
 function renderDashboard({ backgroundRefresh = false } = {}) {
@@ -152,10 +155,12 @@ function renderTimeEvolutionSection({ backgroundRefresh = false } = {}) {
     }
 
     if (weekBtn && monthBtn) {
-        const activeCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm';
-        const inactiveCls = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-500 dark:text-slate-400';
-        weekBtn.className = state.timeEvoPeriod === 'week' ? activeCls : inactiveCls;
-        monthBtn.className = state.timeEvoPeriod === 'month' ? activeCls : inactiveCls;
+        const isWeek = state.timeEvoPeriod === 'week';
+        const isMonth = state.timeEvoPeriod === 'month';
+        weekBtn.dataset.active = isWeek ? 'true' : 'false';
+        monthBtn.dataset.active = isMonth ? 'true' : 'false';
+        weekBtn.classList.toggle('is-active', isWeek);
+        monthBtn.classList.toggle('is-active', isMonth);
     }
 
     if (state.timeEvolution) {
@@ -493,6 +498,8 @@ function bindEvents() {
             togglePomodoroSound();
         } else if (action === 'open-mini-window') {
             openPomodoroPopout();
+        } else if (action === 'open-companion-window') {
+            openCompanionWindow();
         } else if (action === 'dismiss-pomodoro-alert') {
             dismissPomodoroAlert();
         } else if (action === 'open-full-dashboard') {

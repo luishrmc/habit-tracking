@@ -247,9 +247,9 @@ chrome.idle.onStateChanged.addListener(async newState => {
     }
 });
 
-async function openOrFocusMiniPopup() {
-    const miniUrl = chrome.runtime.getURL('mini.html');
-    const existingTabs = await chrome.tabs.query({ url: miniUrl });
+async function openOrFocusCompanionWindow() {
+    const widgetUrl = chrome.runtime.getURL('widget.html');
+    const existingTabs = await chrome.tabs.query({ url: widgetUrl });
     if (existingTabs.length > 0) {
         const tab = existingTabs[0];
         if (typeof tab.windowId === 'number') {
@@ -261,12 +261,34 @@ async function openOrFocusMiniPopup() {
         return { ok: true, windowId: tab.windowId };
     }
     const created = await chrome.windows.create({
-        url: miniUrl,
+        url: widgetUrl,
         type: 'popup',
-        width: 340,
-        height: 410
+        width: 360,
+        height: 520
     });
     return { ok: true, windowId: created ? created.id : null };
+}
+
+async function openOrFocusDashboardTab() {
+    const existingTabs = await chrome.tabs.query({
+        url: [
+            'http://habit-orbit.localhost:8000/*',
+            'http://127.0.0.1:8000/*',
+            'http://localhost:8000/*'
+        ]
+    });
+    if (existingTabs.length > 0) {
+        const tab = existingTabs[0];
+        if (typeof tab.windowId === 'number') {
+            await chrome.windows.update(tab.windowId, { focused: true });
+        }
+        if (typeof tab.id === 'number') {
+            await chrome.tabs.update(tab.id, { active: true });
+        }
+        return { ok: true, tabId: tab.id, windowId: tab.windowId };
+    }
+    const created = await chrome.tabs.create({ url: 'http://habit-orbit.localhost:8000/' });
+    return { ok: true, tabId: created ? created.id : null, windowId: created ? created.windowId : null };
 }
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
@@ -274,12 +296,26 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
         syncWithBackend().then(() => sendResponse({ ok: true }));
         return true;
     }
-    if (msg && (msg.type === 'OPEN_MINI_POPUP' || msg.type === 'ORBIT_OPEN_MINI_POPUP')) {
-        openOrFocusMiniPopup()
+    if (
+        msg &&
+        (msg.type === 'OPEN_COMPANION_WINDOW' ||
+            msg.type === 'OPEN_MINI_POPUP' ||
+            msg.type === 'ORBIT_OPEN_MINI_POPUP')
+    ) {
+        openOrFocusCompanionWindow()
             .then(res => sendResponse(res))
             .catch(err => sendResponse({
                 ok: false,
-                error: err && err.message ? err.message : 'Failed to open mini popup'
+                error: err && err.message ? err.message : 'Failed to open companion window'
+            }));
+        return true;
+    }
+    if (msg && msg.type === 'OPEN_ORBIT_DASHBOARD') {
+        openOrFocusDashboardTab()
+            .then(res => sendResponse(res))
+            .catch(err => sendResponse({
+                ok: false,
+                error: err && err.message ? err.message : 'Failed to open dashboard tab'
             }));
         return true;
     }

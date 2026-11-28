@@ -84,6 +84,23 @@ for inp in re.finditer(r"<input\b([^>]*)>", html_text):
         print(f"[FAIL][verify-iteration] <input> missing autocomplete=\"off\" in frontend/index.html: <input{inp.group(1)}>", file=sys.stderr)
         sys.exit(1)
 
+# Reject light/white button backgrounds on button/segmented-control rules in CSS/HTML
+for css_path in (Path("frontend/styles.css"), Path("extension/popup.css")):
+    if css_path.exists():
+        ctxt = css_path.read_text()
+        for rule in re.finditer(r"([^{}]+)\{([^}]*)\}", ctxt):
+            sel, body = rule.group(1).lower(), rule.group(2).lower()
+            if any(k in sel for k in ("button", ".btn", ".orbit-segmented", ".orbit-today")):
+                if re.search(r"background(?:-color)?\s*:\s*(?:#fff\b|#ffffff\b|white\b|rgb\(\s*255\s*,\s*255\s*,\s*255\s*\))", body):
+                    print(f"[FAIL][verify-iteration] Found light/white button background in {css_path}: {sel.strip()}", file=sys.stderr)
+                    sys.exit(1)
+
+for btn in re.finditer(r"<button\b([^>]*)>", html_text):
+    attrs = btn.group(1)
+    if re.search(r"bg-white\b|bg-brand-(?:50|800|900|950)\b", attrs):
+        print(f"[FAIL][verify-iteration] Found light/undefined bg class on <button> in frontend/index.html: {attrs}", file=sys.stderr)
+        sys.exit(1)
+
 print("[OK][verify-iteration] Static CSS/JS row parity and form-styling assertions passed.")
 PY
 

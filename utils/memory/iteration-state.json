@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-11-28-04",
-  "goal": "Chromeless draggable MiniWindowRegistry, unified Habit Orbit orbital-ring+check SVG/PNG brand icon, expanded 8-color accent palette & 12 curated habit icons, and manual phase-start with multi-channel completion alerts",
+  "iteration_id": "iter-2026-11-28-05",
+  "goal": "Fix white This week/This month buttons + light-mode audit gate, and refactor mini-window into persistent out-of-page companion window (extension/widget.html + frontend/widget.html) with shared MiniWindowRegistry (focus_timer & time_limit adapters)",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-11-28-04",
+      "iteration_id": "iter-2026-11-28-05",
       "status": "completed",
-      "summary": "Audited frontend/extension/backend Pomodoro, palette/icon config, and brand assets; wrote scoped contract to utils/plan/current-iteration.md including MiniWindowRegistry, 8-color/12-icon curation, orbital-ring+check icon unification, and manual-start Pomodoro state machine fix (both _reconcile_pomodoro and start_pomodoro)."
+      "summary": "Audited button dark-mode styling regressions (undefined brand-950/800 and hardcoded bg-white) and multi-client Pomodoro/time-limit duplication; wrote scoped task contract for --orbit-* segmented controls, design_audit_gate hardening, shared widget_core.js (MiniWindowRegistry with focus_timer & time_limit adapters), and persistent extension/widget.html + frontend/widget.html companion windows."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-11-28-04",
+      "iteration_id": "iter-2026-11-28-05",
       "status": "completed",
-      "summary": "Created frontend/favicon.svg and unified the Habit Orbit orbital-ring+checkmark SVG across frontend/index.html, frontend/manifest.webmanifest, extension/popup.html, and extension/mini.html. Implemented chromeless draggable MiniWindowRegistry in frontend/js/mini_window.js and wired focus_timer adapter + floating toggle in frontend/js/pomodoro.js. Expanded frontend/styles.css (--orbit-accent-* tokens), frontend/js/config.js (8 colors, 12 curated HABIT_ICONS), and frontend/js/ui/modal.js. Added manual phase-start UI ('Ready for Break'/'Start Break', 'Ready for Focus'/'Start Focus'), #pomodoroAlertBanner, distinct playChime('focus'|'break'), and Browser Notification fallback."
+      "summary": "Added --orbit-* segmented/nav-icon/today/widget CSS classes in frontend/styles.css and updated frontend/index.html & frontend/js/main.js for dark-theme parity + Companion header button; created shared widget_core.js (MiniWindowRegistry with focus_timer & time_limit adapters) in frontend/js/widget_core.js & extension/widget_core.js; created persistent companion windows (frontend/widget.html, frontend/js/widget.js, extension/widget.html, extension/widget.js), added #openCompanionBtn in extension/popup.html & extension/popup.css, and wired openCompanionWindow() in frontend/js/pomodoro.js."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-11-28-04",
+      "iteration_id": "iter-2026-11-28-05",
       "status": "completed",
-      "summary": "Implemented manual Pomodoro phase-start in backend/main.py (_reconcile_pomodoro transitions focus->break idle and break->focus idle with target_end_ts=NULL; start_pomodoro preserves pending idle phase unless switching habits or remaining_seconds<=0). Generated extension/icons/icon{16,32,48,128}.png matching frontend/favicon.svg, updated extension/manifest.json (notifications permission, icons, action.default_icon), added running->idle chrome.notifications.create alerts in extension/background.js, and updated extension/popup.js & extension/mini.js for Ready for Break / Start Break / Start Focus labels. Updated test_shared_pomodoro_state_lifecycle_and_cors in tests/test_api.py, recorded ADR-017 in utils/memory/decisions.md, and verified 29/29 pytest tests passing."
+      "summary": "Implemented extension companion window lifecycle and bridge: updated extension/content_bridge.js (ORBIT_OPEN_COMPANION -> ORBIT_OPEN_COMPANION_ACK + OPEN_COMPANION_WINDOW), extension/background.js (openOrFocusCompanionWindow for single-instance 360x520 widget.html popup, openOrFocusDashboardTab, and OPEN_COMPANION_WINDOW / OPEN_ORBIT_DASHBOARD message handlers), extension/popup.js (#openCompanionBtn click -> OPEN_COMPANION_WINDOW), and extension/widget.js (Open Dashboard -> OPEN_ORBIT_DASHBOARD); added test_companion_widget_and_combined_payloads in tests/test_api.py (30/30 pytest passing) and recorded ADR-018 in utils/memory/decisions.md."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-11-28-04",
+      "iteration_id": "iter-2026-11-28-05",
       "status": "completed",
-      "summary": "Verified 29/29 pytest tests passing, design_audit_gate.py passing, memory_check.py digests fresh, and git diff against utils/plan/current-iteration.md (chromeless draggable MiniWindowRegistry, unified orbital-ring+checkmark SVG/PNG brand icon across web & extension, 8-color accent palette & 12 curated habit icons with form-styling compliance, and manual-start Focus/Break state machine with multi-channel alerts)."
+      "summary": "Verified 30/30 pytest tests passing, design_audit_gate.py passing, memory_check.py passing, and git diff/new companion widget files against utils/plan/current-iteration.md. Note: bash .gemini/hooks/verify-iteration.sh timed out waiting for permission."
     }
   }
 }

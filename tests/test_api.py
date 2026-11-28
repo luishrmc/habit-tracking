@@ -576,3 +576,61 @@ def test_shared_pomodoro_state_lifecycle_and_cors(client: TestClient, monkeypatc
     reset = client.post("/api/pomodoro/reset", json={"habit_id": hid, "today": "2026-11-28"}).json()
     assert reset["status"] == "idle"
     assert reset["phase"] == "focus"
+
+
+def test_companion_widget_and_combined_payloads(client):
+    """Verify /widget.html, widget_core.js, and combined focus_timer + limit payloads."""
+    widget_resp = client.get("/widget.html")
+    assert widget_resp.status_code == 200
+    assert "js/widget.js" in widget_resp.text
+
+    core_resp = client.get("/js/widget_core.js")
+    assert core_resp.status_code == 200
+    assert "MiniWindowRegistry" in core_resp.text
+
+    focus_res = client.post(
+        "/api/habits",
+        json={
+            "name": "Deep Work",
+            "category": "Growth",
+            "habit_type": "focus_timer",
+            "target_minutes_per_day": 45,
+            "pomodoro_focus_minutes": 25,
+            "pomodoro_break_minutes": 5,
+        },
+    )
+    assert focus_res.status_code == 201
+    focus_id = focus_res.json()["id"]
+
+    limit_res = client.post(
+        "/api/habits",
+        json={
+            "name": "YouTube Cap",
+            "category": "Focus",
+            "habit_type": "limit",
+            "max_minutes_per_day": 30,
+            "limit_unit": "minutes",
+            "tracked_domains": ["youtube.com"],
+        },
+    )
+    assert limit_res.status_code == 201
+    limit_id = limit_res.json()["id"]
+
+    habits_resp = client.get("/api/habits", params={"today": "2026-11-28"})
+    assert habits_resp.status_code == 200
+    by_id = {h["id"]: h for h in habits_resp.json()}
+    assert by_id[focus_id]["habit_type"] == "focus_timer"
+    assert by_id[focus_id]["target_minutes_per_day"] == 45
+    assert "today_focus_seconds" in by_id[focus_id]
+    assert by_id[limit_id]["habit_type"] == "limit"
+    assert by_id[limit_id]["max_minutes_per_day"] == 30
+    assert by_id[limit_id]["tracked_domains"] == ["youtube.com"]
+    assert "today_usage_seconds" in by_id[limit_id]
+
+    pomo_resp = client.get("/api/pomodoro/state", params={"today": "2026-11-28"})
+    assert pomo_resp.status_code == 200
+    pomo = pomo_resp.json()
+    assert pomo["habit_id"] == focus_id
+    assert pomo["status"] == "idle"
+    assert pomo["phase"] == "focus"
+    assert any(h["id"] == focus_id for h in pomo["focus_habits"])

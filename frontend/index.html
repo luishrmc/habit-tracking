@@ -61,29 +61,33 @@
             </div>
 
             <div class="flex items-center gap-2 sm:gap-3">
-                <div class="inline-flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70" role="group" aria-label="Dashboard period view">
-                    <button id="viewWeekBtn" type="button" data-action="set-view-mode" data-mode="week" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm">
+                <div class="orbit-segmented" role="group" aria-label="Dashboard period view">
+                    <button id="viewWeekBtn" type="button" data-action="set-view-mode" data-mode="week" data-active="true" class="orbit-segmented-btn is-active">
                         Week
                     </button>
-                    <button id="viewMonthBtn" type="button" data-action="set-view-mode" data-mode="month" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
+                    <button id="viewMonthBtn" type="button" data-action="set-view-mode" data-mode="month" data-active="false" class="orbit-segmented-btn">
                         Month
                     </button>
                 </div>
 
-                <div class="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70">
-                    <button type="button" data-action="change-period" data-delta="-1" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow" title="Previous Period">
+                <div class="orbit-segmented">
+                    <button type="button" data-action="change-period" data-delta="-1" class="orbit-nav-icon-btn" title="Previous Period">
                         <i data-lucide="chevron-left" class="w-4 h-4"></i>
                     </button>
                     <span id="weekRangeLabel" class="px-2.5 sm:px-3 text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap">
                         This Week
                     </span>
-                    <button id="nextWeekBtn" type="button" data-action="change-period" data-delta="1" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow disabled:opacity-30 disabled:pointer-events-none" title="Next Period">
+                    <button id="nextWeekBtn" type="button" data-action="change-period" data-delta="1" class="orbit-nav-icon-btn" title="Next Period">
                         <i data-lucide="chevron-right" class="w-4 h-4"></i>
                     </button>
                 </div>
 
-                <button id="resetWeekBtn" type="button" data-action="jump-today" class="hidden text-xs font-medium px-2.5 py-2 rounded-xl bg-brand-50 dark:bg-brand-950/60 text-brand-600 dark:text-brand-400 border border-brand-200 dark:border-brand-800 hover:bg-brand-100 transition">
+                <button id="resetWeekBtn" type="button" data-action="jump-today" class="hidden orbit-today-btn">
                     Today
+                </button>
+
+                <button id="openCompanionHeaderBtn" type="button" data-action="open-companion-window" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition border border-slate-200/70 dark:border-slate-700/70" title="Open Companion Window" aria-label="Open Companion Window">
+                    <i data-lucide="picture-in-picture-2" class="w-4 h-4"></i>
                 </button>
 
                 <button type="button" data-action="toggle-theme" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition border border-slate-200/70 dark:border-slate-700/70" title="Toggle Light/Dark Mode">
@@ -172,7 +176,7 @@
                     <i data-lucide="check-check" class="w-3.5 h-3.5"></i>
                     <span>Check All Today</span>
                 </button>
-                <button type="button" data-action="open-archived" class="text-xs font-medium px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:border-brand-400 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 transition flex items-center gap-1.5" title="View archived habits">
+                <button type="button" data-action="open-archived" class="text-xs font-medium px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-900 hover:border-brand-400 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 transition flex items-center gap-1.5" title="View archived habits">
                     <i data-lucide="archive" class="w-3.5 h-3.5"></i>
                     <span>Archived</span>
                 </button>
@@ -294,9 +298,9 @@
                     </div>
                     <div class="flex flex-wrap items-center gap-2">
                         <select id="timeEvolutionHabitSelect" class="orbit-select px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500"></select>
-                        <div class="inline-flex items-center bg-slate-100 dark:bg-slate-800 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70">
-                            <button id="timeEvoWeekBtn" type="button" data-action="set-time-evo-period" data-period="week" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm">Weekly</button>
-                            <button id="timeEvoMonthBtn" type="button" data-action="set-time-evo-period" data-period="month" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-500 dark:text-slate-400">Monthly</button>
+                        <div class="orbit-segmented">
+                            <button id="timeEvoWeekBtn" type="button" data-action="set-time-evo-period" data-period="week" data-active="true" class="orbit-segmented-btn is-active">Weekly</button>
+                            <button id="timeEvoMonthBtn" type="button" data-action="set-time-evo-period" data-period="month" data-active="false" class="orbit-segmented-btn">Monthly</button>
                         </div>
                     </div>
                 </div>
@@ -525,7 +529,7 @@
             </button>
         </div>
 
-        <button id="pomodoroCollapsed" type="button" data-action="toggle-pomodoro-collapse" class="hidden items-center gap-2 px-3.5 py-2.5 rounded-full bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 shadow-xl hover:scale-105 transition">
+        <button id="pomodoroCollapsed" type="button" data-action="toggle-pomodoro-collapse" class="hidden items-center gap-2 px-3.5 py-2.5 rounded-full bg-slate-100/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 shadow-xl hover:scale-105 transition">
             <span id="pomodoroPillDot" class="w-2.5 h-2.5 rounded-full bg-brand-500"></span>
             <span class="text-xs font-bold">Focus</span>
             <span id="pomodoroPillClock" class="text-xs font-extrabold tabular-nums">25:00</span>
