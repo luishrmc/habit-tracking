@@ -199,3 +199,78 @@ def test_export_backup_returns_json_attachment(client: TestClient) -> None:
     assert len(data["habits"]) == 1
     assert len(data["completions"]) == 1
     assert data["habits"][0]["name"] == "Walk"
+
+
+def test_monthly_view_stats_and_category_filter(client: TestClient) -> None:
+    """Monthly period returns calendar-month completions, prorated targets, and elapsed-day averages."""
+    h1 = client.post(
+        "/api/habits",
+        json={"name": "Run", "category": "Health", "target_per_week": 7},
+    ).json()["id"]
+    h2 = client.post(
+        "/api/habits",
+        json={"name": "Read", "category": "Growth", "target_per_week": 3},
+    ).json()["id"]
+
+    # Log both on 2026-11-01, only h1 on 2026-11-02, and h2 in October.
+    for hid, day in [(h1, "2026-11-01"), (h2, "2026-11-01"), (h1, "2026-11-02"), (h2, "2026-10-15")]:
+        assert (
+            client.post(
+                "/api/logs",
+                json={"habit_id": hid, "completed_date": day, "today": "2026-11-03"},
+            ).status_code
+            == 200
+        )
+
+    # Current month (Nov 2026, today=2026-11-03 -> 3 elapsed days, 27 future days)
+    habits_nov = client.get(
+        "/api/habits",
+        params={"today": "2026-11-03", "period": "month", "month_offset": 0, "category": "Health"},
+    ).json()
+    assert len(habits_nov) == 1
+    assert habits_nov[0]["completed_dates"] == ["2026-11-01", "2026-11-02"]
+
+    stats_nov = client.get(
+        "/api/stats",
+        params={"today": "2026-11-03", "period": "month", "month_offset": 0, "category": "Health"},
+    ).json()
+    assert stats_nov["period"] == "month"
+    assert stats_nov["week_start"] == "2026-11-01"
+    assert stats_nov["week_end"] == "2026-11-30"
+    assert len(stats_nov["daily_rates"]) == 30
+    assert stats_nov["daily_rates"][0]["day_label"] == "1"
+    # Health has 1 habit; Nov 1 & 2 are 100%, Nov 3 is 0%, Nov 4..30 are future (excluded from avg)
+    assert stats_nov["perfect_days"] == 2
+    assert stats_nov["daily_avg_pct"] == 67
+    # Global prorated target: 30 (7/wk) + 13 (3/wk) = 43; 3 checks in Nov
+    assert stats_nov["weekly_target_total"] == 43
+    assert stats_nov["weekly_checks"] == 3
+
+    # Previous month (Oct 2026 -> 31 days)
+    habits_oct = client.get(
+        "/api/habits",
+        params={"today": "2026-11-03", "period": "month", "month_offset": -1},
+    ).json()
+    oct_by_id = {h["id"]: h for h in habits_oct}
+    assert oct_by_id[h1]["completed_dates"] == []
+    assert oct_by_id[h2]["completed_dates"] == ["2026-10-15"]
+
+
+def test_week_turn_rollover_starts_empty(client: TestClient) -> None:
+    """When a new Monday week begins, the current week pane has no pre-marked completions."""
+    hid = client.post("/api/habits", json={"name": "Hydrate"}).json()["id"]
+    client.post(
+        "/api/logs",
+        json={"habit_id": hid, "completed_date": "2026-11-28", "today": "2026-11-28"},
+    )
+
+    # Next Monday (2026-11-30): current week (offset=0) is empty, previous week (offset=-1) retains log.
+    new_week = client.get("/api/habits", params={"today": "2026-11-30", "week_offset": 0}).json()
+    assert new_week[0]["completed_dates"] == []
+
+    prev_week = client.get("/api/habits", params={"today": "2026-11-30", "week_offset": -1}).json()
+    assert prev_week[0]["completed_dates"] == ["2026-11-28"]
+
+    new_stats = client.get("/api/stats", params={"today": "2026-11-30", "week_offset": 0}).json()
+    assert new_stats["week_start"] == "2026-11-30"
+    assert new_stats["weekly_checks"] == 0

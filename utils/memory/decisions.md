@@ -30,3 +30,11 @@
 ## ADR-007: Native ES Module Frontend Architecture
 - **Context**: Single-file `frontend/app.js` with inline `onclick` globals hindered adding new views and features cleanly.
 - **Decision**: Split `frontend/` into native ES modules (`frontend/js/{config,dates,api,state,charts,main}.js` and `frontend/js/ui/{kpis,matrix,modal,toast}.js`) using `data-action` event delegation and zero bundler overhead.
+
+## ADR-008: Monthly View, Prorated Monthly Goal & Period Query Params (M2.2)
+- **Context**: Orbit focused solely on the Monday–Sunday weekly score; the user wants a Monthly view with category filtering preserved, plus verified clean rollover when a new week starts.
+- **Decision**:
+  - Extend `GET /api/habits` and `GET /api/stats` with `period: Literal["week", "month"] = "week"` and `month_offset: int = Query(default=0, le=0)` (no SQLite schema migration required).
+  - Prorate each habit's monthly target as `min(days_in_month, round(target_per_week * days_in_month / 7))`.
+  - Compute `daily_avg_pct` and `perfect_days` over elapsed days (`<= today`) in the selected month; future days in the current month are excluded from averages and disabled in the UI.
+  - Add a `Week | Month` toggle in the header with `‹ Month Year ›` navigation, preserving `categoryFilter` across both views.

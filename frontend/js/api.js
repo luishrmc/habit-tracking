@@ -16,10 +16,12 @@ async function apiFetch(url, options = {}) {
     return response.json();
 }
 
-function buildQuery(today, weekOffset, category) {
+function buildQuery(today, weekOffset, category, viewMode = 'week', monthOffset = 0) {
     const params = new URLSearchParams({
         today,
-        week_offset: String(weekOffset)
+        period: viewMode,
+        week_offset: String(weekOffset),
+        month_offset: String(monthOffset)
     });
     if (category && category !== 'All') {
         params.set('category', category);
@@ -27,16 +29,16 @@ function buildQuery(today, weekOffset, category) {
     return params.toString();
 }
 
-export function fetchHabits(today, weekOffset, category) {
-    return apiFetch(`/api/habits?${buildQuery(today, weekOffset, category)}`);
+export function fetchHabits(today, weekOffset, category, viewMode = 'week', monthOffset = 0) {
+    return apiFetch(`/api/habits?${buildQuery(today, weekOffset, category, viewMode, monthOffset)}`);
 }
 
 export function fetchArchivedHabits(today) {
     return apiFetch(`/api/habits?today=${encodeURIComponent(today)}&archived_only=true`);
 }
 
-export function fetchStats(today, weekOffset, category) {
-    return apiFetch(`/api/stats?${buildQuery(today, weekOffset, category)}`);
+export function fetchStats(today, weekOffset, category, viewMode = 'week', monthOffset = 0) {
+    return apiFetch(`/api/stats?${buildQuery(today, weekOffset, category, viewMode, monthOffset)}`);
 }
 
 export function createHabit(payload) {

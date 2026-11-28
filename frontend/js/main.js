@@ -12,7 +12,7 @@ import {
 } from './api.js';
 import { renderStreakComparisonChart, renderWeeklyBarChart } from './charts.js';
 import { CATEGORIES } from './config.js';
-import { getTodayNoon, getWeekDays, toDateKey } from './dates.js';
+import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js';
 import { initTheme, state, toggleTheme } from './state.js';
 import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
 import { renderKPIs } from './ui/kpis.js';
@@ -38,29 +38,50 @@ function renderCategoryFilterBar() {
     }).join('');
 }
 
+function renderViewModeToggle() {
+    const weekBtn = document.getElementById('viewWeekBtn');
+    const monthBtn = document.getElementById('viewMonthBtn');
+    if (!weekBtn || !monthBtn) return;
+
+    const activeClasses = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm';
+    const inactiveClasses = 'px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200';
+    weekBtn.className = state.viewMode === 'week' ? activeClasses : inactiveClasses;
+    monthBtn.className = state.viewMode === 'month' ? activeClasses : inactiveClasses;
+}
+
 function renderDashboard() {
     const today = getTodayNoon();
     const todayKey = toDateKey(today);
-    const weekDays = getWeekDays(state.weekOffset);
+    const isMonth = state.viewMode === 'month';
+    const periodDays = isMonth ? getMonthDays(state.monthOffset) : getWeekDays(state.weekOffset);
+    const activeOffset = isMonth ? state.monthOffset : state.weekOffset;
 
     document.getElementById('currentDateDisplay').textContent = today.toLocaleDateString('en-US', {
         weekday: 'long', month: 'short', day: 'numeric', year: 'numeric'
     });
 
-    const startFmt = weekDays[0].toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    const endFmt = weekDays[6].toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-    document.getElementById('weekRangeLabel').textContent =
-        state.weekOffset === 0 ? `This Week (${startFmt} – ${endFmt})` : `${startFmt} – ${endFmt}`;
+    if (isMonth) {
+        document.getElementById('weekRangeLabel').textContent = getMonthLabel(state.monthOffset);
+    } else {
+        const startFmt = periodDays[0].toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        const endFmt = periodDays[6].toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+        document.getElementById('weekRangeLabel').textContent =
+            state.weekOffset === 0 ? `This Week (${startFmt} – ${endFmt})` : `${startFmt} – ${endFmt}`;
+    }
 
-    document.getElementById('nextWeekBtn').disabled = state.weekOffset >= 0;
-    document.getElementById('resetWeekBtn').classList.toggle('hidden', state.weekOffset >= 0);
+    document.getElementById('nextWeekBtn').disabled = activeOffset >= 0;
+    const resetBtn = document.getElementById('resetWeekBtn');
+    resetBtn.classList.toggle('hidden', activeOffset >= 0);
+    resetBtn.textContent = isMonth ? 'This Month' : 'Today';
+
+    renderViewModeToggle();
 
     if (state.stats) {
-        renderKPIs(state.stats);
-        renderWeeklyBarChart(state.stats);
+        renderKPIs(state.stats, state.viewMode);
+        renderWeeklyBarChart(state.stats, state.viewMode);
         renderStreakComparisonChart(state.stats);
     }
-    renderMatrix(state.habits, weekDays, todayKey);
+    renderMatrix(state.habits, periodDays, todayKey, state.viewMode);
     if (typeof window.lucide !== 'undefined') {
         window.lucide.createIcons();
     }
@@ -70,8 +91,8 @@ async function refreshDashboard() {
     const todayKey = toDateKey(getTodayNoon());
     try {
         const [habits, stats] = await Promise.all([
-            fetchHabits(todayKey, state.weekOffset, state.categoryFilter),
-            fetchStats(todayKey, state.weekOffset, state.categoryFilter)
+            fetchHabits(todayKey, state.weekOffset, state.categoryFilter, state.viewMode, state.monthOffset),
+            fetchStats(todayKey, state.weekOffset, state.categoryFilter, state.viewMode, state.monthOffset)
         ]);
         state.habits = habits;
         state.stats = stats;
@@ -231,19 +252,38 @@ function bindEvents() {
             handlePermanentDelete(Number(target.dataset.habitId), target.dataset.habitName || 'Habit');
         } else if (action === 'export-json') {
             handleExportJson();
-        } else if (action === 'change-week') {
-            const nextOffset = state.weekOffset + Number(target.dataset.delta || 0);
-            if (nextOffset <= 0) {
-                state.weekOffset = nextOffset;
+        } else if (action === 'set-view-mode') {
+            const nextMode = target.dataset.mode === 'month' ? 'month' : 'week';
+            if (state.viewMode !== nextMode) {
+                state.viewMode = nextMode;
                 refreshDashboard();
             }
+        } else if (action === 'change-period') {
+            const delta = Number(target.dataset.delta || 0);
+            if (state.viewMode === 'month') {
+                const nextOffset = state.monthOffset + delta;
+                if (nextOffset <= 0) {
+                    state.monthOffset = nextOffset;
+                    refreshDashboard();
+                }
+            } else {
+                const nextOffset = state.weekOffset + delta;
+                if (nextOffset <= 0) {
+                    state.weekOffset = nextOffset;
+                    refreshDashboard();
+                }
+            }
         } else if (action === 'jump-today') {
-            state.weekOffset = 0;
+            if (state.viewMode === 'month') {
+                state.monthOffset = 0;
+            } else {
+                state.weekOffset = 0;
+            }
             refreshDashboard();
         } else if (action === 'toggle-theme') {
             toggleTheme();
             if (state.stats) {
-                renderWeeklyBarChart(state.stats);
+                renderWeeklyBarChart(state.stats, state.viewMode);
                 renderStreakComparisonChart(state.stats);
             }
         } else if (action === 'filter-category') {

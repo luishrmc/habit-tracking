@@ -53,14 +53,23 @@
             </div>
 
             <div class="flex items-center gap-2 sm:gap-3">
+                <div class="inline-flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70" role="group" aria-label="Dashboard period view">
+                    <button id="viewWeekBtn" type="button" data-action="set-view-mode" data-mode="week" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition bg-white dark:bg-slate-700 text-slate-900 dark:text-white shadow-sm">
+                        Week
+                    </button>
+                    <button id="viewMonthBtn" type="button" data-action="set-view-mode" data-mode="month" class="px-2.5 py-1 rounded-lg text-xs font-semibold transition text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200">
+                        Month
+                    </button>
+                </div>
+
                 <div class="flex items-center bg-slate-100 dark:bg-slate-800/90 p-1 rounded-xl border border-slate-200/70 dark:border-slate-700/70">
-                    <button type="button" data-action="change-week" data-delta="-1" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow" title="Previous Week">
+                    <button type="button" data-action="change-period" data-delta="-1" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow" title="Previous Period">
                         <i data-lucide="chevron-left" class="w-4 h-4"></i>
                     </button>
                     <span id="weekRangeLabel" class="px-2.5 sm:px-3 text-xs sm:text-sm font-semibold tabular-nums whitespace-nowrap">
                         This Week
                     </span>
-                    <button id="nextWeekBtn" type="button" data-action="change-week" data-delta="1" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow disabled:opacity-30 disabled:pointer-events-none" title="Next Week">
+                    <button id="nextWeekBtn" type="button" data-action="change-period" data-delta="1" class="p-1.5 rounded-lg hover:bg-white dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition shadow-sm hover:shadow disabled:opacity-30 disabled:pointer-events-none" title="Next Period">
                         <i data-lucide="chevron-right" class="w-4 h-4"></i>
                     </button>
                 </div>
@@ -107,12 +116,12 @@
 
             <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm flex items-center justify-between">
                 <div>
-                    <span class="text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">Weekly Rate</span>
+                    <span id="kpiPeriodTitle" class="text-xs font-medium uppercase tracking-wider text-slate-400 dark:text-slate-500">Weekly Rate</span>
                     <div class="flex items-baseline gap-2 mt-1">
                         <h2 id="statWeeklyPct" class="text-2xl sm:text-3xl font-extrabold tracking-tight">0%</h2>
                         <span id="statWeeklyChecks" class="text-xs font-medium text-slate-400">0 logged</span>
                     </div>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Selected week efficiency</p>
+                    <p id="kpiPeriodSubtitle" class="text-xs text-slate-500 dark:text-slate-400 mt-1">Selected week efficiency</p>
                 </div>
                 <div class="w-12 h-12 rounded-2xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center">
                     <i data-lucide="trending-up" class="w-6 h-6"></i>
@@ -171,7 +180,7 @@
             <div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
                     <h3 class="font-bold text-base flex items-center gap-2">
-                        <span>Weekly Check-In Board</span>
+                        <span id="matrixTitle">Weekly Check-In Board</span>
                         <span id="habitCountBadge" class="text-xs font-semibold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">0</span>
                     </h3>
                     <p class="text-xs text-slate-500 dark:text-slate-400">Click any day cell to log or unlog your daily goal completion.</p>
@@ -213,10 +222,10 @@
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                     <div>
                         <div class="flex items-center gap-2">
-                            <h3 class="font-bold text-base">Weekly Completion Rate Chart</h3>
+                            <h3 id="chartTitle" class="font-bold text-base">Weekly Completion Rate Chart</h3>
                             <span id="perfectDaysBadge" class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500">0 Perfect Days</span>
                         </div>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">Daily percentage of completed habits across Monday – Sunday</p>
+                        <p id="chartSubtitle" class="text-xs text-slate-500 dark:text-slate-400">Daily percentage of completed habits across Monday – Sunday</p>
                     </div>
                     <div class="flex items-center gap-3 text-xs">
                         <span class="flex items-center gap-1.5 text-slate-500 dark:text-slate-400">

@@ -10,14 +10,27 @@ function getChartThemeColors() {
     };
 }
 
-export function renderWeeklyBarChart(stats) {
+export function renderWeeklyBarChart(stats, viewMode = 'week') {
+    const isMonth = viewMode === 'month';
+    const chartTitle = document.getElementById('chartTitle');
+    const chartSubtitle = document.getElementById('chartSubtitle');
+    if (chartTitle) {
+        chartTitle.textContent = isMonth ? 'Monthly Completion Rate Chart' : 'Weekly Completion Rate Chart';
+    }
+    if (chartSubtitle) {
+        chartSubtitle.textContent = isMonth
+            ? 'Daily percentage of completed habits across the selected month'
+            : 'Daily percentage of completed habits across Monday – Sunday';
+    }
+
     document.getElementById('perfectDaysBadge').textContent =
         `${stats.perfect_days} Perfect ${stats.perfect_days === 1 ? 'Day' : 'Days'}`;
     document.getElementById('weeklyAvgLabel').textContent = `Daily Avg: ${stats.daily_avg_pct}%`;
 
+    const periodWord = isMonth ? 'month' : 'week';
     const insightEl = document.getElementById('weeklyInsightText');
     if (stats.daily_avg_pct >= 85) {
-        insightEl.textContent = 'Outstanding consistency this week! Keep riding the momentum.';
+        insightEl.textContent = `Outstanding consistency this ${periodWord}! Keep riding the momentum.`;
     } else if (stats.daily_avg_pct >= 50) {
         insightEl.textContent = 'Solid progress! One more check-in per day pushes you above 80%.';
     } else {
@@ -35,6 +48,7 @@ export function renderWeeklyBarChart(stats) {
         if (d.rate > 0) return '#6366f1';
         return 'rgba(148, 163, 184, 0.25)';
     });
+    const maxBarThickness = isMonth ? 14 : 38;
 
     if (!weeklyChartInstance) {
         weeklyChartInstance = new window.Chart(canvas, {
@@ -45,9 +59,9 @@ export function renderWeeklyBarChart(stats) {
                     label: 'Completion %',
                     data: values,
                     backgroundColor: colors,
-                    borderRadius: 8,
+                    borderRadius: isMonth ? 4 : 8,
                     borderSkipped: false,
-                    maxBarThickness: 38
+                    maxBarThickness
                 }]
             },
             options: {
@@ -59,8 +73,9 @@ export function renderWeeklyBarChart(stats) {
                         callbacks: {
                             label: ctx => {
                                 const day = stats.daily_rates[ctx.dataIndex];
-                                if (!day || day.is_future) return 'Future day';
-                                return ` ${day.rate}% (${day.completed_count}/${day.total_habits})`;
+                                if (!day) return '';
+                                if (day.is_future) return ` ${day.date}: Future day`;
+                                return ` ${day.date}: ${day.rate}% (${day.completed_count}/${day.total_habits})`;
                             }
                         }
                     }
@@ -83,6 +98,14 @@ export function renderWeeklyBarChart(stats) {
         weeklyChartInstance.data.labels = labels;
         weeklyChartInstance.data.datasets[0].data = values;
         weeklyChartInstance.data.datasets[0].backgroundColor = colors;
+        weeklyChartInstance.data.datasets[0].borderRadius = isMonth ? 4 : 8;
+        weeklyChartInstance.data.datasets[0].maxBarThickness = maxBarThickness;
+        weeklyChartInstance.options.plugins.tooltip.callbacks.label = ctx => {
+            const day = stats.daily_rates[ctx.dataIndex];
+            if (!day) return '';
+            if (day.is_future) return ` ${day.date}: Future day`;
+            return ` ${day.date}: ${day.rate}% (${day.completed_count}/${day.total_habits})`;
+        };
         weeklyChartInstance.options.scales.y.ticks.color = theme.tick;
         weeklyChartInstance.options.scales.y.grid.color = theme.grid;
         weeklyChartInstance.options.scales.x.ticks.color = theme.tick;

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import asynccontextmanager
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from fastapi.responses import JSONResponse
@@ -24,8 +25,10 @@ from backend.models import (
     LogToggleResponse,
     StatsResponse,
     calculate_streaks,
+    get_month_dates,
     get_week_dates,
     parse_local_date,
+    prorate_monthly_target,
     resolve_reference_date,
 )
 from backend.seed import seed_database
@@ -114,23 +117,40 @@ def _build_habit_response(
     )
 
 
+def _resolve_period_dates(
+    ref_date: date,
+    period: Literal["week", "month"],
+    week_offset: int,
+    month_offset: int,
+) -> list[date]:
+    """Return the ordered list of calendar dates for the requested week or month."""
+    if period == "month":
+        return get_month_dates(ref_date, month_offset)
+    return get_week_dates(ref_date, week_offset)
+
+
 def _fetch_single_habit_response(
     conn: sqlite3.Connection,
     habit_id: int,
     *,
     today: str | None = None,
     week_offset: int = 0,
+    period: Literal["week", "month"] = "week",
+    month_offset: int = 0,
 ) -> HabitResponse:
-    """Fetch one habit by id with its streak metrics and week completions."""
+    """Fetch one habit by id with its streak metrics and period completions."""
     _, ref_date = _parse_today_param(today)
-    week_dates = {d.isoformat() for d in get_week_dates(ref_date, week_offset)}  # type: ignore[arg-type]
+    period_dates = {
+        d.isoformat()
+        for d in _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
+    }
     row = conn.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
     logs = conn.execute(
         "SELECT completed_date FROM completions WHERE habit_id = ?",
         (habit_id,),
     ).fetchall()
     all_dates = {log["completed_date"] for log in logs}
-    return _build_habit_response(row, all_dates, week_dates, ref_date)
+    return _build_habit_response(row, all_dates, period_dates, ref_date)
 
 
 def _parse_today_param(today: str | None) -> tuple[str, object]:
@@ -152,14 +172,19 @@ def health_check() -> dict[str, str]:
 def list_habits(
     today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
     week_offset: int = Query(default=0, le=0, description="Week offset (0 = current week, -1 = last week)"),
+    period: Literal["week", "month"] = Query(default="week", description="View period: week or month"),
+    month_offset: int = Query(default=0, le=0, description="Month offset (0 = current month, -1 = last month)"),
     category: str | None = Query(default=None),
     include_archived: bool = Query(default=False),
     archived_only: bool = Query(default=False),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> list[HabitResponse]:
-    """List habits with computed streaks and completion dates for the selected week."""
+    """List habits with computed streaks and completion dates for the selected week or month."""
     _, ref_date = _parse_today_param(today)
-    week_dates = {d.isoformat() for d in get_week_dates(ref_date, week_offset)}  # type: ignore[arg-type]
+    period_dates = {
+        d.isoformat()
+        for d in _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
+    }
     habits, log_map = _fetch_habits_with_logs(
         conn,
         category=category,
@@ -168,7 +193,7 @@ def list_habits(
     )
 
     return [
-        _build_habit_response(row, log_map.get(row["id"], set()), week_dates, ref_date)
+        _build_habit_response(row, log_map.get(row["id"], set()), period_dates, ref_date)
         for row in habits
     ]
 
@@ -389,13 +414,16 @@ def complete_all_today(
 def get_stats(
     today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
     week_offset: int = Query(default=0, le=0, description="Week offset (0 = current week)"),
+    period: Literal["week", "month"] = Query(default="week", description="View period: week or month"),
+    month_offset: int = Query(default=0, le=0, description="Month offset (0 = current month)"),
     category: str | None = Query(default=None),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> StatsResponse:
-    """Compute dashboard KPIs, 7-day completion rates, and per-habit streak momentum."""
+    """Compute dashboard KPIs, period completion rates, and per-habit streak momentum."""
     today_key, ref_date = _parse_today_param(today)
-    week_days = get_week_dates(ref_date, week_offset)  # type: ignore[arg-type]
-    week_keys = [d.isoformat() for d in week_days]
+    period_days = _resolve_period_dates(ref_date, period, week_offset, month_offset)  # type: ignore[arg-type]
+    period_keys = [d.isoformat() for d in period_days]
+    days_in_period = len(period_days)
 
     # Global KPIs across all active habits, plus filtered chart datasets.
     all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
@@ -417,8 +445,13 @@ def get_stats(
 
     for row in all_habits:
         dates = all_logs.get(row["id"], set())
-        weekly_target_total += row["target_per_week"]
-        weekly_checks += sum(1 for k in week_keys if k in dates)
+        target = (
+            prorate_monthly_target(row["target_per_week"], days_in_period)
+            if period == "month"
+            else row["target_per_week"]
+        )
+        weekly_target_total += target
+        weekly_checks += sum(1 for k in period_keys if k in dates)
 
         streaks = calculate_streaks(dates, reference_date=ref_date)  # type: ignore[arg-type]
         if streaks.current > top_active_streak:
@@ -434,14 +467,15 @@ def get_stats(
         else 0
     )
 
-    # 7-day daily completion rates for the selected category/view.
+    # Period daily completion rates for the selected category/view.
     chart_total = len(chart_habits)
     daily_rates: list[DailyRate] = []
     perfect_days = 0
     sum_pct = 0
     counted_days = 0
 
-    for idx, day_key in enumerate(week_keys):
+    for idx, day_obj in enumerate(period_days):
+        day_key = day_obj.isoformat()
         is_future = day_key > today_key
         is_today = day_key == today_key
         completed_count = sum(1 for h in chart_habits if day_key in all_logs.get(h["id"], set()))
@@ -456,7 +490,7 @@ def get_stats(
         daily_rates.append(
             DailyRate(
                 date=day_key,
-                day_label=SHORT_DAY_NAMES[idx],
+                day_label=str(day_obj.day) if period == "month" else SHORT_DAY_NAMES[idx],
                 completed_count=completed_count,
                 total_habits=chart_total,
                 rate=rate,
@@ -483,9 +517,10 @@ def get_stats(
     habit_streaks.sort(key=lambda item: (item.current_streak, item.best_streak), reverse=True)
 
     return StatsResponse(
+        period=period,
         today=today_key,
-        week_start=week_keys[0],
-        week_end=week_keys[-1],
+        week_start=period_keys[0],
+        week_end=period_keys[-1],
         today_completed=today_completed,
         today_total=today_total,
         today_pct=today_pct,

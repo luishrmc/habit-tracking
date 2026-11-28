@@ -4,28 +4,52 @@ import { escapeHtml } from './toast.js';
 
 const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
-export function renderMatrix(habits, weekDays, todayKey) {
+export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
+    const isMonth = viewMode === 'month';
     const headerRow = document.getElementById('matrixHeaderRow');
     const body = document.getElementById('habitMatrixBody');
     const emptyState = document.getElementById('emptyHabitsState');
     document.getElementById('habitCountBadge').textContent = String(habits.length);
+    const matrixTitle = document.getElementById('matrixTitle');
+    if (matrixTitle) {
+        matrixTitle.textContent = isMonth ? 'Monthly Check-In Board' : 'Weekly Check-In Board';
+    }
 
-    let headerHTML = `<th class="py-3.5 pl-5 pr-3 w-64">Habit &amp; Category</th>`;
-    weekDays.forEach((d, idx) => {
+    const stickyColClass = isMonth
+        ? 'sticky left-0 z-10 bg-white dark:bg-slate-900'
+        : '';
+    const stickyHeaderClass = isMonth
+        ? 'sticky left-0 z-20 bg-slate-50 dark:bg-slate-950'
+        : '';
+
+    let headerHTML = `<th class="py-3.5 pl-5 pr-3 w-64 min-w-[14rem] ${stickyHeaderClass}">Habit &amp; Category</th>`;
+    periodDays.forEach((d, idx) => {
         const key = toDateKey(d);
         const isToday = key === todayKey;
-        headerHTML += `
-            <th class="py-3 px-2 text-center w-14">
-                <div class="inline-flex flex-col items-center px-2.5 py-1 rounded-xl ${isToday ? 'bg-brand-600 text-white shadow-sm' : ''}">
-                    <span class="text-[10px] uppercase tracking-wider ${isToday ? 'text-brand-100' : 'text-slate-400'}">${SHORT_DAY_NAMES[idx]}</span>
-                    <span class="text-xs font-bold mt-0.5">${d.getDate()}</span>
-                </div>
-            </th>
-        `;
+        if (isMonth) {
+            const dow = d.toLocaleDateString('en-US', { weekday: 'narrow' });
+            headerHTML += `
+                <th class="py-2.5 px-1 text-center w-9 min-w-[2.25rem]">
+                    <div class="inline-flex flex-col items-center px-1.5 py-0.5 rounded-lg ${isToday ? 'bg-brand-600 text-white shadow-sm' : ''}">
+                        <span class="text-[9px] uppercase ${isToday ? 'text-brand-100' : 'text-slate-400'}">${dow}</span>
+                        <span class="text-[11px] font-bold">${d.getDate()}</span>
+                    </div>
+                </th>
+            `;
+        } else {
+            headerHTML += `
+                <th class="py-3 px-2 text-center w-14">
+                    <div class="inline-flex flex-col items-center px-2.5 py-1 rounded-xl ${isToday ? 'bg-brand-600 text-white shadow-sm' : ''}">
+                        <span class="text-[10px] uppercase tracking-wider ${isToday ? 'text-brand-100' : 'text-slate-400'}">${SHORT_DAY_NAMES[idx]}</span>
+                        <span class="text-xs font-bold mt-0.5">${d.getDate()}</span>
+                    </div>
+                </th>
+            `;
+        }
     });
     headerHTML += `
-        <th class="py-3.5 px-3 text-center w-28">Weekly Goal</th>
-        <th class="py-3.5 px-3 text-center w-28">Streak</th>
+        <th class="py-3.5 px-3 text-center w-28 min-w-[7rem]">${isMonth ? 'Monthly Goal' : 'Weekly Goal'}</th>
+        <th class="py-3.5 px-3 text-center w-28 min-w-[6.5rem]">Streak</th>
         <th class="py-3.5 pr-4 pl-2 text-right w-20"></th>
     `;
     headerRow.innerHTML = headerHTML;
@@ -37,20 +61,28 @@ export function renderMatrix(habits, weekDays, todayKey) {
     }
     emptyState.classList.add('hidden');
 
+    const daysCount = periodDays.length;
     body.innerHTML = habits.map(habit => {
         const palette = COLOR_PALETTES[habit.color] || COLOR_PALETTES.indigo;
         const completedSet = new Set(habit.completed_dates || []);
-        const weekCompletedCount = weekDays.reduce(
+        const periodCompletedCount = periodDays.reduce(
             (acc, d) => acc + (completedSet.has(toDateKey(d)) ? 1 : 0),
             0
         );
-        const target = habit.target_per_week || 7;
-        const goalPct = Math.min(100, Math.round((weekCompletedCount / target) * 100));
+        const weeklyTarget = habit.target_per_week || 7;
+        const target = isMonth
+            ? Math.min(daysCount, Math.round((weeklyTarget * daysCount) / 7))
+            : weeklyTarget;
+        const goalPct = target > 0 ? Math.min(100, Math.round((periodCompletedCount / target) * 100)) : 0;
         const safeName = escapeHtml(habit.name);
         const safeCategory = escapeHtml(habit.category);
         const safeEmoji = escapeHtml(habit.emoji);
 
-        const dayCellsHTML = weekDays.map(d => {
+        const cellPad = isMonth ? 'py-2.5 px-0.5 text-center' : 'py-3 px-2 text-center';
+        const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
+        const iconSize = isMonth ? 'w-3.5 h-3.5' : 'w-4 h-4';
+
+        const dayCellsHTML = periodDays.map(d => {
             const key = toDateKey(d);
             const isDone = completedSet.has(key);
             const isToday = key === todayKey;
@@ -68,7 +100,7 @@ export function renderMatrix(habits, weekDays, todayKey) {
             }
 
             return `
-                <td class="py-3 px-2 text-center">
+                <td class="${cellPad}">
                     <button
                         type="button"
                         data-action="toggle-date"
@@ -76,8 +108,8 @@ export function renderMatrix(habits, weekDays, todayKey) {
                         data-date="${key}"
                         ${isFuture ? 'disabled' : ''}
                         title="${safeName} — ${key}"
-                        class="w-9 h-9 rounded-xl mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${btnClasses}">
-                        ${isDone ? '<i data-lucide="check" class="w-4 h-4 stroke-[3]"></i>' : ''}
+                        class="${btnSize} mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${btnClasses}">
+                        ${isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : ''}
                     </button>
                 </td>
             `;
@@ -85,7 +117,7 @@ export function renderMatrix(habits, weekDays, todayKey) {
 
         return `
             <tr class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                <td class="py-3.5 pl-5 pr-3">
+                <td class="py-3.5 pl-5 pr-3 ${stickyColClass}">
                     <div class="flex items-center gap-3">
                         <div class="w-10 h-10 rounded-xl ${palette.soft} flex items-center justify-center text-lg shrink-0">
                             ${safeEmoji}
@@ -103,11 +135,11 @@ export function renderMatrix(habits, weekDays, todayKey) {
                 <td class="py-3.5 px-3">
                     <div class="flex flex-col items-center">
                         <div class="flex items-center justify-between w-full text-xs mb-1">
-                            <span class="font-semibold ${weekCompletedCount >= target ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'}">${weekCompletedCount}/${target}</span>
+                            <span class="font-semibold ${periodCompletedCount >= target ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'}">${periodCompletedCount}/${target}</span>
                             <span class="text-[11px] text-slate-400">${goalPct}%</span>
                         </div>
                         <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                            <div class="h-full ${weekCompletedCount >= target ? 'bg-emerald-500' : palette.bg} bar-transition rounded-full" style="width: ${goalPct}%"></div>
+                            <div class="h-full ${periodCompletedCount >= target ? 'bg-emerald-500' : palette.bg} bar-transition rounded-full" style="width: ${goalPct}%"></div>
                         </div>
                     </div>
                 </td>

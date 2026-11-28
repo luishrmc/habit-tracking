@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import calendar
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from typing import Literal
 from pydantic import BaseModel, Field, field_validator
 
 
@@ -35,6 +37,20 @@ def get_week_dates(reference_date: date, week_offset: int = 0) -> list[date]:
     """Return the 7 Monday-through-Sunday dates for the requested week offset."""
     monday = reference_date - timedelta(days=reference_date.weekday()) + timedelta(weeks=week_offset)
     return [monday + timedelta(days=offset) for offset in range(7)]
+
+
+def get_month_dates(reference_date: date, month_offset: int = 0) -> list[date]:
+    """Return all calendar dates (1..N) for the requested month offset."""
+    total_months = (reference_date.year * 12 + (reference_date.month - 1)) + month_offset
+    year, month_zero = divmod(total_months, 12)
+    month = month_zero + 1
+    days_in_month = calendar.monthrange(year, month)[1]
+    return [date(year, month, day) for day in range(1, days_in_month + 1)]
+
+
+def prorate_monthly_target(target_per_week: int, days_in_month: int) -> int:
+    """Scale a weekly habit target to a calendar month, capped at days_in_month."""
+    return min(days_in_month, round((target_per_week * days_in_month) / 7))
 
 
 def calculate_streaks(
@@ -218,6 +234,7 @@ class HabitStreakItem(BaseModel):
 class StatsResponse(BaseModel):
     """Aggregated KPIs and chart datasets for the dashboard."""
 
+    period: Literal["week", "month"] = "week"
     today: str
     week_start: str
     week_end: str

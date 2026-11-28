@@ -6,7 +6,13 @@ from datetime import date
 
 import pytest
 
-from backend.models import calculate_streaks, get_week_dates, parse_local_date
+from backend.models import (
+    calculate_streaks,
+    get_month_dates,
+    get_week_dates,
+    parse_local_date,
+    prorate_monthly_target,
+)
 
 
 def test_empty_completions_returns_zero_streaks() -> None:
@@ -74,3 +80,27 @@ def test_parse_local_date_rejects_invalid_format() -> None:
     """Invalid date strings raise ValueError."""
     with pytest.raises(ValueError):
         parse_local_date("27-11-2026")
+
+
+def test_get_month_dates_and_year_rollover() -> None:
+    """get_month_dates returns all calendar days and handles year/leap-year boundaries."""
+    nov_days = get_month_dates(date(2026, 11, 28), month_offset=0)
+    assert len(nov_days) == 30
+    assert nov_days[0] == date(2026, 11, 1)
+    assert nov_days[-1] == date(2026, 11, 30)
+
+    dec_prev_year = get_month_dates(date(2026, 1, 15), month_offset=-1)
+    assert len(dec_prev_year) == 31
+    assert dec_prev_year[0] == date(2025, 12, 1)
+    assert dec_prev_year[-1] == date(2025, 12, 31)
+
+    feb_leap = get_month_dates(date(2024, 3, 10), month_offset=-1)
+    assert len(feb_leap) == 29
+    assert feb_leap[-1] == date(2024, 2, 29)
+
+
+def test_prorate_monthly_target() -> None:
+    """Weekly habit targets scale proportionally to the month length."""
+    assert prorate_monthly_target(7, 30) == 30
+    assert prorate_monthly_target(7, 31) == 31
+    assert prorate_monthly_target(3, 30) == 13
