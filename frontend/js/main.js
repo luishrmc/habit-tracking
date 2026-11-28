@@ -18,6 +18,7 @@ import { CATEGORIES } from './config.js';
 import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js';
 import {
     initPomodoro,
+    isMiniViewMode,
     resetPomodoro,
     selectPomodoroHabit,
     togglePomodoroCollapse,
@@ -476,6 +477,10 @@ function bindEvents() {
             togglePomodoroCollapse();
         } else if (action === 'toggle-pomodoro-sound') {
             togglePomodoroSound();
+        } else if (action === 'open-mini-window') {
+            window.open('/?view=mini', 'orbit-pomodoro', 'width=360,height=340');
+        } else if (action === 'open-full-dashboard') {
+            window.open(`${window.location.origin}/`, '_blank', 'noopener');
         } else if (action === 'save-inline-category') {
             const input = document.getElementById('inlineCategoryInput');
             if (input) {
@@ -544,6 +549,12 @@ const LIVE_SYNC_INTERVAL_MS = 10000;
 
 window.addEventListener('DOMContentLoaded', () => {
     initTheme();
+    if (isMiniViewMode()) {
+        const header = document.querySelector('header');
+        const main = document.querySelector('main');
+        if (header) header.classList.add('hidden');
+        if (main) main.classList.add('hidden');
+    }
     initPomodoro(refreshDashboard);
     renderCategoryFilterBar();
     bindEvents();

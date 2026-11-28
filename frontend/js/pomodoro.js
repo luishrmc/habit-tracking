@@ -4,6 +4,10 @@ import { escapeHtml, showToast } from './ui/toast.js';
 
 const STORAGE_KEY = 'orbit_pomodoro_v1';
 
+export function isMiniViewMode() {
+    return new URLSearchParams(window.location.search).get('view') === 'mini';
+}
+
 let timerState = {
     habitId: null,
     phase: 'focus',
@@ -153,10 +157,37 @@ export function renderPomodoroUI() {
     const container = document.getElementById('pomodoroPlayer');
     if (!container) return;
 
+    const isMini = isMiniViewMode();
+    const expandedEl = document.getElementById('pomodoroExpanded');
+    const collapsedEl = document.getElementById('pomodoroCollapsed');
+    const emptyMiniEl = document.getElementById('pomodoroEmptyMini');
+    const openFullBtn = document.getElementById('pomodoroOpenFullBtn');
+    const popoutBtn = document.getElementById('pomodoroPopoutBtn');
+    const minimizeBtn = document.getElementById('pomodoroMinimizeBtn');
+
+    if (isMini) {
+        container.className = 'fixed inset-0 z-40 flex items-center justify-center p-4 bg-slate-50 dark:bg-slate-950';
+        if (openFullBtn) openFullBtn.classList.remove('hidden');
+        if (popoutBtn) popoutBtn.classList.add('hidden');
+        if (minimizeBtn) minimizeBtn.classList.add('hidden');
+    } else {
+        if (openFullBtn) openFullBtn.classList.add('hidden');
+        if (popoutBtn) popoutBtn.classList.remove('hidden');
+        if (minimizeBtn) minimizeBtn.classList.remove('hidden');
+    }
+
     if (focusHabits.length === 0) {
-        container.classList.add('hidden');
+        if (isMini) {
+            container.classList.remove('hidden');
+            if (expandedEl) expandedEl.classList.add('hidden');
+            if (collapsedEl) collapsedEl.classList.add('hidden');
+            if (emptyMiniEl) emptyMiniEl.classList.remove('hidden');
+        } else {
+            container.classList.add('hidden');
+        }
         return;
     }
+    if (emptyMiniEl) emptyMiniEl.classList.add('hidden');
     container.classList.remove('hidden');
 
     const habit = getActiveHabit();
@@ -168,12 +199,11 @@ export function renderPomodoroUI() {
         saveState();
     }
 
-    const expandedEl = document.getElementById('pomodoroExpanded');
-    const collapsedEl = document.getElementById('pomodoroCollapsed');
+    const showCollapsed = !isMini && timerState.collapsed;
     if (expandedEl && collapsedEl) {
-        expandedEl.classList.toggle('hidden', timerState.collapsed);
-        collapsedEl.classList.toggle('hidden', !timerState.collapsed);
-        collapsedEl.classList.toggle('inline-flex', timerState.collapsed);
+        expandedEl.classList.toggle('hidden', showCollapsed);
+        collapsedEl.classList.toggle('hidden', !showCollapsed);
+        collapsedEl.classList.toggle('inline-flex', showCollapsed);
     }
 
     const selectEl = document.getElementById('pomodoroHabitSelect');
@@ -320,5 +350,11 @@ export function initPomodoro(onSync) {
     if (!tickIntervalId) {
         tickIntervalId = setInterval(tick, 1000);
     }
+    window.addEventListener('storage', event => {
+        if (event.key === STORAGE_KEY) {
+            loadPersistedState();
+            renderPomodoroUI();
+        }
+    });
     renderPomodoroUI();
 }

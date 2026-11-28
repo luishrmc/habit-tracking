@@ -27,5 +27,6 @@
 - [x] **M3.3 — Chrome MV3 Extension** (`extension/{manifest.json,background.js,popup.html,popup.js}`)
 - [x] **M3.4 — Dashboard UI & Setup Docs** (`frontend/`, `README.md`)
 
-## M4: Docker Packaging (Deferred)
-- [ ] Author `Dockerfile` and `docker-compose.yml` with volume-mounted `DB_PATH` and healthcheck
+## M4: Docker Packaging (Complete)
+- [x] Author `.dockerignore`, `Dockerfile`, and `docker-compose.yml` with volume-mounted `DB_PATH`, local timezone mounts, `UID:GID` mapping, and healthcheck (`ADR-012`)
+- [x] Support `/?view=mini` standalone Pomodoro desktop window mode and document Chrome extension + Docker setup in `README.md`

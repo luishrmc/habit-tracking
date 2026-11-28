@@ -1,0 +1,14 @@
+services:
+  orbit:
+    build: .
+    container_name: habit-tracking
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - "${HOME}/.local/share/habit-tracking:/data"
+      - "/etc/localtime:/etc/localtime:ro"
+      - "/etc/timezone:/etc/timezone:ro"
+    environment:
+      - "DB_PATH=/data/habits.db"
+    user: "${UID:-1000}:${GID:-1000}"
+    restart: unless-stopped

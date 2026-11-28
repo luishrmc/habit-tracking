@@ -64,3 +64,10 @@
   - Strict Completion Gate: `focus_timer` marks a day complete and credits `calculate_streaks` only when `seconds_spent >= target_minutes_per_day * 60` (reusing `calculate_streaks` on qualifying dates).
   - Cap each Focus block to `min(pomodoro_focus_minutes * 60, remaining_daily_target)` so shorter targets finish in one block and longer targets split across Pomodoro cycles; exclude Break time from progress.
   - Persist timer timestamps (`startedAtMs`, `accumulatedMs`, `phase`) in `localStorage` for drift-free countdowns across tab throttling and reloads; move `#toastContainer` to `top-20 right-5` to avoid overlapping the bottom-right mini-player.
+
+## ADR-012: Single-Container Docker Deployment & Standalone Mini-Window (M4.2)
+- **Context**: Package Orbit for background Ubuntu deployment with host-persisted SQLite, local timezone alignment, and standalone Pomodoro desktop window support.
+- **Decision**:
+  - `Dockerfile` (`python:3.12-slim`, `uvicorn backend.main:app --host 0.0.0.0 --port 8000`) + `.dockerignore` excluding `.git/`, `.venv/`, `*.db`, `extension/`, `out/`.
+  - `docker-compose.yml` binds `127.0.0.1:8000:8000`, mounts `${HOME}/.local/share/habit-tracking:/data` (`DB_PATH=/data/habits.db`), `/etc/localtime:/etc/localtime:ro`, `/etc/timezone:/etc/timezone:ro`, runs as `user: "${UID:-1000}:${GID:-1000}"`, and sets `restart: unless-stopped`.
+  - `/?view=mini` renders `#pomodoroPlayer` standalone (launched via `google-chrome --app=http://127.0.0.1:8000/?view=mini`) and syncs with the full dashboard via `localStorage` `storage` events and `/api/focus/sync`.
