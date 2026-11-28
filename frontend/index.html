@@ -3,7 +3,9 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Orbit — Daily Habit &amp; Streak Tracker</title>
+    <meta name="theme-color" content="#0b0f19">
+    <title>Habit Orbit — Daily Habit &amp; Streak Tracker</title>
+    <link rel="manifest" href="manifest.webmanifest">
     <script src="https://cdn.tailwindcss.com"></script>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
     <script src="https://unpkg.com/lucide@latest"></script>
@@ -439,6 +441,13 @@
     <!-- Floating Pomodoro Mini-Player -->
     <aside id="pomodoroPlayer" class="fixed bottom-5 right-5 z-40 hidden">
         <div id="pomodoroExpanded" class="w-72 sm:w-80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-4 space-y-3">
+            <div id="pomodoroBrandStrip" class="hidden items-center justify-between pb-2 border-b border-slate-200/70 dark:border-slate-800/80">
+                <span class="text-[11px] font-bold tracking-wider uppercase text-slate-600 dark:text-slate-300 flex items-center gap-1.5">
+                    <span class="w-2 h-2 rounded-full bg-brand-500 inline-block"></span>
+                    Habit Orbit
+                </span>
+                <span class="text-[10px] font-medium text-slate-400">Focus Timer</span>
+            </div>
             <div class="flex items-center justify-between gap-2">
                 <div class="flex items-center gap-2">
                     <span id="pomodoroPhaseBadge" class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-500">Focus</span>

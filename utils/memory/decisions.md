@@ -79,3 +79,10 @@
   - Defined `--orbit-*` CSS tokens in `frontend/styles.css` and built `frontend/js/ui/select.js` (progressive `appearance: base-select` + keyboard-accessible `.orbit-dropdown` enhancement for all `<select class="orbit-select">`).
   - Unified `limit` and `focus_timer` rows in `frontend/js/ui/matrix.js` via `renderDurationDayCell` and `renderTimeGoalCell` with subtle semantic pills (`Limit` vs `Focus`).
   - Upgraded `openPomodoroPopout()` in `frontend/js/pomodoro.js` to use `documentPictureInPicture.requestWindow({ disallowReturnToOpener: true })` with full stylesheet/theme cloning and `pagehide` dock-back.
+
+## ADR-014: Authoritative Backend Pomodoro State, Chrome Extension Controls & `.localhost` Identity
+- **Context**: `localStorage` prevented the Chrome MV3 extension from sharing live Pomodoro timer state with the web dashboard and Document Picture-in-Picture mini-window, and `127.0.0.1:8000` displayed a raw IP in Chrome's PiP origin bar.
+- **Decision**:
+  - Added `pomodoro_state` singleton table in `backend/database.py` and `GET /api/pomodoro/state`, `POST /api/pomodoro/start`, `POST /api/pomodoro/pause`, `POST /api/pomodoro/reset` in `backend/main.py` with server-side phase rollover and `focus_logs` crediting.
+  - Added `frontend/manifest.webmanifest` (`Habit Orbit`), `#pomodoroBrandStrip` in PiP/mini mode, and `CORSMiddleware` support for `http://habit-orbit.localhost:8000`.
+  - Updated `extension/{manifest.json,background.js,popup.html,popup.css,popup.js}` to host the Orbit Focus Timer mini-player synced against `/api/pomodoro/state`.

@@ -179,3 +179,13 @@
     color: var(--orbit-accent);
     font-weight: 700;
 }
+
+html.orbit-pip,
+body.orbit-pip {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background-color: var(--orbit-surface);
+}

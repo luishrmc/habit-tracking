@@ -124,3 +124,28 @@ export function syncFocusTime(habitId, date, deltaSeconds, today) {
         })
     });
 }
+
+export function fetchPomodoroState(today) {
+    return apiFetch(`/api/pomodoro/state?today=${encodeURIComponent(today)}`);
+}
+
+export function startPomodoroApi(habitId, today, soundEnabled = true) {
+    return apiFetch('/api/pomodoro/start', {
+        method: 'POST',
+        body: JSON.stringify({ habit_id: habitId, today, sound_enabled: soundEnabled })
+    });
+}
+
+export function pausePomodoroApi(today) {
+    return apiFetch('/api/pomodoro/pause', {
+        method: 'POST',
+        body: JSON.stringify({ today })
+    });
+}
+
+export function resetPomodoroApi(habitId, today, soundEnabled = true) {
+    return apiFetch('/api/pomodoro/reset', {
+        method: 'POST',
+        body: JSON.stringify({ habit_id: habitId, today, sound_enabled: soundEnabled })
+    });
+}

@@ -13,15 +13,18 @@ function formatLimitDuration(totalSeconds, unit = 'minutes') {
     return `${mins}m`;
 }
 
-function renderTimeGoalCell({ usedLabel, targetLabel, pct, textClass, fillClass }) {
+function renderTimeGoalCell({ habitId, isFocus, usedLabel, targetLabel, pct, textClass, fillClass }) {
+    const labelAttr = isFocus ? `data-focus-goal-label="${habitId}"` : '';
+    const pctAttr = isFocus ? `data-focus-goal-pct="${habitId}"` : '';
+    const barAttr = isFocus ? `data-focus-goal-bar="${habitId}"` : '';
     return `
         <div class="flex flex-col items-center">
             <div class="flex items-center justify-between w-full text-xs mb-1">
-                <span class="font-semibold ${textClass}">${usedLabel} / ${targetLabel}</span>
-                <span class="text-[11px] text-slate-400">${pct}%</span>
+                <span ${labelAttr} class="font-semibold ${textClass}">${usedLabel} / ${targetLabel}</span>
+                <span ${pctAttr} class="text-[11px] text-slate-400">${pct}%</span>
             </div>
             <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                <div class="h-full ${fillClass} bar-transition rounded-full" style="width: ${pct}%"></div>
+                <div ${barAttr} class="h-full ${fillClass} bar-transition rounded-full" style="width: ${pct}%"></div>
             </div>
         </div>
     `;
@@ -212,6 +215,8 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week') {
 
         const goalCellHTML = isDuration
             ? renderTimeGoalCell({
+                habitId: habit.id,
+                isFocus,
                 usedLabel,
                 targetLabel,
                 pct: durationPct,

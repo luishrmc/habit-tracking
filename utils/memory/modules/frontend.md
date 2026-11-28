@@ -2,10 +2,10 @@
 module: frontend
 status: verified
 sources:
-  - frontend/index.html sha256=c93cc6876cd73a05bd21213f50d6741066633148553e10808748dee07f105db9
-  - frontend/styles.css sha256=bbc0ce5801c502f83bc0616985c03da02aa3be42fcf8f1bb377b4edda13970fa
+  - frontend/index.html sha256=182d0827503ba8325a9bbe068a5b96cfee7585a1c60e51e2d4015bf53ebcea38
+  - frontend/styles.css sha256=f4f18f3169fd8079650b84a4c717c97c1ab1eee9cb6f5ee68266d35d56ecc9b7
   - frontend/js/main.js sha256=cd6c719f2ac729c8cf7720c4ef2b6e158bf70ef36bfcc55d8911b4eee32c0bfd
-  - frontend/js/api.js sha256=498765166990dc1e182dc0d60308a5939b5e7219c31af261575d670493de78d1
+  - frontend/js/api.js sha256=c22842a0b139b17c4171f729e3fcf4a766626c49ff89253ad9099af985f46d25
   - frontend/js/state.js sha256=c09266f890ae44b1c4e5bf9c2f2fc4b0ed1ef20961615644ddc315f2215685fd
   - frontend/js/charts.js sha256=30e88ee2fcfdf2babab5cd8eb4b71cb0a8485bd117bddd97db4322ea1c9fed18
 gates_passed: [pytest]

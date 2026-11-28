@@ -485,3 +485,71 @@ def test_focus_timer_strict_completion_and_hours_unit(client: TestClient) -> Non
         ).status_code
         == 400
     )
+
+
+def test_shared_pomodoro_state_lifecycle_and_cors(client: TestClient, monkeypatch) -> None:
+    """Shared Pomodoro API supports start, pause, reset, phase rollover completion, and .localhost CORS."""
+    cors = client.options(
+        "/api/pomodoro/state",
+        headers={
+            "Origin": "http://habit-orbit.localhost:8000",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert cors.status_code == 200
+    assert cors.headers.get("access-control-allow-origin") == "http://habit-orbit.localhost:8000"
+
+    created = client.post(
+        "/api/habits",
+        json={
+            "name": "Read Pages",
+            "category": "Growth",
+            "habit_type": "focus_timer",
+            "target_minutes_per_day": 5,
+            "pomodoro_focus_minutes": 25,
+            "pomodoro_break_minutes": 5,
+        },
+    )
+    assert created.status_code == 201
+    hid = created.json()["id"]
+
+    now_sec = [1_700_000_000.0]
+    monkeypatch.setattr("backend.main.time.time", lambda: now_sec[0])
+
+    # Initial state is idle with 5m (300s) block capped to daily target.
+    state0 = client.get("/api/pomodoro/state", params={"today": "2026-11-28"}).json()
+    assert state0["status"] == "idle"
+    assert state0["phase"] == "focus"
+    assert state0["habit_id"] == hid
+    assert state0["remaining_seconds"] == 300
+
+    # Start timer.
+    started = client.post("/api/pomodoro/start", json={"habit_id": hid, "today": "2026-11-28"}).json()
+    assert started["status"] == "running"
+    assert started["remaining_seconds"] == 300
+
+    # Advance 60s and pause -> credits 60s to focus_logs.
+    now_sec[0] += 60.0
+    paused = client.post("/api/pomodoro/pause", json={"today": "2026-11-28"}).json()
+    assert paused["status"] == "paused"
+    assert paused["remaining_seconds"] == 240
+    assert paused["today_focus_seconds"] == 60
+    assert paused["completed"] is False
+
+    # Resume and advance past remaining 240s -> completes focus block, transitions to break, marks habit done.
+    resumed = client.post("/api/pomodoro/start", json={"habit_id": hid, "today": "2026-11-28"}).json()
+    assert resumed["status"] == "running"
+    now_sec[0] += 245.0
+    rolled = client.get("/api/pomodoro/state", params={"today": "2026-11-28"}).json()
+    assert rolled["phase"] == "break"
+    assert rolled["status"] == "running"
+    assert rolled["today_focus_seconds"] == 300
+    assert rolled["completed"] is True
+
+    habits_done = client.get("/api/habits", params={"today": "2026-11-28"}).json()
+    assert habits_done[0]["completed_dates"] == ["2026-11-28"]
+
+    # Reset returns to idle focus block.
+    reset = client.post("/api/pomodoro/reset", json={"habit_id": hid, "today": "2026-11-28"}).json()
+    assert reset["status"] == "idle"
+    assert reset["phase"] == "focus"

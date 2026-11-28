@@ -73,6 +73,18 @@ CREATE TABLE IF NOT EXISTS focus_logs (
 
 CREATE INDEX IF NOT EXISTS idx_focus_logs_habit_date
     ON focus_logs(habit_id, focus_date);
+
+CREATE TABLE IF NOT EXISTS pomodoro_state (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    habit_id INTEGER REFERENCES habits(id) ON DELETE SET NULL,
+    phase TEXT NOT NULL DEFAULT 'focus',
+    status TEXT NOT NULL DEFAULT 'idle',
+    target_end_ts INTEGER,
+    remaining_seconds INTEGER NOT NULL DEFAULT 1500,
+    block_duration_seconds INTEGER NOT NULL DEFAULT 1500,
+    sound_enabled INTEGER NOT NULL DEFAULT 1,
+    updated_at TEXT NOT NULL
+);
 """
 
 HABIT_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (

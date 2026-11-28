@@ -1,7 +1,8 @@
 const wrappers = new WeakMap();
+const boundDocuments = new WeakSet();
 
-function closeAllMenus(except = null) {
-    document.querySelectorAll('.orbit-dropdown-menu').forEach(menu => {
+function closeAllMenus(except = null, rootDoc = document) {
+    rootDoc.querySelectorAll('.orbit-dropdown-menu').forEach(menu => {
         if (menu !== except) {
             menu.classList.add('hidden');
             const trigger = menu.previousElementSibling;
@@ -35,7 +36,7 @@ export function syncCustomSelect(selectEl) {
             selectEl.value = opt.value;
             selectEl.dispatchEvent(new Event('change', { bubbles: true }));
             syncCustomSelect(selectEl);
-            closeAllMenus();
+            closeAllMenus(null, selectEl.ownerDocument || document);
         });
         menu.appendChild(btn);
     });
@@ -67,8 +68,9 @@ function enhanceSelect(selectEl) {
 
     trigger.addEventListener('click', event => {
         event.stopPropagation();
+        const ownerDoc = trigger.ownerDocument || document;
         const isHidden = menu.classList.contains('hidden');
-        closeAllMenus(menu);
+        closeAllMenus(menu, ownerDoc);
         menu.classList.toggle('hidden', !isHidden);
         trigger.setAttribute('aria-expanded', isHidden ? 'true' : 'false');
     });
@@ -83,7 +85,7 @@ function enhanceSelect(selectEl) {
             const nextIdx = (currentIdx + delta + options.length) % options.length;
             options[nextIdx].click();
         } else if (event.key === 'Escape') {
-            closeAllMenus();
+            closeAllMenus(null, trigger.ownerDocument || document);
         }
     });
 
@@ -99,11 +101,17 @@ function enhanceSelect(selectEl) {
     syncCustomSelect(selectEl);
 }
 
-export function initCustomSelects() {
-    document.querySelectorAll('select.orbit-select').forEach(enhanceSelect);
-    document.addEventListener('click', event => {
+export function bindCustomSelectDocument(rootDoc = document) {
+    if (!rootDoc || boundDocuments.has(rootDoc)) return;
+    boundDocuments.add(rootDoc);
+    rootDoc.addEventListener('click', event => {
         if (!event.target.closest('.orbit-dropdown')) {
-            closeAllMenus();
+            closeAllMenus(null, rootDoc);
         }
     });
+}
+
+export function initCustomSelects(rootDoc = document) {
+    rootDoc.querySelectorAll('select.orbit-select').forEach(enhanceSelect);
+    bindCustomSelectDocument(rootDoc);
 }

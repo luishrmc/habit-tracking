@@ -563,3 +563,53 @@ class UsageSyncResponse(BaseModel):
 
     synced_entries: int
     habits: list[UsageSyncHabitStatus]
+
+
+class FocusHabitSummary(BaseModel):
+    """Summary of an active focus_timer habit for mini-player selectors."""
+
+    id: int
+    name: str
+    emoji: str
+    target_minutes_per_day: int
+    limit_unit: Literal["minutes", "hours"] = "minutes"
+    pomodoro_focus_minutes: int = 25
+    pomodoro_break_minutes: int = 5
+    today_focus_seconds: int = 0
+    completed: bool = False
+
+
+class PomodoroActionRequest(BaseModel):
+    """Payload for starting, pausing, or resetting the shared Pomodoro timer."""
+
+    habit_id: int | None = None
+    today: str | None = None
+    sound_enabled: bool | None = None
+
+    @field_validator("today")
+    @classmethod
+    def validate_today(cls, value: str | None) -> str | None:
+        """Validate optional today override as YYYY-MM-DD."""
+        if value is not None:
+            parse_local_date(value)
+        return value
+
+
+class PomodoroStateResponse(BaseModel):
+    """Authoritative shared Pomodoro timer state for web, PiP, and Chrome extension."""
+
+    habit_id: int | None = None
+    habit_name: str | None = None
+    habit_emoji: str | None = None
+    phase: Literal["focus", "break"] = "focus"
+    status: Literal["running", "paused", "idle"] = "idle"
+    target_end_ts: int | None = None
+    remaining_seconds: int = 1500
+    block_duration_seconds: int = 1500
+    today_focus_seconds: int = 0
+    target_minutes_per_day: int = 30
+    limit_unit: Literal["minutes", "hours"] = "minutes"
+    completed: bool = False
+    sound_enabled: bool = True
+    server_now_ts: int
+    focus_habits: list[FocusHabitSummary] = Field(default_factory=list)

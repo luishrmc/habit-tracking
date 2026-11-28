@@ -154,6 +154,7 @@ async function syncWithBackend() {
             await chrome.storage.local.set({ pendingDeltas: {} });
         }
         await fetchTrackedHabitsFromApi();
+        await fetch(`${API_BASE}/api/pomodoro/state?today=${encodeURIComponent(toLocalDateKey())}`);
         await chrome.storage.local.set({
             lastSyncAt: new Date().toISOString(),
             lastError: null

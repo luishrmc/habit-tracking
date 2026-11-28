@@ -4,7 +4,7 @@ status: verified
 sources:
   - tests/conftest.py sha256=230b4473438a57e0cb04747abe281e95568c78fb2d511a9f9db295e6bb57bc52
   - tests/test_streaks.py sha256=7b61cb38773fc5970fcff9b50da9c9e2cecc379da4ab4fcb2a632cb9787edc9d
-  - tests/test_api.py sha256=8e46fa83c305ee9043b3a2a8dd924fd9c87a6b731f69be7e7d3d21c9c4c6740c
+  - tests/test_api.py sha256=c8a7521967a7de618820a76acbb9e522000dc6930963269d8cb7abb456ba416b
 gates_passed: [pytest]
 ---
 

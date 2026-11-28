@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
+import time
 from contextlib import asynccontextmanager
 from datetime import date, datetime
 from pathlib import Path
@@ -21,6 +23,7 @@ from backend.models import (
     CompleteAllTodayRequest,
     CompleteAllTodayResponse,
     DailyRate,
+    FocusHabitSummary,
     FocusSyncRequest,
     FocusSyncResponse,
     HabitCreate,
@@ -29,6 +32,8 @@ from backend.models import (
     HabitUpdate,
     LogToggleRequest,
     LogToggleResponse,
+    PomodoroActionRequest,
+    PomodoroStateResponse,
     StatsResponse,
     StreakInfo,
     TimeEvolutionPoint,
@@ -71,7 +76,7 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"(chrome-extension://.*|http://localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?)",
+    allow_origin_regex=r"(chrome-extension://.*|http://([a-z0-9-]+\.)?localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?)",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -1018,6 +1023,413 @@ def sync_focus_time(
         target_minutes_per_day=target_mins,
         completed=total_secs >= target_mins * 60,
     )
+
+
+def _compute_focus_block_seconds(habit: sqlite3.Row | None, today_focus_secs: int) -> int:
+    """Compute the next focus block duration capped by remaining daily target."""
+    if habit is None:
+        return 25 * 60
+    focus_cap = int(habit["pomodoro_focus_minutes"] or 25) * 60
+    target_secs = int(habit["target_minutes_per_day"] or 30) * 60
+    remaining = target_secs - today_focus_secs
+    if remaining > 0:
+        return max(1, min(focus_cap, remaining))
+    return focus_cap
+
+
+def _credit_focus_seconds(
+    conn: sqlite3.Connection,
+    habit_id: int,
+    today_key: str,
+    delta_seconds: int,
+) -> None:
+    """Add elapsed focus seconds to focus_logs for (habit_id, today_key)."""
+    if delta_seconds <= 0:
+        return
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    conn.execute(
+        """
+        INSERT INTO focus_logs (habit_id, focus_date, seconds_spent, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(habit_id, focus_date) DO UPDATE SET
+            seconds_spent = focus_logs.seconds_spent + excluded.seconds_spent,
+            updated_at = excluded.updated_at
+        """,
+        (habit_id, today_key, delta_seconds, now_iso),
+    )
+
+
+def _load_focus_habits_and_today(
+    conn: sqlite3.Connection,
+    today_key: str,
+) -> tuple[list[sqlite3.Row], dict[int, int]]:
+    """Return active focus_timer habits and their today_focus_seconds."""
+    rows = conn.execute(
+        """
+        SELECT id, name, emoji, target_minutes_per_day, limit_unit,
+               pomodoro_focus_minutes, pomodoro_break_minutes
+        FROM habits
+        WHERE archived_at IS NULL AND habit_type = 'focus_timer' AND target_minutes_per_day IS NOT NULL
+        ORDER BY id DESC
+        """
+    ).fetchall()
+    if not rows:
+        return [], {}
+    ids = [r["id"] for r in rows]
+    placeholders = ",".join("?" for _ in ids)
+    log_rows = conn.execute(
+        f"SELECT habit_id, seconds_spent FROM focus_logs WHERE focus_date = ? AND habit_id IN ({placeholders})",
+        [today_key, *ids],
+    ).fetchall()
+    today_map = {int(r["habit_id"]): int(r["seconds_spent"] or 0) for r in log_rows}
+    return rows, today_map
+
+
+def _ensure_pomodoro_row(
+    conn: sqlite3.Connection,
+    focus_rows: list[sqlite3.Row],
+    today_map: dict[int, int],
+) -> sqlite3.Row:
+    """Ensure singleton pomodoro_state row exists and points to an active focus habit if any."""
+    row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()
+    default_habit = focus_rows[0] if focus_rows else None
+    default_id = int(default_habit["id"]) if default_habit else None
+    default_block = _compute_focus_block_seconds(
+        default_habit,
+        today_map.get(default_id, 0) if default_id else 0,
+    )
+    now_iso = datetime.now().isoformat(timespec="seconds")
+
+    if row is None:
+        conn.execute(
+            """
+            INSERT INTO pomodoro_state (
+                id, habit_id, phase, status, target_end_ts,
+                remaining_seconds, block_duration_seconds, sound_enabled, updated_at
+            ) VALUES (1, ?, 'focus', 'idle', NULL, ?, ?, 1, ?)
+            """,
+            (default_id, default_block, default_block, now_iso),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()
+    elif row["habit_id"] is None and default_id is not None:
+        conn.execute(
+            """
+            UPDATE pomodoro_state
+            SET habit_id = ?, remaining_seconds = ?, block_duration_seconds = ?, updated_at = ?
+            WHERE id = 1
+            """,
+            (default_id, default_block, default_block, now_iso),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()
+    return row  # type: ignore[return-value]
+
+
+def _reconcile_pomodoro(
+    conn: sqlite3.Connection,
+    today_key: str,
+    now_ms: int,
+) -> tuple[sqlite3.Row, list[sqlite3.Row], dict[int, int]]:
+    """Reconcile expired running Pomodoro phases and return fresh (state_row, focus_rows, today_map)."""
+    focus_rows, today_map = _load_focus_habits_and_today(conn, today_key)
+    row = _ensure_pomodoro_row(conn, focus_rows, today_map)
+    habit_by_id = {int(r["id"]): r for r in focus_rows}
+
+    if row["habit_id"] is not None and int(row["habit_id"]) not in habit_by_id:
+        fallback = focus_rows[0] if focus_rows else None
+        fid = int(fallback["id"]) if fallback else None
+        fblock = _compute_focus_block_seconds(fallback, today_map.get(fid, 0) if fid else 0)
+        conn.execute(
+            """
+            UPDATE pomodoro_state
+            SET habit_id = ?, phase = 'focus', status = 'idle', target_end_ts = NULL,
+                remaining_seconds = ?, block_duration_seconds = ?, updated_at = ?
+            WHERE id = 1
+            """,
+            (fid, fblock, fblock, datetime.now().isoformat(timespec="seconds")),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()  # type: ignore[assignment]
+
+    if row["status"] == "running" and row["target_end_ts"] is not None:
+        remaining = max(0, math.ceil((int(row["target_end_ts"]) - now_ms) / 1000))
+        if remaining <= 0:
+            habit = habit_by_id.get(int(row["habit_id"])) if row["habit_id"] is not None else None
+            if row["phase"] == "focus":
+                if habit is not None:
+                    _credit_focus_seconds(
+                        conn,
+                        int(habit["id"]),
+                        today_key,
+                        int(row["block_duration_seconds"]),
+                    )
+                    today_map[int(habit["id"])] = today_map.get(int(habit["id"]), 0) + int(
+                        row["block_duration_seconds"]
+                    )
+                break_secs = int(habit["pomodoro_break_minutes"] or 5) * 60 if habit else 5 * 60
+                break_end_ts = int(row["target_end_ts"]) + break_secs * 1000
+                if break_end_ts > now_ms:
+                    conn.execute(
+                        """
+                        UPDATE pomodoro_state
+                        SET phase = 'break', status = 'running', target_end_ts = ?,
+                            remaining_seconds = ?, block_duration_seconds = ?, updated_at = ?
+                        WHERE id = 1
+                        """,
+                        (
+                            break_end_ts,
+                            math.ceil((break_end_ts - now_ms) / 1000),
+                            break_secs,
+                            datetime.now().isoformat(timespec="seconds"),
+                        ),
+                    )
+                else:
+                    next_block = _compute_focus_block_seconds(
+                        habit,
+                        today_map.get(int(habit["id"]), 0) if habit else 0,
+                    )
+                    conn.execute(
+                        """
+                        UPDATE pomodoro_state
+                        SET phase = 'focus', status = 'idle', target_end_ts = NULL,
+                            remaining_seconds = ?, block_duration_seconds = ?, updated_at = ?
+                        WHERE id = 1
+                        """,
+                        (next_block, next_block, datetime.now().isoformat(timespec="seconds")),
+                    )
+            else:
+                next_block = _compute_focus_block_seconds(
+                    habit,
+                    today_map.get(int(habit["id"]), 0) if habit else 0,
+                )
+                conn.execute(
+                    """
+                    UPDATE pomodoro_state
+                    SET phase = 'focus', status = 'idle', target_end_ts = NULL,
+                        remaining_seconds = ?, block_duration_seconds = ?, updated_at = ?
+                    WHERE id = 1
+                    """,
+                    (next_block, next_block, datetime.now().isoformat(timespec="seconds")),
+                )
+            conn.commit()
+            row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()  # type: ignore[assignment]
+
+    return row, focus_rows, today_map
+
+
+def _build_pomodoro_response(
+    row: sqlite3.Row,
+    focus_rows: list[sqlite3.Row],
+    today_map: dict[int, int],
+    now_ms: int,
+) -> PomodoroStateResponse:
+    """Serialize authoritative Pomodoro state and active focus habits."""
+    habit_by_id = {int(r["id"]): r for r in focus_rows}
+    active_habit = habit_by_id.get(int(row["habit_id"])) if row["habit_id"] is not None else None
+    if row["status"] == "running" and row["target_end_ts"] is not None:
+        remaining = max(0, math.ceil((int(row["target_end_ts"]) - now_ms) / 1000))
+    else:
+        remaining = max(0, int(row["remaining_seconds"]))
+
+    live_unsynced = 0
+    if row["status"] == "running" and row["phase"] == "focus":
+        live_unsynced = max(0, int(row["block_duration_seconds"]) - remaining)
+
+    active_id = int(active_habit["id"]) if active_habit else None
+    active_today = (today_map.get(active_id, 0) if active_id else 0) + live_unsynced
+    target_mins = int(active_habit["target_minutes_per_day"]) if active_habit else 30
+
+    summaries = []
+    for h in focus_rows:
+        hid = int(h["id"])
+        secs = today_map.get(hid, 0) + (live_unsynced if hid == active_id else 0)
+        t_mins = int(h["target_minutes_per_day"])
+        summaries.append(
+            FocusHabitSummary(
+                id=hid,
+                name=h["name"],
+                emoji=h["emoji"],
+                target_minutes_per_day=t_mins,
+                limit_unit=h["limit_unit"] or "minutes",
+                pomodoro_focus_minutes=int(h["pomodoro_focus_minutes"] or 25),
+                pomodoro_break_minutes=int(h["pomodoro_break_minutes"] or 5),
+                today_focus_seconds=secs,
+                completed=secs >= t_mins * 60,
+            )
+        )
+
+    return PomodoroStateResponse(
+        habit_id=active_id,
+        habit_name=active_habit["name"] if active_habit else None,
+        habit_emoji=active_habit["emoji"] if active_habit else None,
+        phase=row["phase"],
+        status=row["status"],
+        target_end_ts=int(row["target_end_ts"]) if row["target_end_ts"] is not None else None,
+        remaining_seconds=remaining,
+        block_duration_seconds=int(row["block_duration_seconds"]),
+        today_focus_seconds=active_today,
+        target_minutes_per_day=target_mins,
+        limit_unit=active_habit["limit_unit"] or "minutes" if active_habit else "minutes",
+        completed=active_today >= target_mins * 60 if active_habit else False,
+        sound_enabled=bool(row["sound_enabled"]),
+        server_now_ts=now_ms,
+        focus_habits=summaries,
+    )
+
+
+@app.get("/api/pomodoro/state", response_model=PomodoroStateResponse)
+def get_pomodoro_state(
+    today: str | None = Query(default=None),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> PomodoroStateResponse:
+    """Return authoritative shared Pomodoro timer state."""
+    today_key, _ = _parse_today_param(today)
+    now_ms = int(time.time() * 1000)
+    row, focus_rows, today_map = _reconcile_pomodoro(conn, today_key, now_ms)
+    return _build_pomodoro_response(row, focus_rows, today_map, now_ms)
+
+
+@app.post("/api/pomodoro/start", response_model=PomodoroStateResponse)
+def start_pomodoro(
+    payload: PomodoroActionRequest | None = None,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> PomodoroStateResponse:
+    """Start or resume the shared Pomodoro timer."""
+    body = payload or PomodoroActionRequest()
+    today_key, _ = _parse_today_param(body.today)
+    now_ms = int(time.time() * 1000)
+    row, focus_rows, today_map = _reconcile_pomodoro(conn, today_key, now_ms)
+    habit_by_id = {int(r["id"]): r for r in focus_rows}
+
+    target_habit_id = body.habit_id if body.habit_id is not None else row["habit_id"]
+    if target_habit_id is None or int(target_habit_id) not in habit_by_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Focus-timer habit not found.")
+    target_habit_id = int(target_habit_id)
+    habit = habit_by_id[target_habit_id]
+
+    sound_val = int(body.sound_enabled) if body.sound_enabled is not None else int(row["sound_enabled"])
+    if row["status"] == "running":
+        if body.sound_enabled is not None:
+            conn.execute("UPDATE pomodoro_state SET sound_enabled = ? WHERE id = 1", (sound_val,))
+            conn.commit()
+            row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()  # type: ignore[assignment]
+        return _build_pomodoro_response(row, focus_rows, today_map, now_ms)
+
+    switched = row["habit_id"] != target_habit_id
+    if row["status"] == "idle" or switched or int(row["remaining_seconds"]) <= 0:
+        block_secs = _compute_focus_block_seconds(habit, today_map.get(target_habit_id, 0))
+        remaining = block_secs
+        phase = "focus"
+    else:
+        block_secs = int(row["block_duration_seconds"])
+        remaining = int(row["remaining_seconds"])
+        phase = row["phase"]
+
+    target_end_ts = now_ms + remaining * 1000
+    conn.execute(
+        """
+        UPDATE pomodoro_state
+        SET habit_id = ?, phase = ?, status = 'running', target_end_ts = ?,
+            remaining_seconds = ?, block_duration_seconds = ?, sound_enabled = ?, updated_at = ?
+        WHERE id = 1
+        """,
+        (
+            target_habit_id,
+            phase,
+            target_end_ts,
+            remaining,
+            block_secs,
+            sound_val,
+            datetime.now().isoformat(timespec="seconds"),
+        ),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()  # type: ignore[assignment]
+    return _build_pomodoro_response(row, focus_rows, today_map, now_ms)
+
+
+@app.post("/api/pomodoro/pause", response_model=PomodoroStateResponse)
+def pause_pomodoro(
+    payload: PomodoroActionRequest | None = None,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> PomodoroStateResponse:
+    """Pause the running Pomodoro timer and persist elapsed focus seconds."""
+    body = payload or PomodoroActionRequest()
+    today_key, _ = _parse_today_param(body.today)
+    now_ms = int(time.time() * 1000)
+    row, focus_rows, today_map = _reconcile_pomodoro(conn, today_key, now_ms)
+
+    if row["status"] == "running" and row["target_end_ts"] is not None:
+        remaining = max(0, math.ceil((int(row["target_end_ts"]) - now_ms) / 1000))
+        elapsed = max(0, int(row["block_duration_seconds"]) - remaining)
+        if row["phase"] == "focus" and row["habit_id"] is not None and elapsed > 0:
+            hid = int(row["habit_id"])
+            _credit_focus_seconds(conn, hid, today_key, elapsed)
+            today_map[hid] = today_map.get(hid, 0) + elapsed
+        conn.execute(
+            """
+            UPDATE pomodoro_state
+            SET status = 'paused', target_end_ts = NULL, remaining_seconds = ?,
+                block_duration_seconds = ?, updated_at = ?
+            WHERE id = 1
+            """,
+            (remaining, remaining, datetime.now().isoformat(timespec="seconds")),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()  # type: ignore[assignment]
+
+    return _build_pomodoro_response(row, focus_rows, today_map, now_ms)
+
+
+@app.post("/api/pomodoro/reset", response_model=PomodoroStateResponse)
+def reset_pomodoro(
+    payload: PomodoroActionRequest | None = None,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> PomodoroStateResponse:
+    """Reset the Pomodoro timer (and optionally switch active focus habit or sound)."""
+    body = payload or PomodoroActionRequest()
+    today_key, _ = _parse_today_param(body.today)
+    now_ms = int(time.time() * 1000)
+    row, focus_rows, today_map = _reconcile_pomodoro(conn, today_key, now_ms)
+    habit_by_id = {int(r["id"]): r for r in focus_rows}
+
+    if row["status"] == "running" and row["target_end_ts"] is not None and row["phase"] == "focus":
+        remaining = max(0, math.ceil((int(row["target_end_ts"]) - now_ms) / 1000))
+        elapsed = max(0, int(row["block_duration_seconds"]) - remaining)
+        if row["habit_id"] is not None and elapsed > 0:
+            hid = int(row["habit_id"])
+            _credit_focus_seconds(conn, hid, today_key, elapsed)
+            today_map[hid] = today_map.get(hid, 0) + elapsed
+
+    target_habit_id = body.habit_id if body.habit_id is not None else row["habit_id"]
+    if target_habit_id is not None and int(target_habit_id) not in habit_by_id:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Focus-timer habit not found.")
+    habit = habit_by_id.get(int(target_habit_id)) if target_habit_id is not None else None
+    block_secs = _compute_focus_block_seconds(
+        habit,
+        today_map.get(int(habit["id"]), 0) if habit else 0,
+    )
+    sound_val = int(body.sound_enabled) if body.sound_enabled is not None else int(row["sound_enabled"])
+
+    conn.execute(
+        """
+        UPDATE pomodoro_state
+        SET habit_id = ?, phase = 'focus', status = 'idle', target_end_ts = NULL,
+            remaining_seconds = ?, block_duration_seconds = ?, sound_enabled = ?, updated_at = ?
+        WHERE id = 1
+        """,
+        (
+            int(habit["id"]) if habit else None,
+            block_secs,
+            block_secs,
+            sound_val,
+            datetime.now().isoformat(timespec="seconds"),
+        ),
+    )
+    conn.commit()
+    row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()  # type: ignore[assignment]
+    return _build_pomodoro_response(row, focus_rows, today_map, now_ms)
 
 
 @app.post("/api/seed")

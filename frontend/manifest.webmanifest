@@ -1,0 +1,8 @@
+{
+  "name": "Habit Orbit",
+  "short_name": "Habit Orbit",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#0b0f19"
+}

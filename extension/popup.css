@@ -1,0 +1,232 @@
+:root {
+    --orbit-bg: #0b0f19;
+    --orbit-surface: #0f172a;
+    --orbit-surface-alt: #1e293b;
+    --orbit-border: #334155;
+    --orbit-text: #f8fafc;
+    --orbit-muted: #94a3b8;
+    --orbit-accent: #6366f1;
+    --orbit-accent-hover: #4f46e5;
+    --orbit-emerald: #10b981;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    width: 328px;
+    margin: 0;
+    padding: 14px;
+    font-family: Inter, system-ui, -apple-system, sans-serif;
+    background: var(--orbit-bg);
+    color: var(--orbit-text);
+}
+
+.header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 12px;
+}
+
+.brand {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.brand-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--orbit-accent);
+}
+
+.title {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+}
+
+.btn {
+    background: var(--orbit-accent-hover);
+    color: #fff;
+    border: 0;
+    border-radius: 10px;
+    padding: 6px 11px;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease;
+}
+
+.btn:hover:not(:disabled) {
+    background: var(--orbit-accent);
+}
+
+.btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.btn-secondary {
+    background: var(--orbit-surface-alt);
+    color: var(--orbit-text);
+    border: 1px solid var(--orbit-border);
+}
+
+.btn-secondary:hover:not(:disabled) {
+    border-color: var(--orbit-accent);
+    background: var(--orbit-surface-alt);
+}
+
+.card {
+    background: var(--orbit-surface);
+    border: 1px solid var(--orbit-surface-alt);
+    border-radius: 14px;
+    padding: 12px;
+    margin-bottom: 10px;
+}
+
+.pomo-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 10px;
+}
+
+.phase-badge {
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: 3px 8px;
+    border-radius: 9999px;
+    background: rgba(99, 102, 241, 0.18);
+    color: #818cf8;
+}
+
+.phase-badge.break {
+    background: rgba(16, 185, 129, 0.18);
+    color: #34d399;
+}
+
+.orbit-select {
+    width: 100%;
+    padding: 7px 10px;
+    border-radius: 10px;
+    background: var(--orbit-surface-alt);
+    color: var(--orbit-text);
+    border: 1px solid var(--orbit-border);
+    font-size: 12px;
+    font-weight: 600;
+    margin-bottom: 10px;
+    outline: none;
+    cursor: pointer;
+}
+
+.orbit-select:focus {
+    border-color: var(--orbit-accent);
+}
+
+.orbit-select:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.clock-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 8px;
+}
+
+.clock {
+    font-size: 28px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.02em;
+}
+
+.daily-label {
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--orbit-muted);
+}
+
+.pomo-actions {
+    display: flex;
+    gap: 8px;
+    margin-top: 10px;
+}
+
+.pomo-actions .btn-primary {
+    flex: 1;
+    padding: 8px 12px;
+}
+
+.section-label {
+    font-size: 11px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--orbit-muted);
+    margin: 10px 0 6px;
+}
+
+.row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+    margin-bottom: 6px;
+}
+
+.domains {
+    font-size: 11px;
+    color: var(--orbit-muted);
+    margin-bottom: 6px;
+}
+
+.bar-bg {
+    height: 6px;
+    border-radius: 999px;
+    background: var(--orbit-surface-alt);
+    overflow: hidden;
+}
+
+.bar-fill {
+    height: 100%;
+    border-radius: 999px;
+    background: var(--orbit-accent);
+    transition: width 0.2s ease;
+}
+
+.footer {
+    margin-top: 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 11px;
+    color: var(--orbit-muted);
+}
+
+a {
+    color: #818cf8;
+    text-decoration: none;
+    font-weight: 600;
+}
+
+.empty {
+    font-size: 12px;
+    color: var(--orbit-muted);
+    text-align: center;
+    padding: 12px 0;
+}
+
+.err {
+    font-size: 11px;
+    color: #fbbf24;
+    margin-bottom: 8px;
+}
