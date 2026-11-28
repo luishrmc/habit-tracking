@@ -1,0 +1,34 @@
+{
+  "session-memory-reminder": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/session_start.py",
+        "timeout": 5
+      }
+    ]
+  },
+  "track-code-edits": {
+    "PostToolUse": [
+      {
+        "matcher": "write_file|edit_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 ./hooks/post_edit_check.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "pytest-stop-gate": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 ./hooks/stop_test_gate.py",
+        "timeout": 30
+      }
+    ]
+  }
+}
