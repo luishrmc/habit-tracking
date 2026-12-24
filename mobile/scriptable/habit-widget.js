@@ -1,4 +1,5 @@
 const BASE_URL = "https://g15.tail41ba90.ts.net:8000";
+const OPEN_URL_ON_TAP = false;
 
 const THEME = {
   bg: new Color("#0f172a"),
@@ -207,7 +208,9 @@ function addHabitRow(parent, habit, isSmall, isLarge) {
 
 function buildWidget(data, isSmall, isLarge, cacheMeta) {
   const w = createBaseWidget();
-  w.url = BASE_URL;
+  if (OPEN_URL_ON_TAP) {
+    w.url = BASE_URL;
+  }
   if (isLarge) {
     w.setPadding(18, 18, 16, 18);
   } else {
