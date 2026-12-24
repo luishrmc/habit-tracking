@@ -204,15 +204,56 @@ async function refreshDashboard({ backgroundRefresh = false } = {}) {
     }
 }
 
+const pendingToggles = new Set();
+
 async function handleToggleDate(habitId, dateKey) {
     const todayKey = toDateKey(getTodayNoon());
     if (dateKey > todayKey) {
         showToast('Cannot log future dates!', 'amber');
         return;
     }
+
+    const key = `${habitId}:${dateKey}`;
+    if (pendingToggles.has(key)) return;
+
+    const habit = state.habits.find(h => h.id === habitId);
+    const canOptimistic = habit && habit.habit_type === 'positive';
+    let prevCompleted = null;
+    let prevStats = null;
+
+    if (canOptimistic) {
+        prevCompleted = [...(habit.completed_dates || [])];
+        prevStats = state.stats ? { ...state.stats } : null;
+
+        const wasDone = prevCompleted.includes(dateKey);
+        const nextDone = !wasDone;
+        habit.completed_dates = nextDone
+            ? [...prevCompleted, dateKey]
+            : prevCompleted.filter(d => d !== dateKey);
+
+        if (state.stats) {
+            const delta = nextDone ? 1 : -1;
+            if (dateKey === todayKey && typeof state.stats.today_total === 'number') {
+                const nextCompleted = Math.max(
+                    0,
+                    Math.min(state.stats.today_total, (state.stats.today_completed || 0) + delta)
+                );
+                state.stats.today_completed = nextCompleted;
+                state.stats.today_pct = state.stats.today_total > 0
+                    ? Math.round((nextCompleted / state.stats.today_total) * 100)
+                    : 0;
+            }
+            if (typeof state.stats.weekly_checks === 'number') {
+                state.stats.weekly_checks = Math.max(0, state.stats.weekly_checks + delta);
+            }
+        }
+
+        renderDashboard({ backgroundRefresh: true });
+    }
+
+    pendingToggles.add(key);
     try {
         const result = await toggleLog(habitId, dateKey, todayKey);
-        await refreshDashboard();
         if (
             result.completed &&
             dateKey === todayKey &&
@@ -223,8 +264,16 @@ async function handleToggleDate(habitId, dateKey) {
             triggerCelebration();
             showToast('All habits completed for today! Amazing!', 'emerald');
         }
+        await refreshDashboard({ backgroundRefresh: true });
     } catch (error) {
+        if (canOptimistic) {
+            habit.completed_dates = prevCompleted;
+            state.stats = prevStats;
+            renderDashboard({ backgroundRefresh: true });
+        }
         showToast(error.message, 'amber');
+    } finally {
+        pendingToggles.delete(key);
     }
 }
 

@@ -14,6 +14,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -96,6 +97,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 def _fetch_habits_with_logs(
@@ -1637,13 +1639,19 @@ def reset_demo_seed(
     return {"seeded": count}
 
 
+STATIC_ASSET_EXTENSIONS = (".js", ".css", ".svg", ".png", ".webmanifest", ".ico")
+
 if FRONTEND_DIR.is_dir():
     @app.middleware("http")
-    async def disable_static_cache(request, call_next):
-        """Prevent VS Code Simple Browser from serving stale cached frontend assets."""
+    async def set_static_cache_headers(request, call_next):
+        """Apply ETag-friendly caching to HTML and static assets while leaving /api/* untouched."""
         response = await call_next(request)
-        if not request.url.path.startswith("/api/"):
-            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+        path = request.url.path
+        if not path.startswith("/api/"):
+            if path == "/" or path.endswith(".html"):
+                response.headers["Cache-Control"] = "no-cache, must-revalidate"
+            elif path.endswith(STATIC_ASSET_EXTENSIONS):
+                response.headers["Cache-Control"] = "public, max-age=300, must-revalidate"
         return response
 
     app.mount("/", StaticFiles(directory=str(FRONTEND_DIR), html=True), name="frontend")

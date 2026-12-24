@@ -1,12 +1,11 @@
-# Iteration Plan: `iter-2026-12-24-06` (M5 / I6 — Stale Widget Fix & Interactive Toggles)
+# Iteration Plan: `iter-2026-12-24-07` (M5 / I7 — Read-Only Cached Widget, Speed & PWA)
 
-## Evidence & Root Cause
-- Live `curl -si https://g15.tail41ba90.ts.net:8000/api/widget/summary` confirmed backend was up to date (`4/6 · 67%`, `Dental floss` streak `1`), proving Bug 1 was client/HTTP caching + missing `refreshAfterDate` on iOS WidgetKit rather than a DB mismatch.
-- `GET /api/widget/summary` lacked `Cache-Control: no-store` headers.
-- `habit-widget.js` was strictly read-only (`widget.url = BASE_URL`), lacked `refreshAfterDate`, cache-busting query param, and `Updated HH:MM` timestamp.
+## Toggle Latency Audit
+- **Before:** Clicking a positive habit triggered 5 HTTP requests across 3 serial RTTs (`POST /api/logs` → parallel `GET /api/habits`, `GET /api/stats`, `GET /api/categories` → `GET /api/usage/history`), zero UI change until complete, full DOM wipe (`innerHTML`), and uncompressed static assets (`/` 41.8KB, `/styles.css` 12.8KB, `/js/main.js` 25.0KB, all `no-store`).
+- **After:** Optimistic UI updates matrix cell, `today_completed`, `today_pct`, and `weekly_checks` immediately in place (`patchMatrixInPlace` + `renderKPIs`) before awaiting `POST /api/logs`, with rollback + amber toast on failure and `pendingToggles` double-click guard. `GZipMiddleware(minimum_size=500)` compresses responses and static assets use `public, max-age=300, must-revalidate` (HTML `no-cache, must-revalidate`; `/api/widget/summary` stays strictly `no-store`).
 
-## Scoped Implementation
-- **`backend-agent`**: `Cache-Control: no-store, no-cache, must-revalidate` (+ `Pragma: no-cache`, `Expires: 0`) on `GET /api/widget/summary`; optional `completed_date` on `POST /api/logs` defaulting to server-local `TZ=America/Sao_Paulo` date.
-- **`frontend-agent`**: Cache-busting `?_t=<ms>`, `refreshAfterDate` (+5m), local `formatLocalTime()`, `args.widgetAction` (`toggle:<id>`) + `row.addButton(...)` for `positive` habits (`header.url = BASE_URL` for browser launch), Large widget card spacing, `README.md` `When Interacting: Run Script` instructions, and responsive mobile header wrap in `frontend/index.html`.
-- **`test-runner-agent`**: Tests for cache headers + optional `completed_date` toggle (positive & limit/focus rejection), `node --check`, Docker rebuild + live HTTPS probe, and `bash .gemini/hooks/verify-iteration.sh`.
-- **`critic-agent`**: Final read-only review of evidence, JavaScriptCore safety, toggle flow, and desktop regression safety.
+## Scoped Changes
+- `backend/main.py`: `GZipMiddleware(minimum_size=500)` + `set_static_cache_headers`.
+- `mobile/scriptable/habit-widget.js` + `README.md`: Read-only widget (`w.url = BASE_URL`), `FileManager.local()` cache (`orbit-widget-cache.json`, `Cached · HH:MM`), `When Interacting: Open URL`, PWA tab-sprawl note.
+- `frontend/js/main.js`: Optimistic `handleToggleDate` with rollback & `pendingToggles`.
+- `frontend/manifest.webmanifest` + `frontend/index.html`: `"scope": "/"` + iOS standalone PWA meta tags.

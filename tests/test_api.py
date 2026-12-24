@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import date
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -1065,3 +1066,56 @@ def test_log_toggle_omits_date_and_rejects_auto_tracked(client: TestClient) -> N
         assert count == 0
     finally:
         conn.close()
+
+
+def test_gzip_and_cache_headers(client: TestClient) -> None:
+    """Verify GZip compression and cache-control headers across static and widget routes."""
+    root = client.get("/", headers={"Accept-Encoding": "gzip"})
+    assert root.status_code == 200
+    assert root.headers.get("content-encoding") == "gzip"
+    root_cc = root.headers.get("cache-control", "")
+    assert "no-cache, must-revalidate" in root_cc
+    assert "no-store" not in root_cc
+
+    main_js = client.get("/js/main.js", headers={"Accept-Encoding": "gzip"})
+    assert main_js.status_code == 200
+    assert main_js.headers.get("cache-control") == "public, max-age=300, must-revalidate"
+
+    widget = client.get("/api/widget/summary", headers={"Accept-Encoding": "gzip"})
+    assert widget.status_code == 200
+    assert widget.headers.get("cache-control") == "no-store, no-cache, must-revalidate"
+    assert widget.headers.get("pragma") == "no-cache"
+    assert widget.headers.get("expires") == "0"
+
+
+def test_pwa_manifest_and_ios_meta_tags(client: TestClient) -> None:
+    """Verify standalone PWA manifest fields and iOS home-screen meta tags on root HTML."""
+    manifest_resp = client.get("/manifest.webmanifest")
+    assert manifest_resp.status_code == 200
+    manifest = manifest_resp.json()
+    assert manifest.get("scope") == "/"
+    assert manifest.get("start_url") == "/"
+    assert manifest.get("display") == "standalone"
+
+    html = client.get("/").text
+    for tag in (
+        "apple-mobile-web-app-capable",
+        "apple-mobile-web-app-status-bar-style",
+        "apple-mobile-web-app-title",
+        "apple-touch-icon",
+    ):
+        assert tag in html
+
+
+def test_scriptable_widget_readonly_and_cache_invariants() -> None:
+    """Verify Scriptable widget stays read-only with local cache fallback."""
+    widget_path = (
+        Path(__file__).resolve().parent.parent / "mobile" / "scriptable" / "habit-widget.js"
+    )
+    content = widget_path.read_text(encoding="utf-8")
+
+    for forbidden in ("addButton", "widgetAction", "/api/logs"):
+        assert forbidden not in content
+
+    for required in ("w.url = BASE_URL", "FileManager.local()", "orbit-widget-cache.json"):
+        assert required in content

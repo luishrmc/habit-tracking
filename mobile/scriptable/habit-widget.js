@@ -7,6 +7,7 @@ const THEME = {
   muted: new Color("#94a3b8"),
   accent: new Color("#6366f1"),
   emerald: new Color("#10b981"),
+  amber: new Color("#f59e0b"),
   danger: new Color("#f43f5e"),
   trackHex: "#1e293b",
   accentHex: "#6366f1",
@@ -78,6 +79,41 @@ function createBaseWidget() {
   return w;
 }
 
+const CACHE_FILE_NAME = "orbit-widget-cache.json";
+
+function getCachePath() {
+  const fm = FileManager.local();
+  return fm.joinPath(fm.documentsDirectory(), CACHE_FILE_NAME);
+}
+
+function saveCache(summary) {
+  try {
+    const fm = FileManager.local();
+    const payload = { savedAt: Date.now(), summary: summary };
+    fm.writeString(getCachePath(), JSON.stringify(payload));
+  } catch (err) {
+    console.error("Widget cache save failed: " + err);
+  }
+}
+
+function loadCache() {
+  try {
+    const fm = FileManager.local();
+    const path = getCachePath();
+    if (!fm.fileExists(path)) return null;
+    const raw = fm.readString(path);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object" || !parsed.summary) return null;
+    const savedAt = Number(parsed.savedAt);
+    if (!isFinite(savedAt) || savedAt <= 0) return null;
+    return { savedAt: savedAt, summary: parsed.summary };
+  } catch (err) {
+    console.error("Widget cache load failed: " + err);
+    return null;
+  }
+}
+
 function buildErrorWidget(isSmall, badgeText, headingText, detail) {
   const w = createBaseWidget();
   w.url = BASE_URL;
@@ -143,34 +179,9 @@ function addHabitRow(parent, habit, isSmall, isLarge) {
 
   const dotColor = habit.completed_today ? THEME.emerald : accentColor(habit.color);
   const indicatorText = habit.completed_today ? "✓" : "○";
-  const isToggleable = habit.habit_type === "positive" && typeof row.addButton === "function";
-
-  if (isToggleable) {
-    let toggleBtn = null;
-    try {
-      toggleBtn = row.addButton(indicatorText, { id: "toggle:" + habit.id });
-    } catch (err) {
-      console.error("addButton fallback: " + err);
-    }
-    if (toggleBtn) {
-      try {
-        toggleBtn.font = Font.boldSystemFont(indicatorSize);
-        toggleBtn.textColor = dotColor;
-      } catch (styleErr) {
-        console.error("addButton style fallback: " + styleErr);
-      }
-    } else {
-      const indicator = row.addText(indicatorText);
-      indicator.font = Font.boldSystemFont(indicatorSize);
-      indicator.textColor = dotColor;
-      row.url = BASE_URL;
-    }
-  } else {
-    const indicator = row.addText(indicatorText);
-    indicator.font = Font.boldSystemFont(indicatorSize);
-    indicator.textColor = dotColor;
-    row.url = BASE_URL;
-  }
+  const indicator = row.addText(indicatorText);
+  indicator.font = Font.boldSystemFont(indicatorSize);
+  indicator.textColor = dotColor;
 
   row.addSpacer(isLarge ? 8 : isSmall ? 4 : 6);
 
@@ -194,8 +205,9 @@ function addHabitRow(parent, habit, isSmall, isLarge) {
   }
 }
 
-function buildWidget(data, isSmall, isLarge) {
+function buildWidget(data, isSmall, isLarge, cacheMeta) {
   const w = createBaseWidget();
+  w.url = BASE_URL;
   if (isLarge) {
     w.setPadding(18, 18, 16, 18);
   } else {
@@ -216,7 +228,6 @@ function buildWidget(data, isSmall, isLarge) {
   const header = w.addStack();
   header.layoutHorizontally();
   header.centerAlignContent();
-  header.url = BASE_URL;
 
   const brand = header.addText("Orbit");
   brand.font = Font.boldSystemFont(isSmall ? 13 : 15);
@@ -296,21 +307,24 @@ function buildWidget(data, isSmall, isLarge) {
   }
 
   footer.addSpacer();
-  const updatedTime = formatLocalTime(new Date());
-  const updatedLabel = isSmall ? updatedTime : "Updated " + updatedTime;
-  const updatedText = footer.addText(updatedLabel);
-  updatedText.font = Font.systemFont(isSmall ? 8 : 9);
-  updatedText.textColor = THEME.muted;
-  updatedText.lineLimit = 1;
+  const isCached = !!(cacheMeta && isFinite(Number(cacheMeta.savedAt)));
+  if (isCached) {
+    const cachedTime = formatLocalTime(new Date(Number(cacheMeta.savedAt)));
+    const cachedLabel = isSmall ? "C " + cachedTime : "Cached · " + cachedTime;
+    const cachedText = footer.addText(cachedLabel);
+    cachedText.font = Font.systemFont(isSmall ? 8 : 9);
+    cachedText.textColor = THEME.amber;
+    cachedText.lineLimit = 1;
+  } else {
+    const updatedTime = formatLocalTime(new Date());
+    const updatedLabel = isSmall ? updatedTime : "Updated " + updatedTime;
+    const updatedText = footer.addText(updatedLabel);
+    updatedText.font = Font.systemFont(isSmall ? 8 : 9);
+    updatedText.textColor = THEME.muted;
+    updatedText.lineLimit = 1;
+  }
 
   return w;
-}
-
-function extractWidgetActionId(rawAction) {
-  if (!rawAction) return "";
-  if (typeof rawAction === "string") return rawAction;
-  if (typeof rawAction === "object" && rawAction.id) return String(rawAction.id);
-  return "";
 }
 
 const family = config.widgetFamily || "medium";
@@ -318,28 +332,8 @@ const isSmallWidget = family === "small";
 const isLargeWidget = family === "large";
 let widget;
 
-const actionId = extractWidgetActionId(args.widgetAction);
-const toggleMatch = actionId.match(/^toggle:(\d+)$/);
-if (toggleMatch) {
-  const habitId = parseInt(toggleMatch[1], 10);
-  if (habitId > 0) {
-    try {
-      const postReq = new Request(BASE_URL + "/api/logs");
-      postReq.method = "POST";
-      postReq.timeoutInterval = 8;
-      postReq.headers = {
-        "Content-Type": "application/json",
-        "Cache-Control": "no-cache",
-      };
-      postReq.body = JSON.stringify({ habit_id: habitId });
-      await postReq.loadJSON();
-    } catch (err) {
-      console.error("Widget toggle failed: " + err);
-    }
-  }
-}
-
 let summary = null;
+let cacheMeta = null;
 let fetchFailed = false;
 let req = null;
 
@@ -348,21 +342,28 @@ try {
   req.timeoutInterval = 8;
   req.headers = { "Cache-Control": "no-cache", "Pragma": "no-cache" };
   summary = await req.loadJSON();
+  saveCache(summary);
 } catch (err) {
-  fetchFailed = true;
   console.error("Widget fetch failed: " + err);
-  const statusCode =
-    req && req.response && req.response.statusCode ? req.response.statusCode : null;
-  const rawMsg = err && err.message ? err.message : String(err);
-  const detail = statusCode
-    ? "HTTP " + statusCode + " — " + truncateText(rawMsg, 72)
-    : truncateText(rawMsg, 80);
-  widget = buildErrorWidget(isSmallWidget, "OFFLINE", "Cannot reach Orbit", detail);
+  const cached = loadCache();
+  if (cached && cached.summary) {
+    summary = cached.summary;
+    cacheMeta = { savedAt: cached.savedAt };
+  } else {
+    fetchFailed = true;
+    const statusCode =
+      req && req.response && req.response.statusCode ? req.response.statusCode : null;
+    const rawMsg = err && err.message ? err.message : String(err);
+    const detail = statusCode
+      ? "HTTP " + statusCode + " — " + truncateText(rawMsg, 72)
+      : truncateText(rawMsg, 80);
+    widget = buildErrorWidget(isSmallWidget, "OFFLINE", "Cannot reach Orbit", detail);
+  }
 }
 
 if (!fetchFailed) {
   try {
-    widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget);
+    widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget, cacheMeta);
   } catch (err) {
     console.error("Widget render failed: " + err);
     const rawMsg = err && err.message ? err.message : String(err);
