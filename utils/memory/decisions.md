@@ -128,3 +128,20 @@
 - **Decision**:
   - **Historical Threshold Snapshots**: Added `habit_target_history` (`habit_id`, `target_minutes`, `effective_date`, `UNIQUE(habit_id, effective_date)`) with startup backfill in `backend/database.py`, `_upsert_target_history` on `create_habit` / `update_habit`, and per-day `MAX(effective_date) <= day_key` resolution in `GET /api/usage/history` (`TimeEvolutionPoint.target_minutes`, `TimeEvolutionResponse.target_minutes`) rendered via `stepped: 'before'` in `renderTimeEvolutionChart`.
   - **Scroll Isolation & Uncapped Streak Chart**: Added `overscroll-behavior: contain` and unconditional wheel `preventDefault()` on `#matrixScrollContainer` and `#streakChartScrollContainer` (`.orbit-streak-scroll`), and removed the 6-habit slice in `renderStreakComparisonChart` with dynamic height (`items.length > 5 ? max(240, items.length * 44) : 240`).
+
+
+## ADR-021: Remote Access, ARM64 Docker Portability & Scriptable Widget Architecture
+- **Context**: `habit-tracking` runs via Docker Compose on an Ubuntu PC today and will later migrate to a Raspberry Pi (`linux/arm64`) with private HTTPS remote access over 5G/Wi-Fi via Tailscale Serve and an iPhone 12 Scriptable 1.8+ widget.
+- **Decision**:
+  - Parameterize `docker-compose.yml` via `.env` (`.env.example` template) for `HOST_PORT`, `DATA_DIR`, `DB_PATH`, `TZ`, `PUID`/`PGID` while keeping loopback-only binding (`127.0.0.1:${HOST_PORT:-8000}:8000`) and multi-arch `python:3.12-slim` in `Dockerfile`.
+  - Expose remotely via `tailscale serve --bg --https=<port> http://127.0.0.1:<port>` with zero open router ports (host `tailscale` install deferred to user confirmation).
+  - Keep desktop web UI on relative `/api/...` paths and preserve Chrome MV3 `extension/` compatibility; support optional Tailscale `.ts.net` origins in CORS (I2).
+  - Provide a lightweight read-only `GET /api/widget/summary` endpoint (I3) consumed by `mobile/scriptable/habit-widget.js` with a single `BASE_URL` constant (I4).
+
+
+## ADR-022: Retire Chrome MV3 Extension & Define Flat Widget Summary Contract
+- **Context**: With iPhone 12 access moving to the Safari PWA + Scriptable 1.8+ widget over Tailscale Serve, maintaining `extension/` and permitting `chrome-extension://` CORS origins adds dead weight and attack surface.
+- **Decision**:
+  - Delete `extension/` and remove `chrome-extension://` from `DEFAULT_CORS_ORIGIN_REGEX` in `backend/main.py`, `.env.example`, and `.gemini/hooks/verify-iteration.sh`.
+  - Expose read-only `GET /api/widget/summary` (`today`, `limit` 1..10 default 6) returning flat `WidgetSummaryResponse` JSON (`date`, `today_completed`, `today_total`, `today_pct`, `remaining_count`, `top_streak`, `top_streak_habit`, `habits` sorted incomplete-first, `-current_streak`, `id ASC`).
+  - Keep the harness lean (reuse `remote-mobile-deploy` skill and enforce payload shape in `tests/test_api.py` rather than adding a new hook or skill).

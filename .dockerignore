@@ -6,7 +6,11 @@ __pycache__/
 *.db
 *.db-wal
 *.db-shm
+.env
+.env.*
 extension/
+mobile/
 out/
 .agents/
+.gemini/
 utils/

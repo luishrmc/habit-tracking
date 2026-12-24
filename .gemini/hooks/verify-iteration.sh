@@ -70,7 +70,7 @@ if match and 'data-lucide="x"' in match.group(0):
     print("[FAIL][verify-iteration] Found forbidden X marker in renderDurationDayCell in matrix.js", file=sys.stderr)
     sys.exit(1)
 
-for folder in ("frontend", "extension"):
+for folder in ("frontend",):
     for path in Path(folder).rglob("*"):
         if path.suffix in {".html", ".js", ".css"}:
             txt = path.read_text(errors="ignore")
@@ -85,7 +85,7 @@ for inp in re.finditer(r"<input\b([^>]*)>", html_text):
         sys.exit(1)
 
 # Reject light/white button backgrounds on button/segmented-control rules in CSS/HTML
-for css_path in (Path("frontend/styles.css"), Path("extension/popup.css")):
+for css_path in (Path("frontend/styles.css"),):
     if css_path.exists():
         ctxt = css_path.read_text()
         for rule in re.finditer(r"([^{}]+)\{([^}]*)\}", ctxt):

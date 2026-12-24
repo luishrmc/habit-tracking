@@ -60,7 +60,7 @@
         "utils/memory/decisions.md",
         "utils/memory/handoff/*"
       ],
-      "skills": ["kickoff-grill", "session-resume", "memory-protocol"]
+      "skills": ["kickoff-grill", "session-resume", "memory-protocol", "remote-mobile-deploy"]
     },
     {
       "name": "backend-agent",

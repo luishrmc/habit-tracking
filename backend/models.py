@@ -618,3 +618,28 @@ class PomodoroStateResponse(BaseModel):
     sound_enabled: bool = True
     server_now_ts: int
     focus_habits: list[FocusHabitSummary] = Field(default_factory=list)
+
+
+class WidgetHabitItem(BaseModel):
+    """Compact habit entry for the read-only Scriptable home-screen widget."""
+
+    id: int
+    name: str
+    emoji: str
+    color: str
+    habit_type: Literal["positive", "limit", "focus_timer"]
+    completed_today: bool
+    current_streak: int
+
+
+class WidgetSummaryResponse(BaseModel):
+    """Lightweight read-only daily summary for the iPhone Scriptable widget."""
+
+    date: str
+    today_completed: int
+    today_total: int
+    today_pct: int
+    remaining_count: int
+    top_streak: int
+    top_streak_habit: str
+    habits: list[WidgetHabitItem]

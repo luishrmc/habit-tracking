@@ -1,26 +1,21 @@
 {
-  "iteration_id": "iter-2026-11-28-07",
-  "goal": "Strict scroll isolation in Monthly Check-In Board, scrollable wheel-isolated Streak Momentum chart (>5 habits), and historical threshold persistence (habit_target_history + stepped reference line)",
+  "iteration_id": "iter-2026-12-24-03",
+  "goal": "M5/I3: Read-only GET /api/widget/summary endpoint + retire Chrome MV3 extension via multi-agent loop",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-11-28-07",
+      "iteration_id": "iter-2026-12-24-03",
       "status": "completed",
-      "summary": "Audited matrixScrollContainer wheel/CSS, streakComparisonChart horizontal bar layout, and habit_target_history persistence; wrote scoped contract to utils/plan/current-iteration.md."
-    },
-    "ui-design-architect": {
-      "iteration_id": "iter-2026-11-28-07",
-      "status": "completed",
-      "summary": "Added strict overscroll-behavior/wheel isolation on #matrixScrollContainer and #streakChartScrollContainer, styled .orbit-streak-scroll using --orbit-* tokens, removed 6-habit cap in renderStreakComparisonChart with dynamic wrapper height + resize(), and added per-date stepped: 'before' threshold line in renderTimeEvolutionChart."
+      "summary": "Defined flat deterministic WidgetSummaryResponse contract (today, limit 1..10), skipped redundant skill/hook in favor of pytest contract assertions, audited extension/ cleanup."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-11-28-07",
+      "iteration_id": "iter-2026-12-24-03",
       "status": "completed",
-      "summary": "Added habit_target_history table/index and startup backfill in backend/database.py, target_minutes fields on TimeEvolutionPoint/TimeEvolutionResponse in backend/models.py, _upsert_target_history + per-date threshold resolution in GET /api/usage/history in backend/main.py, test_habit_target_history_snapshots_and_backfill in tests/test_api.py, and ADR-020 in utils/memory/decisions.md. Verified 31/31 pytest tests passing."
+      "summary": "Added WidgetHabitItem/WidgetSummaryResponse and GET /api/widget/summary, retired extension/, removed chrome-extension:// from DEFAULT_CORS_ORIGIN_REGEX, updated verify-iteration.sh and docs."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-11-28-07",
+      "iteration_id": "iter-2026-12-24-03",
       "status": "completed",
-      "summary": "Verified git diff against utils/plan/current-iteration.md, refreshed memory_check.py digests, and confirmed 31/31 pytest tests and design_audit_gate.py pass."
+      "summary": "test-runner-agent verified 35/35 pytest + verify-iteration.sh exit 0; critic-agent caught leftover extension/ refs in GEMINI.md (now fixed) and approved GET /api/widget/summary & CORS regex."
     }
   }
 }

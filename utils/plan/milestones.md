@@ -30,3 +30,11 @@
 ## M4: Docker Packaging (Complete)
 - [x] Author `.dockerignore`, `Dockerfile`, and `docker-compose.yml` with volume-mounted `DB_PATH`, local timezone mounts, `UID:GID` mapping, and healthcheck (`ADR-012`)
 - [x] Support `/?view=mini` standalone Pomodoro desktop window mode and document Chrome extension + Docker setup in `README.md`
+
+
+## M5: Remote Access, ARM64 Docker Portability & Scriptable Widget (`ADR-021`, Active)
+- [x] **I1 — Host/Docker Readiness**: Multi-arch `Dockerfile`, `.env.example`, `.dockerignore` hygiene, parameterized loopback `docker-compose.yml`, SQLite volume safety (live container rebuild & `/data/habits.db` writable check verified).
+- [x] **I2 — URL & CORS Portability**: Verified relative API paths (`frontend/js/config.js`, `frontend/js/api.js`, `manifest.webmanifest`), added strictly anchored `CORS_ORIGIN_REGEX` support in `backend/main.py`, preserved `extension/` compatibility, and added CORS tests in `tests/test_api.py`.
+- [x] **I3 — Read-Only Widget Endpoint & Extension Retirement**: Added flat `GET /api/widget/summary` (`WidgetSummaryResponse`) in `backend/main.py` + `backend/models.py`, retired `extension/` and `chrome-extension://` CORS (`ADR-022`), and added contract tests in `tests/test_api.py` (35/35 passing).
+- [ ] **I4 — Scriptable Client Starter**: `mobile/scriptable/habit-widget.js` with single top-level `BASE_URL`, progress bar, and tap-to-open URL.
+- [ ] **I5 — End-to-End Verification**: Tailscale Serve check, `pytest`, Docker rebuild, and `.gemini/hooks/verify-iteration.sh`.

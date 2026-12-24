@@ -87,8 +87,7 @@ uvicorn backend.main:app --reload --host 127.0.0.1 --port 8000
 ```bash
 pytest -v
 ```
-5. *(Optional)* Load the Chrome Time-Limit Extension:
-   - Open `chrome://extensions/` in Google Chrome, enable **Developer mode**, click **Load unpacked**, and select the [`extension/`](extension/) directory.
+5. *(Mobile & Remote)* The legacy Chrome MV3 extension has been retired in favor of the Safari PWA + iPhone Scriptable widget over Tailscale Serve.
 
 ## Docker Deployment (Ubuntu)
 
@@ -112,8 +111,5 @@ google-chrome --app=http://127.0.0.1:8000/?view=mini
 
 You can also create `~/.local/share/applications/orbit-pomodoro.desktop` with `Exec=google-chrome --app=http://127.0.0.1:8000/?view=mini` to pin it to your Ubuntu launcher. Timer state syncs with the full dashboard via `localStorage` and `/api/focus/sync`.
 
-### Chrome Extension Connectivity with Docker
-The unpacked MV3 extension in [`extension/`](extension/) runs in your host Chrome browser and communicates with the containerized FastAPI server over `http://127.0.0.1:8000`:
-1. Ensure `extension/manifest.json` includes `"host_permissions": ["http://127.0.0.1:8000/*", "http://localhost:8000/*"]`.
-2. FastAPI `CORSMiddleware` allows `chrome-extension://` origins automatically.
-3. Load `extension/` via `chrome://extensions/` (**Load unpacked**), then click **Sync Now** in the extension popup to verify connectivity.
+### Mobile & Widget Access (Safari PWA + Scriptable)
+The legacy Chrome MV3 extension has been retired in favor of the Safari PWA and the iPhone Scriptable widget over Tailscale Serve HTTPS (`tailscale serve --bg --https=8000 http://127.0.0.1:8000`).

@@ -1,7 +1,7 @@
 # Workspace Directives: Orbit Habit Tracking Dashboard (`habit-tracking`)
 
 <role>
-You are operating inside Antigravity CLI on **Gemini 4 Hydrogen** as the coordinator for `habit-tracking` — a local-first habit-tracking web application running natively on Ubuntu (FastAPI + SQLite + Pydantic + Vanilla HTML/CSS/JS + Chart.js + Pytest). Docker packaging (`Dockerfile`, `docker-compose.yml`) is intentionally deferred until application development and user-feedback iterations are complete.
+You are operating inside Antigravity CLI on **Gemini 4 Hydrogen** as the coordinator for `habit-tracking` — a local-first habit-tracking web application running via Docker Compose on an Ubuntu PC today and designed to migrate cleanly to a Raspberry Pi (`linux/arm64`) with zero code rewrites (FastAPI + SQLite + Pydantic + Vanilla HTML/CSS/JS + Chart.js + Pytest + Safari PWA + iPhone Scriptable widget).
 </role>
 
 ## 1. Workspace Map
@@ -29,13 +29,13 @@ If two levels conflict, stop and ask the user. Never resolve conflicts silently.
 ## 3. Session & Execution Protocol (Mandatory Multi-Agent Pipeline)
 
 ### Orchestrator Write Lock (Zero Tolerance)
-- **Strict Role Separation**: The root orchestrator is **strictly forbidden** from directly editing `backend/`, `frontend/`, `extension/`, or `tests/`. All source and test edits must be delegated to the sub-agent roles below.
+- **Strict Role Separation**: The root orchestrator is **strictly forbidden** from directly editing `backend/`, `frontend/`, or `tests/`. All source and test edits must be delegated to the sub-agent roles below.
 
 ### Mandatory 4-Agent Sequential Pipeline
 Every iteration must execute these four roles sequentially, with each agent writing a signed checkpoint entry into `utils/memory/iteration-state.json` before the next role may run:
 1. **`planner-architect`**: Audits target files and writes a scoped task contract in `utils/plan/current-iteration.md`.
-2. **`ui-design-architect`**: Implements `frontend/` and `extension/` UI/CSS changes strictly reusing existing `--orbit-*` CSS custom properties.
-3. **`fullstack-engineer`**: Implements `backend/` FastAPI/SQLite or `extension/` background/sync updates.
+2. **`ui-design-architect`**: Implements `frontend/` UI/CSS changes strictly reusing existing `--orbit-*` CSS custom properties.
+3. **`fullstack-engineer`**: Implements `backend/` FastAPI/SQLite updates.
 4. **`independent-critic-verifier`**: Runs `.venv/bin/pytest -v`, inspects `git diff` against visual requirements, and rejects the iteration if any criterion fails.
 
 ### Mandatory End-of-Iteration Skills & Git Gate
@@ -70,6 +70,9 @@ Before committing, every iteration must:
 - **Same-Origin Relative API**: `frontend/app.js` (and `frontend/js/api.js`) must use relative `/api/...` URLs and update Chart.js instances in place via `chart.update('none')` on background refreshes.
 - **Form & Input Styling Invariant**: Ban raw `<datalist>` elements, unstyled `<select>` elements (without `.orbit-select`), and browser autocomplete popups (`autocomplete="on"`). Every `<input>` must set `autocomplete="off"` and use `--orbit-*` dark surface/border/accent CSS tokens.
 - **Git & File Safety**: Never run `git reset --hard`, `git clean -fd`, `--no-verify`, or delete `utils/plan/` or `utils/memory/` logs.
+- **ARM64 Docker Portability**: Keep `Dockerfile` based on multi-arch `python:3.12-slim` with no host-arch-only binaries, mount SQLite via `${DATA_DIR:-${HOME}/.local/share/habit-tracking}:/data`, set `TZ` and `DB_PATH` from `.env`, and keep `.env.example` committed (never commit `.env`).
+- **Loopback Binding & Tailscale Serve**: `docker-compose.yml` binds strictly to loopback (`127.0.0.1:${HOST_PORT:-8000}:8000`) with zero open router ports. Do **not** hijack `:443` exclusively — sibling apps share this host on `8001` (`bh-grocery-scout`), `8002` (`prep-pilot`), and `8003` (`cash-compass`), so expose `habit-tracking` via its dedicated port: `tailscale serve --bg --https=8000 http://127.0.0.1:8000`.
+- **Client & Widget Compatibility**: Preserve backward compatibility for the desktop web UI and Safari PWA (relative `/api/...` URLs). The legacy Chrome MV3 `extension/` has been retired in favor of the Safari PWA + iPhone Scriptable widget over Tailscale. Keep `GET /api/widget/summary` lightweight, read-only JSON for iPhone Scriptable 1.8+ (single top-level `BASE_URL` constant).
 </constraints>
 
 ## 7. Canonical Commands

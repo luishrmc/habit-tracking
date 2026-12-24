@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import sqlite3
 import time
 from contextlib import asynccontextmanager
@@ -42,6 +43,8 @@ from backend.models import (
     UsageSyncHabitStatus,
     UsageSyncRequest,
     UsageSyncResponse,
+    WidgetHabitItem,
+    WidgetSummaryResponse,
     calculate_focus_streaks,
     calculate_limit_streaks,
     calculate_streaks,
@@ -74,9 +77,21 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+DEFAULT_CORS_ORIGIN_REGEX = (
+    r"^(?:http://(?:[a-z0-9-]+\.)?localhost(?::\d+)?"
+    r"|http://127\.0\.0\.1(?::\d+)?)$"
+)
+
+
+def build_cors_origin_regex() -> str:
+    """Return strictly anchored CORS origin regex, allowing optional env override."""
+    override = os.getenv("CORS_ORIGIN_REGEX", "").strip()
+    return override if override else DEFAULT_CORS_ORIGIN_REGEX
+
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origin_regex=r"(chrome-extension://.*|http://([a-z0-9-]+\.)?localhost(:\d+)?|http://127\.0\.0\.1(:\d+)?)",
+    allow_origin_regex=build_cors_origin_regex(),
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -1516,6 +1531,93 @@ def reset_pomodoro(
     conn.commit()
     row = conn.execute("SELECT * FROM pomodoro_state WHERE id = 1").fetchone()  # type: ignore[assignment]
     return _build_pomodoro_response(row, focus_rows, today_map, now_ms)
+
+
+@app.get("/api/widget/summary", response_model=WidgetSummaryResponse)
+def get_widget_summary(
+    today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
+    limit: int = Query(default=6, ge=1, le=10, description="Max habits to return"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> WidgetSummaryResponse:
+    """Return a lightweight read-only daily summary for the Scriptable widget."""
+    today_key, ref_date = _parse_today_param(today)
+    all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
+    habit_ids = [h["id"] for h in all_habits]
+    usage_map = _fetch_usage_by_habit(conn, habit_ids)
+    focus_map = _fetch_focus_by_habit(conn, habit_ids)
+
+    items: list[WidgetHabitItem] = []
+    today_completed = 0
+    top_streak = 0
+    top_streak_habit = ""
+
+    for row in all_habits:
+        hid = row["id"]
+        usage = usage_map.get(hid, {})
+        focus = focus_map.get(hid, {})
+        dates = all_logs.get(hid, set())
+
+        if row["habit_type"] == "limit" and row["max_minutes_per_day"]:
+            completed_dates = set(
+                evaluate_limit_completed_dates(
+                    usage,
+                    row["max_minutes_per_day"],
+                    row["created_at"],
+                    [ref_date],  # type: ignore[list-item]
+                    ref_date,  # type: ignore[arg-type]
+                )
+            )
+        elif row["habit_type"] == "focus_timer" and row["target_minutes_per_day"]:
+            completed_dates = evaluate_focus_completed_dates(
+                focus,
+                row["target_minutes_per_day"],
+            )
+        else:
+            completed_dates = dates
+
+        completed_today = today_key in completed_dates
+        if completed_today:
+            today_completed += 1
+
+        streaks = _compute_habit_streaks(
+            row,
+            dates,
+            usage,
+            ref_date,  # type: ignore[arg-type]
+            focus,
+        )
+        if streaks.current > top_streak:
+            top_streak = streaks.current
+            top_streak_habit = f"{row['emoji']} {row['name']}"
+
+        items.append(
+            WidgetHabitItem(
+                id=int(hid),
+                name=row["name"],
+                emoji=row["emoji"],
+                color=row["color"],
+                habit_type=row["habit_type"],
+                completed_today=completed_today,
+                current_streak=streaks.current,
+            )
+        )
+
+    today_total = len(all_habits)
+    today_pct = round((today_completed / today_total) * 100) if today_total > 0 else 0
+    remaining_count = today_total - today_completed
+
+    items.sort(key=lambda item: (item.completed_today, -item.current_streak, item.id))
+
+    return WidgetSummaryResponse(
+        date=today_key,
+        today_completed=today_completed,
+        today_total=today_total,
+        today_pct=today_pct,
+        remaining_count=remaining_count,
+        top_streak=top_streak,
+        top_streak_habit=top_streak_habit,
+        habits=items[:limit],
+    )
 
 
 @app.post("/api/seed")

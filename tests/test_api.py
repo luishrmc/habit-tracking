@@ -305,7 +305,7 @@ def test_limit_habit_usage_sync_cors_and_breach(client: TestClient) -> None:
     )
     assert manual.status_code == 400
 
-    # CORS preflight allows chrome-extension:// origins.
+    # Legacy chrome-extension:// origins are rejected by default CORS policy.
     cors = client.options(
         "/api/usage/sync",
         headers={
@@ -313,8 +313,7 @@ def test_limit_habit_usage_sync_cors_and_breach(client: TestClient) -> None:
             "Access-Control-Request-Method": "POST",
         },
     )
-    assert cors.status_code == 200
-    assert cors.headers.get("access-control-allow-origin") == "chrome-extension://abcdefghijklmnop"
+    assert cors.headers.get("access-control-allow-origin") is None
 
     # Tracked domains endpoint lists the active limit habit.
     tracked = client.get("/api/usage/tracked-domains", params={"today": "2026-11-28"}).json()
@@ -759,3 +758,252 @@ def test_habit_target_history_snapshots_and_backfill(client: TestClient) -> None
         assert rows[0]["effective_date"] == "2026-11-20"
     finally:
         conn.close()
+
+
+def test_cors_origin_regex_defaults_and_tailscale_env(
+    client: TestClient, monkeypatch
+) -> None:
+    """CORS preserves localhost defaults, rejects extension/untrusted origins, and honors env override."""
+    import re
+
+    from fastapi import FastAPI
+    from fastapi.middleware.cors import CORSMiddleware
+
+    from backend.main import build_cors_origin_regex
+
+    # Default app allows loopback and .localhost origins.
+    for origin in (
+        "http://127.0.0.1:8000",
+        "http://habit-orbit.localhost:8000",
+    ):
+        resp = client.options(
+            "/api/health",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert resp.headers.get("access-control-allow-origin") == origin
+
+    # Default app rejects legacy chrome-extension://, untrusted external origins, and spoofed .ts.net prefixes.
+    for bad_origin in (
+        "chrome-extension://abcdefghijklmnop",
+        "https://evil.example.com",
+        "https://g15.tail41ba90.ts.net.evil.com",
+    ):
+        resp = client.options(
+            "/api/health",
+            headers={
+                "Origin": bad_origin,
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert resp.headers.get("access-control-allow-origin") is None
+
+    # Strictly anchored env override permits the configured Tailscale HTTPS origin only.
+    tailscale_regex = (
+        r"^(?:http://(?:[a-z0-9-]+\.)?localhost(?::\d+)?"
+        r"|http://127\.0\.0\.1(?::\d+)?"
+        r"|https://[a-z0-9-]+\.[a-z0-9-]+\.ts\.net(?::\d+)?)$"
+    )
+    monkeypatch.setenv("CORS_ORIGIN_REGEX", tailscale_regex)
+    pattern = build_cors_origin_regex()
+    assert pattern == tailscale_regex
+    assert re.fullmatch(pattern, "https://g15.tail41ba90.ts.net:8000") is not None
+    assert re.fullmatch(pattern, "chrome-extension://abcdefghijklmnop") is None
+    assert re.fullmatch(pattern, "https://g15.tail41ba90.ts.net.evil.com") is None
+    assert re.fullmatch(pattern, "http://g15.tail41ba90.ts.net:8000") is None
+
+    temp_app = FastAPI()
+    temp_app.add_middleware(
+        CORSMiddleware,
+        allow_origin_regex=pattern,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+
+    @temp_app.get("/api/health")
+    def _health() -> dict[str, str]:
+        return {"status": "ok"}
+
+    temp_client = TestClient(temp_app)
+    ok = temp_client.options(
+        "/api/health",
+        headers={
+            "Origin": "https://g15.tail41ba90.ts.net:8000",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert ok.headers.get("access-control-allow-origin") == "https://g15.tail41ba90.ts.net:8000"
+    blocked = temp_client.options(
+        "/api/health",
+        headers={
+            "Origin": "https://evil.example.com",
+            "Access-Control-Request-Method": "GET",
+        },
+    )
+    assert blocked.headers.get("access-control-allow-origin") is None
+
+
+def test_widget_summary_empty_db(client: TestClient) -> None:
+    """GET /api/widget/summary returns zeroed flat JSON on an empty database."""
+    resp = client.get("/api/widget/summary", params={"today": "2026-11-28"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert set(data.keys()) == {
+        "date",
+        "today_completed",
+        "today_total",
+        "today_pct",
+        "remaining_count",
+        "top_streak",
+        "top_streak_habit",
+        "habits",
+    }
+    assert data == {
+        "date": "2026-11-28",
+        "today_completed": 0,
+        "today_total": 0,
+        "today_pct": 0,
+        "remaining_count": 0,
+        "top_streak": 0,
+        "top_streak_habit": "",
+        "habits": [],
+    }
+
+
+def test_widget_summary_mixed_types_ordering_archive_and_limit(client: TestClient) -> None:
+    """Widget summary handles positive/limit/focus_timer, excludes archived, orders deterministically, and truncates."""
+    today = "2026-11-28"
+
+    # Positive habit A: incomplete today, streak=0 (lower id)
+    pos_a = client.post(
+        "/api/habits",
+        params={"today": "2026-11-25"},
+        json={"name": "Stretch", "emoji": "🧘", "color": "emerald"},
+    ).json()["id"]
+
+    # Positive habit B: incomplete today, streak=2 via yesterday grace period (completed 26 & 27)
+    pos_b = client.post(
+        "/api/habits",
+        params={"today": "2026-11-25"},
+        json={"name": "Read", "emoji": "📚", "color": "indigo"},
+    ).json()["id"]
+    for d in ("2026-11-26", "2026-11-27"):
+        client.post("/api/logs", json={"habit_id": pos_b, "completed_date": d, "today": today})
+
+    # Positive habit C: incomplete today, streak=0 (higher id than pos_a -> after pos_a)
+    pos_c = client.post(
+        "/api/habits",
+        params={"today": "2026-11-25"},
+        json={"name": "Walk", "emoji": "🚶", "color": "sky"},
+    ).json()["id"]
+
+    # Limit habit: created 2026-11-26, within budget today -> completed_today=True, streak=3
+    lim_id = client.post(
+        "/api/habits",
+        json={
+            "name": "YouTube Cap",
+            "emoji": "📵",
+            "color": "rose",
+            "habit_type": "limit",
+            "max_minutes_per_day": 30,
+            "tracked_domains": ["youtube.com"],
+        },
+    ).json()["id"]
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE habits SET created_at = ? WHERE id = ?",
+            ("2026-11-26T09:00:00", lim_id),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Focus timer habit: completed today (60/60m) -> completed_today=True, streak=1
+    foc_id = client.post(
+        "/api/habits",
+        params={"today": "2026-11-26"},
+        json={
+            "name": "Deep Work",
+            "emoji": "⏱️",
+            "color": "amber",
+            "habit_type": "focus_timer",
+            "target_minutes_per_day": 60,
+        },
+    ).json()["id"]
+    client.post(
+        "/api/focus/sync",
+        json={"habit_id": foc_id, "date": today, "delta_seconds": 3600, "today": today},
+    )
+
+    # Archived habit with long streak must be excluded from counts, top_streak, and habits.
+    arch_id = client.post(
+        "/api/habits",
+        params={"today": "2026-11-20"},
+        json={"name": "Old Habit", "emoji": "📦", "color": "indigo"},
+    ).json()["id"]
+    for d in ("2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-28"):
+        client.post("/api/logs", json={"habit_id": arch_id, "completed_date": d, "today": today})
+    assert client.delete(f"/api/habits/{arch_id}").status_code == 200
+
+    # Full summary (default limit=6 returns all 5 active habits)
+    resp = client.get("/api/widget/summary", params={"today": today})
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert isinstance(data["date"], str)
+    assert isinstance(data["today_completed"], int)
+    assert isinstance(data["today_total"], int)
+    assert isinstance(data["today_pct"], int)
+    assert isinstance(data["remaining_count"], int)
+    assert isinstance(data["top_streak"], int)
+    assert isinstance(data["top_streak_habit"], str)
+    assert isinstance(data["habits"], list)
+
+    assert data["date"] == today
+    assert data["today_total"] == 5
+    assert data["today_completed"] == 2
+    assert data["today_pct"] == 40
+    assert data["remaining_count"] == 3
+    assert data["top_streak"] == 3
+    assert data["top_streak_habit"] == "📵 YouTube Cap"
+
+    # Deterministic order: incomplete first (by -streak, then id ASC), then completed (by -streak, then id ASC)
+    assert [h["id"] for h in data["habits"]] == [pos_b, pos_a, pos_c, lim_id, foc_id]
+
+    for item in data["habits"]:
+        assert set(item.keys()) == {
+            "id",
+            "name",
+            "emoji",
+            "color",
+            "habit_type",
+            "completed_today",
+            "current_streak",
+        }
+        assert isinstance(item["id"], int)
+        assert isinstance(item["name"], str)
+        assert isinstance(item["emoji"], str)
+        assert isinstance(item["color"], str)
+        assert item["habit_type"] in {"positive", "limit", "focus_timer"}
+        assert isinstance(item["completed_today"], bool)
+        assert isinstance(item["current_streak"], int)
+
+    # limit truncates habits list only; aggregates still reflect all 5 active habits.
+    limited = client.get("/api/widget/summary", params={"today": today, "limit": 2}).json()
+    assert limited["today_total"] == 5
+    assert limited["today_completed"] == 2
+    assert limited["remaining_count"] == 3
+    assert limited["top_streak"] == 3
+    assert limited["top_streak_habit"] == "📵 YouTube Cap"
+    assert [h["id"] for h in limited["habits"]] == [pos_b, pos_a]
+
+
+def test_widget_summary_validation(client: TestClient) -> None:
+    """Widget summary enforces limit bounds (1..10) and valid YYYY-MM-DD today."""
+    assert client.get("/api/widget/summary", params={"limit": 0}).status_code == 422
+    assert client.get("/api/widget/summary", params={"limit": 11}).status_code == 422
+    assert client.get("/api/widget/summary", params={"today": "not-a-date"}).status_code == 400
