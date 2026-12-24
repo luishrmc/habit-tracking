@@ -78,7 +78,7 @@ function createBaseWidget() {
   return w;
 }
 
-function buildErrorWidget(isSmall, message) {
+function buildErrorWidget(isSmall, badgeText, headingText, detail) {
   const w = createBaseWidget();
   w.url = BASE_URL;
   w.setPadding(isSmall ? 12 : 14, isSmall ? 12 : 16, isSmall ? 12 : 14, isSmall ? 12 : 16);
@@ -90,13 +90,13 @@ function buildErrorWidget(isSmall, message) {
   title.font = Font.boldSystemFont(isSmall ? 13 : 15);
   title.textColor = THEME.text;
   header.addSpacer();
-  const badge = header.addText("OFFLINE");
+  const badge = header.addText(badgeText || "OFFLINE");
   badge.font = Font.boldSystemFont(9);
   badge.textColor = THEME.danger;
 
   w.addSpacer(isSmall ? 6 : 8);
 
-  const statusText = w.addText("Cannot reach Orbit");
+  const statusText = w.addText(headingText || "Cannot reach Orbit");
   statusText.font = Font.semiboldSystemFont(isSmall ? 12 : 13);
   statusText.textColor = THEME.text;
 
@@ -110,7 +110,7 @@ function buildErrorWidget(isSmall, message) {
   w.addSpacer(isSmall ? 6 : 8);
 
   const hint = w.addText(
-    message || "Check that Tailscale is connected on 5G/Wi-Fi and the Orbit server is running."
+    detail || "Check that Tailscale is connected on 5G/Wi-Fi and the Orbit server is running."
   );
   hint.font = Font.systemFont(isSmall ? 9 : 10);
   hint.textColor = THEME.muted;
@@ -146,10 +146,25 @@ function addHabitRow(parent, habit, isSmall, isLarge) {
   const isToggleable = habit.habit_type === "positive" && typeof row.addButton === "function";
 
   if (isToggleable) {
-    const toggleBtn = row.addButton(indicatorText);
-    toggleBtn.action = "toggle:" + habit.id;
-    toggleBtn.font = Font.boldSystemFont(indicatorSize);
-    toggleBtn.textColor = dotColor;
+    let toggleBtn = null;
+    try {
+      toggleBtn = row.addButton(indicatorText, { id: "toggle:" + habit.id });
+    } catch (err) {
+      console.error("addButton fallback: " + err);
+    }
+    if (toggleBtn) {
+      try {
+        toggleBtn.font = Font.boldSystemFont(indicatorSize);
+        toggleBtn.textColor = dotColor;
+      } catch (styleErr) {
+        console.error("addButton style fallback: " + styleErr);
+      }
+    } else {
+      const indicator = row.addText(indicatorText);
+      indicator.font = Font.boldSystemFont(indicatorSize);
+      indicator.textColor = dotColor;
+      row.url = BASE_URL;
+    }
   } else {
     const indicator = row.addText(indicatorText);
     indicator.font = Font.boldSystemFont(indicatorSize);
@@ -291,14 +306,23 @@ function buildWidget(data, isSmall, isLarge) {
   return w;
 }
 
+function extractWidgetActionId(rawAction) {
+  if (!rawAction) return "";
+  if (typeof rawAction === "string") return rawAction;
+  if (typeof rawAction === "object" && rawAction.id) return String(rawAction.id);
+  return "";
+}
+
 const family = config.widgetFamily || "medium";
 const isSmallWidget = family === "small";
 const isLargeWidget = family === "large";
 let widget;
 
-if (args.widgetAction && String(args.widgetAction).startsWith("toggle:")) {
-  const habitId = parseInt(String(args.widgetAction).slice("toggle:".length), 10);
-  if (Number.isInteger(habitId) && habitId > 0) {
+const actionId = extractWidgetActionId(args.widgetAction);
+const toggleMatch = actionId.match(/^toggle:(\d+)$/);
+if (toggleMatch) {
+  const habitId = parseInt(toggleMatch[1], 10);
+  if (habitId > 0) {
     try {
       const postReq = new Request(BASE_URL + "/api/logs");
       postReq.method = "POST";
@@ -315,17 +339,40 @@ if (args.widgetAction && String(args.widgetAction).startsWith("toggle:")) {
   }
 }
 
+let summary = null;
+let fetchFailed = false;
+let req = null;
+
 try {
-  const req = new Request(BASE_URL + "/api/widget/summary?_t=" + Date.now());
+  req = new Request(BASE_URL + "/api/widget/summary?_t=" + Date.now());
   req.timeoutInterval = 8;
   req.headers = { "Cache-Control": "no-cache", "Pragma": "no-cache" };
-  const summary = await req.loadJSON();
-  widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget);
+  summary = await req.loadJSON();
 } catch (err) {
-  widget = buildErrorWidget(
-    isSmallWidget,
-    "Check Tailscale on 5G/Wi-Fi and verify Orbit is running."
-  );
+  fetchFailed = true;
+  console.error("Widget fetch failed: " + err);
+  const statusCode =
+    req && req.response && req.response.statusCode ? req.response.statusCode : null;
+  const rawMsg = err && err.message ? err.message : String(err);
+  const detail = statusCode
+    ? "HTTP " + statusCode + " — " + truncateText(rawMsg, 72)
+    : truncateText(rawMsg, 80);
+  widget = buildErrorWidget(isSmallWidget, "OFFLINE", "Cannot reach Orbit", detail);
+}
+
+if (!fetchFailed) {
+  try {
+    widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget);
+  } catch (err) {
+    console.error("Widget render failed: " + err);
+    const rawMsg = err && err.message ? err.message : String(err);
+    widget = buildErrorWidget(
+      isSmallWidget,
+      "RENDER ERROR",
+      "Widget UI error",
+      truncateText(rawMsg, 80)
+    );
+  }
 }
 
 if (config.runsInWidget) {

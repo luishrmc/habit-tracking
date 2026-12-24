@@ -1,26 +1,21 @@
 {
-  "iteration_id": "iter-2026-12-24-06",
-  "goal": "M5/I6: Fix stale widget caching, add interactive Scriptable 1.8+ habit toggles, Large widget spacing, and mobile header wrap",
+  "iteration_id": "iter-2026-12-24-06b",
+  "goal": "M5/I6 Patch: Split network vs render try/catch, fix Scriptable 1.8+ addButton(title, { id }) & args.widgetAction.id, diagnostic error cards",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-24-06",
+      "iteration_id": "iter-2026-12-24-06b",
       "status": "completed",
-      "summary": "Diagnosed Bug 1 from live curl (4/6 backend vs 0/6 widget) + screenshots; designed no-store headers, optional completed_date on POST /api/logs, Scriptable addButton/widgetAction toggle, Large spacing, and mobile header wrap."
+      "summary": "Proved live curl -si with ?_t= returns HTTP/2 200 (4/6, 67%); diagnosed shared try/catch masking row.addButton/UI errors as OFFLINE and mismatched Scriptable addButton(title, { id }) signature."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-24-06",
+      "iteration_id": "iter-2026-12-24-06b",
       "status": "completed",
-      "summary": "Updated mobile/scriptable/habit-widget.js (freshness, interactive toggle, Large spacing), mobile/scriptable/README.md, and responsive mobile header wrap in frontend/index.html."
-    },
-    "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-24-06",
-      "status": "completed",
-      "summary": "Added Cache-Control: no-store headers to GET /api/widget/summary and optional completed_date defaulting to local TZ date on POST /api/logs."
+      "summary": "Split network vs render try/catch, parameterized diagnostic buildErrorWidget (OFFLINE vs RENDER ERROR), added extractWidgetActionId (object+string safe) and strict /^toggle:(\\d+)$/, guarded addButton(title, { id }) + style fallback."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-24-06",
+      "iteration_id": "iter-2026-12-24-06b",
       "status": "completed",
-      "summary": "test-runner-agent verified node --check, live HTTPS no-store headers + 4/6 payload, and 36/36 pytest; critic-agent returned APPROVE with zero required fixes."
+      "summary": "test-runner-agent passed node --check, 4-scenario Node smoke test, and verify-iteration.sh (36/36); critic-agent returned APPROVE with zero required fixes."
     }
   }
 }
