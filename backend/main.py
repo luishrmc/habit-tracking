@@ -1540,7 +1540,7 @@ def reset_pomodoro(
 def get_widget_summary(
     response: Response,
     today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
-    limit: int = Query(default=6, ge=1, le=10, description="Max habits to return"),
+    limit: int = Query(default=12, ge=1, le=20, description="Max habits to return"),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> WidgetSummaryResponse:
     """Return a lightweight read-only daily summary for the Scriptable widget."""

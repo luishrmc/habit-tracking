@@ -14,7 +14,7 @@ A lightweight, read-only iOS Home Screen widget for **Orbit** built for **Script
 ## Add to Home Screen
 
 1. Long-press your iPhone Home Screen → tap **+** (or **Edit → Add Widget**).
-2. Search for **Scriptable** and choose **Small**, **Medium**, or **Large**.
+2. Search for **Scriptable** and choose **Small** (3 habits), **Medium** (6 habits), or **Large** (up to **12 habits in a compact 2-column card grid**).
 3. Long-press the placed widget → **Edit Widget**:
    - **Script**: `Orbit Habits`
    - **When Interacting**: `Open URL`
@@ -25,7 +25,7 @@ A lightweight, read-only iOS Home Screen widget for **Orbit** built for **Script
 
 - **Fast read-only dashboard**: Tapping anywhere on the widget opens Orbit at `BASE_URL` for instant check-ins and timer controls.
 - **Local snapshot cache**: On every successful fetch, the script saves a lightweight JSON snapshot (`orbit-widget-cache.json`) via `FileManager.local()`. If a network request fails or times out (for example, while Tailscale is reconnecting), the widget renders the last known snapshot with an amber **`Cached · HH:MM`** footer label (`C HH:MM` on Small) instead of an error screen. The **`OFFLINE`** card only appears when no cached snapshot exists.
-- **Background refresh throttling**: The widget requests `refreshAfterDate` every 5 minutes and bypasses HTTP caches, displaying **`Updated HH:MM`** in the footer (`HH:MM` on Small) when live. iOS WidgetKit still throttles automatic background refreshes to conserve battery.
+- **Background refresh throttling**: The widget requests `refreshAfterDate` every 5 minutes and bypasses HTTP caches, displaying **`Updated HH:MM`** in the footer (`HH:MM` on Small) when live. iOS WidgetKit still throttles automatic background refreshes to conserve battery. For silent background updates, you can add an iOS **Shortcuts Automation** (e.g., *App Closed: Safari* or *Time of Day*) → **Scriptable: Run Script** (`Orbit Habits`, with **Run In App: OFF**).
 
 ## Avoiding Tab Sprawl (Home Screen PWA)
 

@@ -162,21 +162,15 @@ function buildErrorWidget(isSmall, badgeText, headingText, detail) {
   return w;
 }
 
-function addHabitRow(parent, habit, isSmall, isLarge) {
+function addHabitRow(parent, habit, isSmall) {
   const row = parent.addStack();
   row.layoutHorizontally();
   row.centerAlignContent();
 
-  if (isLarge) {
-    row.setPadding(7, 10, 7, 10);
-    row.backgroundColor = THEME.surface;
-    row.cornerRadius = 10;
-  }
-
-  const indicatorSize = isLarge ? 13 : isSmall ? 10 : 11;
-  const emojiSize = isLarge ? 13 : isSmall ? 10 : 11;
-  const nameSize = isLarge ? 13 : isSmall ? 10 : 11;
-  const streakSize = isLarge ? 11 : isSmall ? 9 : 10;
+  const indicatorSize = isSmall ? 10 : 11;
+  const emojiSize = isSmall ? 10 : 11;
+  const nameSize = isSmall ? 10 : 11;
+  const streakSize = isSmall ? 9 : 10;
 
   const dotColor = habit.completed_today ? THEME.emerald : accentColor(habit.color);
   const indicatorText = habit.completed_today ? "✓" : "○";
@@ -184,12 +178,12 @@ function addHabitRow(parent, habit, isSmall, isLarge) {
   indicator.font = Font.boldSystemFont(indicatorSize);
   indicator.textColor = dotColor;
 
-  row.addSpacer(isLarge ? 8 : isSmall ? 4 : 6);
+  row.addSpacer(isSmall ? 4 : 6);
 
   const emoji = row.addText(String(habit.emoji || "•"));
   emoji.font = Font.systemFont(emojiSize);
 
-  row.addSpacer(isLarge ? 6 : isSmall ? 3 : 5);
+  row.addSpacer(isSmall ? 3 : 5);
 
   const name = row.addText(truncateText(habit.name, isSmall ? 14 : 24));
   name.font = Font.mediumSystemFont(nameSize);
@@ -206,13 +200,53 @@ function addHabitRow(parent, habit, isSmall, isLarge) {
   }
 }
 
+function addHabitGridCard(parent, habit, cardWidth, cardHeight) {
+  const card = parent.addStack();
+  card.layoutHorizontally();
+  card.centerAlignContent();
+  card.setPadding(6, 9, 6, 9);
+  card.backgroundColor = THEME.surface;
+  card.cornerRadius = 10;
+  card.size = new Size(cardWidth, cardHeight);
+
+  const dotColor = habit.completed_today ? THEME.emerald : accentColor(habit.color);
+  const indicator = card.addText(habit.completed_today ? "✓" : "○");
+  indicator.font = Font.boldSystemFont(11);
+  indicator.textColor = dotColor;
+
+  card.addSpacer(5);
+
+  const emoji = card.addText(String(habit.emoji || "•"));
+  emoji.font = Font.systemFont(11);
+
+  card.addSpacer(4);
+
+  const streak = Number(habit.current_streak) || 0;
+  const maxNameLen = streak > 0 ? 12 : 15;
+  const name = card.addText(truncateText(habit.name, maxNameLen));
+  name.font = Font.mediumSystemFont(11);
+  name.textColor = habit.completed_today ? THEME.muted : THEME.text;
+  name.lineLimit = 1;
+
+  card.addSpacer();
+
+  if (streak > 0) {
+    const streakLabel = card.addText(String(streak) + "d");
+    streakLabel.font = Font.semiboldSystemFont(10);
+    streakLabel.textColor = habit.completed_today ? THEME.emerald : THEME.accent;
+    streakLabel.lineLimit = 1;
+  }
+
+  return card;
+}
+
 function buildWidget(data, isSmall, isLarge, cacheMeta) {
   const w = createBaseWidget();
   if (OPEN_URL_ON_TAP) {
     w.url = BASE_URL;
   }
   if (isLarge) {
-    w.setPadding(18, 18, 16, 18);
+    w.setPadding(14, 15, 13, 15);
   } else {
     w.setPadding(isSmall ? 12 : 13, isSmall ? 12 : 16, isSmall ? 10 : 12, isSmall ? 12 : 16);
   }
@@ -224,7 +258,7 @@ function buildWidget(data, isSmall, isLarge, cacheMeta) {
   const barHex = isComplete ? THEME.emeraldHex : THEME.accentHex;
   const kpiColor = isComplete ? THEME.emerald : THEME.text;
   const habits = Array.isArray(data.habits) ? data.habits : [];
-  const maxHabits = isSmall ? 3 : 6;
+  const maxHabits = isLarge ? 12 : isSmall ? 3 : 6;
   const visibleHabits = habits.slice(0, maxHabits);
 
   // Header
@@ -262,25 +296,48 @@ function buildWidget(data, isSmall, isLarge, cacheMeta) {
 
   // Rounded pill progress bar
   const barWidth = isSmall ? 130 : 300;
-  const barHeight = isLarge ? 10 : isSmall ? 7 : 8;
+  const barHeight = isLarge ? 8 : isSmall ? 7 : 8;
   const barImg = drawProgressBar(barWidth, barHeight, todayPct, barHex);
   const barEl = w.addImage(barImg);
   barEl.imageSize = new Size(barWidth, barHeight);
   barEl.cornerRadius = barHeight / 2;
 
-  w.addSpacer(isLarge ? 14 : isSmall ? 7 : 8);
+  w.addSpacer(isLarge ? 10 : isSmall ? 7 : 8);
 
-  // Habits list
+  // Habits list / 2-column grid (Large)
   if (visibleHabits.length === 0) {
     const empty = w.addText("No active habits yet");
     empty.font = Font.systemFont(isSmall ? 10 : 11);
     empty.textColor = THEME.muted;
+  } else if (isLarge) {
+    const gridStack = w.addStack();
+    gridStack.layoutVertically();
+    gridStack.spacing = 7;
+
+    const cardWidth = 146;
+    const cardHeight = 36;
+    for (let i = 0; i < visibleHabits.length; i += 2) {
+      const pairRow = gridStack.addStack();
+      pairRow.layoutHorizontally();
+      pairRow.spacing = 8;
+
+      addHabitGridCard(pairRow, visibleHabits[i], cardWidth, cardHeight);
+
+      if (i + 1 < visibleHabits.length) {
+        addHabitGridCard(pairRow, visibleHabits[i + 1], cardWidth, cardHeight);
+      } else {
+        const placeholder = pairRow.addStack();
+        placeholder.layoutHorizontally();
+        placeholder.size = new Size(cardWidth, cardHeight);
+        placeholder.addSpacer();
+      }
+    }
   } else {
     const listStack = w.addStack();
     listStack.layoutVertically();
-    listStack.spacing = isLarge ? 10 : isSmall ? 4 : 3;
+    listStack.spacing = isSmall ? 4 : 3;
     for (let i = 0; i < visibleHabits.length; i++) {
-      addHabitRow(listStack, visibleHabits[i], isSmall, isLarge);
+      addHabitRow(listStack, visibleHabits[i], isSmall);
     }
   }
 
@@ -382,6 +439,7 @@ if (!fetchFailed) {
 if (config.runsInWidget) {
   Script.setWidget(widget);
 } else {
-  await widget.presentMedium();
+  // Swap to presentSmall() or presentMedium() to preview other widget sizes.
+  await widget.presentLarge();
 }
 Script.complete();

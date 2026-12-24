@@ -1,9 +1,9 @@
 # Memory Index (`habit-tracking`)
 
-Last Updated: 2026-11-27
+Last Updated: 2026-12-24
 
 ## Core Logs
-- [decisions.md](decisions.md) — Append-only Architectural Decision Records (`ADR-001`..`ADR-005`)
+- [decisions.md](decisions.md) — Append-only Architectural Decision Records (`ADR-001`..`ADR-022`)
 - [known-issues.md](known-issues.md) — Verified quirks, test warnings, and mitigations
 - [../plan/STATUS.md](../plan/STATUS.md) — Current milestone, completed work, and next actions
 
@@ -13,4 +13,4 @@ Last Updated: 2026-11-27
 - [tests.md](modules/tests.md) — Isolated `tmp_path` fixtures, unit & API suites (`verified`)
 
 ## Active Handoffs
-- None (Milestone 1 complete; ready for user-feedback iterations in Milestone 2)
+- None (M6 active — I8 Large 2-col Scriptable widget in progress)

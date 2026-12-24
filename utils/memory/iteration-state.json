@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-24-07",
-  "goal": "M5/I7: Read-only cached Scriptable widget, GZip + static cache headers, optimistic toggle UI with rollback, and standalone PWA readiness",
+  "iteration_id": "iter-2026-12-24-08",
+  "goal": "M6/I8: Large 2-column Scriptable widget (up to 12 habits), bump /api/widget/summary limit (default 12, max 20), tests, and INDEX.md ADR sync",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-24-07",
+      "iteration_id": "iter-2026-12-24-08",
       "status": "completed",
-      "summary": "Profiled baseline (41.8KB HTML, 12.8KB CSS, 25.0KB JS uncompressed/no-store; 5 HTTP calls / 3 serial RTTs per toggle) and scoped minimal I7 contracts."
+      "summary": "Recorded M6 (I8-I12) roadmap in utils/plan/milestones.md, synced utils/memory/INDEX.md to ADR-001..ADR-022, and scoped I8 task contract in utils/plan/current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-24-07",
+      "iteration_id": "iter-2026-12-24-08",
       "status": "completed",
-      "summary": "Reverted widget to read-only with FileManager.local() cache (Cached · HH:MM), added optimistic toggle UI with rollback in frontend/js/main.js, added PWA scope & iOS meta tags, updated README.md."
+      "summary": "Upgraded Large Scriptable widget to a 2-column card grid (up to 12 habits, 146x36pt cards, 8pt col gap, 7pt row spacing, invisible half-width placeholder on odd counts), preserved Small (3) / Medium (6) single-column layouts, cache/error cards, and strict JSC safety; updated README.md; verified via node --check and inline mock smoke test."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-24-07",
+      "iteration_id": "iter-2026-12-24-08",
       "status": "completed",
-      "summary": "Added GZipMiddleware(minimum_size=500) and set_static_cache_headers in backend/main.py keeping /api/widget/summary strictly no-store."
+      "summary": "Updated GET /api/widget/summary limit query param to default=12, ge=1, le=20 in backend/main.py (cache headers untouched), updated test_widget_summary_validation and added test_widget_summary_default_limit_12 in tests/test_api.py."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-24-07",
+      "iteration_id": "iter-2026-12-24-08",
       "status": "completed",
-      "summary": "test-runner-agent verified node --check, gzip benchmarks (-65% to -83%), and 39/39 pytest; critic-agent returned APPROVE with zero required fixes."
+      "summary": "APPROVE: verified scoped git diff (8 files, no junk), node --check + strict JSC safety, Large 2-col 12-habit grid geometry/odd placeholder, Docker rebuild, live Tailscale curl (200 no-store, limit=20->200, limit=21->422), and verify-iteration.sh."
     }
   }
 }

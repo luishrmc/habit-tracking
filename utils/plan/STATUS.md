@@ -1,10 +1,11 @@
 # Project Status (`habit-tracking`)
 
 ## Current Phase
-- **Active Milestone**: `M5 — Remote Access, ARM64 Docker Portability & Scriptable Widget (I7 optimizations)`
-- **Last Completed**: `I7 (iter-2026-12-24-07) — Read-only cached Scriptable widget, GZip + static cache headers, optimistic toggle UI with rollback, standalone PWA meta tags`
+- **Active Milestone**: `M6 — Mobile-First Polish (iPhone 12 Safari PWA) & Large 2-Col Widget`
+- **Last Completed**: `I8 (iter-2026-12-24-08) — Large 2-column Scriptable widget (up to 12 habits), /api/widget/summary limit default=12 max=20, tests, Docker rebuild & live Tailscale HTTPS probe, INDEX.md ADR sync`
 
 ## Next Actions
-1. Re-paste updated `mobile/scriptable/habit-widget.js` into Scriptable 1.8+ on iPhone 12 and set **When Interacting** back to **`Open URL`** (`https://g15.tail41ba90.ts.net:8000`).
-2. Add Orbit via Safari → Share → **Add to Home Screen** for single-window standalone PWA launch (avoids Chrome new-tab sprawl).
-3. Test habit check-ins to verify instant optimistic UI feel.
+1. **I9 — Compact KPI Grid + Mobile Copy Cleanup (Reqs 2 & 4)**: Convert top stats on iPhone 12 (~390px) into a dense 2-column (2×2) grid and tighten cramped/desktop-only copy across `frontend/index.html` and `frontend/js/`.
+2. **I10 — Weekly Check-In Board UX + Graph Panes (Reqs 3 & 6)**.
+3. **I11 — Expanded Icons & Colors Palette (Req 5)**.
+4. **I12 — Pomodoro / Focus Timer Audit & Fix (Req 7)**.

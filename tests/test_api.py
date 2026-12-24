@@ -1011,10 +1011,27 @@ def test_widget_summary_mixed_types_ordering_archive_and_limit(client: TestClien
 
 
 def test_widget_summary_validation(client: TestClient) -> None:
-    """Widget summary enforces limit bounds (1..10) and valid YYYY-MM-DD today."""
+    """Widget summary enforces limit bounds (1..20) and valid YYYY-MM-DD today."""
     assert client.get("/api/widget/summary", params={"limit": 0}).status_code == 422
-    assert client.get("/api/widget/summary", params={"limit": 11}).status_code == 422
+    assert client.get("/api/widget/summary", params={"limit": 21}).status_code == 422
+    assert client.get("/api/widget/summary", params={"limit": 12}).status_code == 200
+    assert client.get("/api/widget/summary", params={"limit": 20}).status_code == 200
     assert client.get("/api/widget/summary", params={"today": "not-a-date"}).status_code == 400
+
+
+def test_widget_summary_default_limit_12(client: TestClient) -> None:
+    """GET /api/widget/summary defaults to 12 habits while keeping full aggregates."""
+    for i in range(14):
+        resp = client.post("/api/habits", json={"name": f"Habit {i + 1}"})
+        assert resp.status_code == 201
+
+    default_data = client.get("/api/widget/summary").json()
+    assert default_data["today_total"] == 14
+    assert len(default_data["habits"]) == 12
+
+    max_data = client.get("/api/widget/summary", params={"limit": 20}).json()
+    assert max_data["today_total"] == 14
+    assert len(max_data["habits"]) == 14
 
 
 def test_log_toggle_omits_date_and_rejects_auto_tracked(client: TestClient) -> None:
