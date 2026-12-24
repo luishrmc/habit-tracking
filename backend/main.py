@@ -12,7 +12,7 @@ from datetime import date, datetime
 from pathlib import Path
 from typing import Literal
 
-from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi import Depends, FastAPI, HTTPException, Query, Response, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -637,7 +637,8 @@ def toggle_log(
 ) -> LogToggleResponse:
     """Idempotently toggle a habit completion for a local YYYY-MM-DD date."""
     ref_date = resolve_reference_date(payload.today)
-    target_date = parse_local_date(payload.completed_date)
+    effective_date = payload.completed_date or ref_date.isoformat()
+    target_date = parse_local_date(effective_date)
     if target_date > ref_date:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -658,7 +659,7 @@ def toggle_log(
 
     existing = conn.execute(
         "SELECT id FROM completions WHERE habit_id = ? AND completed_date = ?",
-        (payload.habit_id, payload.completed_date),
+        (payload.habit_id, effective_date),
     ).fetchone()
 
     if existing is not None:
@@ -666,19 +667,19 @@ def toggle_log(
         conn.commit()
         return LogToggleResponse(
             habit_id=payload.habit_id,
-            completed_date=payload.completed_date,
+            completed_date=effective_date,
             completed=False,
         )
 
     now_iso = datetime.now().isoformat(timespec="seconds")
     conn.execute(
         "INSERT INTO completions (habit_id, completed_date, created_at) VALUES (?, ?, ?)",
-        (payload.habit_id, payload.completed_date, now_iso),
+        (payload.habit_id, effective_date, now_iso),
     )
     conn.commit()
     return LogToggleResponse(
         habit_id=payload.habit_id,
-        completed_date=payload.completed_date,
+        completed_date=effective_date,
         completed=True,
     )
 
@@ -1535,6 +1536,7 @@ def reset_pomodoro(
 
 @app.get("/api/widget/summary", response_model=WidgetSummaryResponse)
 def get_widget_summary(
+    response: Response,
     today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
     limit: int = Query(default=6, ge=1, le=10, description="Max habits to return"),
     conn: sqlite3.Connection = Depends(get_db),
@@ -1607,6 +1609,10 @@ def get_widget_summary(
     remaining_count = today_total - today_completed
 
     items.sort(key=lambda item: (item.completed_today, -item.current_streak, item.id))
+
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
 
     return WidgetSummaryResponse(
         date=today_key,

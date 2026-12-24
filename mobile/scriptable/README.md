@@ -14,11 +14,17 @@ A lightweight, read-only iOS Home Screen widget for **Orbit** built for **Script
 ## Add to Home Screen
 
 1. Long-press your iPhone Home Screen → tap **+** (or **Edit → Add Widget**).
-2. Search for **Scriptable** and choose **Small** or **Medium**.
-3. Tap the placed widget to configure it:
+2. Search for **Scriptable** and choose **Small**, **Medium**, or **Large**.
+3. Long-press the placed widget → **Edit Widget**:
    - **Script**: `Orbit Habits`
-   - **When Interacting**: `Open URL` (tapping opens Orbit in Safari/PWA)
+   - **When Interacting**: `Run Script` (not `Open URL`) — required for interactive toggles
 4. Tap outside the card to save.
+
+## Interactive Toggles & Refresh Behavior
+
+- **`positive` habits** toggle directly in place when you tap their `○`/`✓` button (`POST /api/logs` followed by a fresh `GET /api/widget/summary`).
+- **`focus_timer` and `limit` habits**, as well as the widget **header**, open Orbit in Safari/Chrome so you can manage timers or inspect usage details.
+- **Background refresh throttling**: The widget requests `refreshAfterDate` every 5 minutes and bypasses HTTP caches, displaying **`Updated HH:MM`** in the footer (`HH:MM` on Small). iOS WidgetKit still throttles automatic background refreshes to conserve battery, so tapping a toggle or reopening the widget triggers an immediate refresh.
 
 ## Raspberry Pi Migration
 

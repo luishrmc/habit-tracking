@@ -1,9 +1,10 @@
 # Project Status (`habit-tracking`)
 
 ## Current Phase
-- **Active Milestone**: `M5 — Remote Access, ARM64 Docker Portability & Scriptable Widget (HTTPS live & verified on host)`
-- **Last Completed**: `I5 (iter-2026-12-24-05) — Tailscale Serve HTTPS live at https://g15.tail41ba90.ts.net:8000, all probes HTTP/2 200, container healthy on 127.0.0.1:8000`
+- **Active Milestone**: `M5 — Remote Access, ARM64 Docker Portability & Scriptable Widget (I6 post-test fixes)`
+- **Last Completed**: `I6 (iter-2026-12-24-06) — Widget cache-control/refreshAfterDate, interactive Scriptable 1.8+ toggles, Large widget spacing & mobile header polish`
 
 ## Next Actions
-1. Run manual iPhone 12 5G check (Safari JSON → Safari PWA → Scriptable widget preview + Home Screen → toggle 1 habit).
-2. Optional future cleanup: consolidate duplicate `design-system-audit` skill (`KI-004`).
+1. Re-paste updated `mobile/scriptable/habit-widget.js` into Scriptable 1.8+ on iPhone 12.
+2. Long-press widget → Edit Widget → set **When Interacting** to **Run Script** (not Open URL).
+3. Test tapping a `positive` habit row (`Read`, `Walk/Run`, `Sleep 7 hours`, `Dental floss`) to toggle in place, tapping header to open Chrome, and verify `Updated HH:MM` updates.

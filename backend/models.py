@@ -321,14 +321,15 @@ class LogToggleRequest(BaseModel):
     """Request payload for toggling a daily habit completion."""
 
     habit_id: int
-    completed_date: str
+    completed_date: str | None = None
     today: str | None = None
 
     @field_validator("completed_date")
     @classmethod
-    def validate_completed_date(cls, value: str) -> str:
-        """Validate completed_date as YYYY-MM-DD."""
-        parse_local_date(value)
+    def validate_completed_date(cls, value: str | None) -> str | None:
+        """Validate optional completed_date as YYYY-MM-DD."""
+        if value is not None:
+            parse_local_date(value)
         return value
 
     @field_validator("today")

@@ -65,15 +65,22 @@ function drawProgressBar(width, height, pct, fillHex) {
   return ctx.getImage();
 }
 
+function formatLocalTime(date) {
+  const h = String(date.getHours()).padStart(2, "0");
+  const m = String(date.getMinutes()).padStart(2, "0");
+  return h + ":" + m;
+}
+
 function createBaseWidget() {
   const w = new ListWidget();
   w.backgroundColor = THEME.bg;
-  w.url = BASE_URL;
+  w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   return w;
 }
 
 function buildErrorWidget(isSmall, message) {
   const w = createBaseWidget();
+  w.url = BASE_URL;
   w.setPadding(isSmall ? 12 : 14, isSmall ? 12 : 16, isSmall ? 12 : 14, isSmall ? 12 : 16);
 
   const header = w.addStack();
@@ -118,25 +125,47 @@ function buildErrorWidget(isSmall, message) {
   return w;
 }
 
-function addHabitRow(parent, habit, isSmall) {
+function addHabitRow(parent, habit, isSmall, isLarge) {
   const row = parent.addStack();
   row.layoutHorizontally();
   row.centerAlignContent();
 
-  const dotColor = habit.completed_today ? THEME.emerald : accentColor(habit.color);
-  const indicator = row.addText(habit.completed_today ? "✓" : "○");
-  indicator.font = Font.boldSystemFont(isSmall ? 10 : 11);
-  indicator.textColor = dotColor;
+  if (isLarge) {
+    row.setPadding(7, 10, 7, 10);
+    row.backgroundColor = THEME.surface;
+    row.cornerRadius = 10;
+  }
 
-  row.addSpacer(isSmall ? 4 : 6);
+  const indicatorSize = isLarge ? 13 : isSmall ? 10 : 11;
+  const emojiSize = isLarge ? 13 : isSmall ? 10 : 11;
+  const nameSize = isLarge ? 13 : isSmall ? 10 : 11;
+  const streakSize = isLarge ? 11 : isSmall ? 9 : 10;
+
+  const dotColor = habit.completed_today ? THEME.emerald : accentColor(habit.color);
+  const indicatorText = habit.completed_today ? "✓" : "○";
+  const isToggleable = habit.habit_type === "positive" && typeof row.addButton === "function";
+
+  if (isToggleable) {
+    const toggleBtn = row.addButton(indicatorText);
+    toggleBtn.action = "toggle:" + habit.id;
+    toggleBtn.font = Font.boldSystemFont(indicatorSize);
+    toggleBtn.textColor = dotColor;
+  } else {
+    const indicator = row.addText(indicatorText);
+    indicator.font = Font.boldSystemFont(indicatorSize);
+    indicator.textColor = dotColor;
+    row.url = BASE_URL;
+  }
+
+  row.addSpacer(isLarge ? 8 : isSmall ? 4 : 6);
 
   const emoji = row.addText(String(habit.emoji || "•"));
-  emoji.font = Font.systemFont(isSmall ? 10 : 11);
+  emoji.font = Font.systemFont(emojiSize);
 
-  row.addSpacer(isSmall ? 3 : 5);
+  row.addSpacer(isLarge ? 6 : isSmall ? 3 : 5);
 
   const name = row.addText(truncateText(habit.name, isSmall ? 14 : 24));
-  name.font = Font.mediumSystemFont(isSmall ? 10 : 11);
+  name.font = Font.mediumSystemFont(nameSize);
   name.textColor = habit.completed_today ? THEME.muted : THEME.text;
   name.lineLimit = 1;
 
@@ -145,14 +174,18 @@ function addHabitRow(parent, habit, isSmall) {
   const streak = Number(habit.current_streak) || 0;
   if (streak > 0) {
     const streakLabel = row.addText(String(streak) + "d");
-    streakLabel.font = Font.semiboldSystemFont(isSmall ? 9 : 10);
+    streakLabel.font = Font.semiboldSystemFont(streakSize);
     streakLabel.textColor = habit.completed_today ? THEME.emerald : THEME.accent;
   }
 }
 
-function buildWidget(data, isSmall) {
+function buildWidget(data, isSmall, isLarge) {
   const w = createBaseWidget();
-  w.setPadding(isSmall ? 12 : 13, isSmall ? 12 : 16, isSmall ? 10 : 12, isSmall ? 12 : 16);
+  if (isLarge) {
+    w.setPadding(18, 18, 16, 18);
+  } else {
+    w.setPadding(isSmall ? 12 : 13, isSmall ? 12 : 16, isSmall ? 10 : 12, isSmall ? 12 : 16);
+  }
 
   const todayCompleted = Number(data.today_completed) || 0;
   const todayTotal = Number(data.today_total) || 0;
@@ -168,6 +201,7 @@ function buildWidget(data, isSmall) {
   const header = w.addStack();
   header.layoutHorizontally();
   header.centerAlignContent();
+  header.url = BASE_URL;
 
   const brand = header.addText("Orbit");
   brand.font = Font.boldSystemFont(isSmall ? 13 : 15);
@@ -198,12 +232,14 @@ function buildWidget(data, isSmall) {
   w.addSpacer(6);
 
   // Rounded pill progress bar
-  const barImg = drawProgressBar(isSmall ? 130 : 300, isSmall ? 7 : 8, todayPct, barHex);
+  const barWidth = isSmall ? 130 : 300;
+  const barHeight = isLarge ? 10 : isSmall ? 7 : 8;
+  const barImg = drawProgressBar(barWidth, barHeight, todayPct, barHex);
   const barEl = w.addImage(barImg);
-  barEl.imageSize = new Size(isSmall ? 130 : 300, isSmall ? 7 : 8);
-  barEl.cornerRadius = 4;
+  barEl.imageSize = new Size(barWidth, barHeight);
+  barEl.cornerRadius = barHeight / 2;
 
-  w.addSpacer(isSmall ? 7 : 8);
+  w.addSpacer(isLarge ? 14 : isSmall ? 7 : 8);
 
   // Habits list
   if (visibleHabits.length === 0) {
@@ -213,9 +249,9 @@ function buildWidget(data, isSmall) {
   } else {
     const listStack = w.addStack();
     listStack.layoutVertically();
-    listStack.spacing = isSmall ? 4 : 3;
+    listStack.spacing = isLarge ? 10 : isSmall ? 4 : 3;
     for (let i = 0; i < visibleHabits.length; i++) {
-      addHabitRow(listStack, visibleHabits[i], isSmall);
+      addHabitRow(listStack, visibleHabits[i], isSmall, isLarge);
     }
   }
 
@@ -244,17 +280,47 @@ function buildWidget(data, isSmall) {
     fText.lineLimit = 1;
   }
 
+  footer.addSpacer();
+  const updatedTime = formatLocalTime(new Date());
+  const updatedLabel = isSmall ? updatedTime : "Updated " + updatedTime;
+  const updatedText = footer.addText(updatedLabel);
+  updatedText.font = Font.systemFont(isSmall ? 8 : 9);
+  updatedText.textColor = THEME.muted;
+  updatedText.lineLimit = 1;
+
   return w;
 }
 
-const isSmallWidget = config.widgetFamily === "small";
+const family = config.widgetFamily || "medium";
+const isSmallWidget = family === "small";
+const isLargeWidget = family === "large";
 let widget;
 
+if (args.widgetAction && String(args.widgetAction).startsWith("toggle:")) {
+  const habitId = parseInt(String(args.widgetAction).slice("toggle:".length), 10);
+  if (Number.isInteger(habitId) && habitId > 0) {
+    try {
+      const postReq = new Request(BASE_URL + "/api/logs");
+      postReq.method = "POST";
+      postReq.timeoutInterval = 8;
+      postReq.headers = {
+        "Content-Type": "application/json",
+        "Cache-Control": "no-cache",
+      };
+      postReq.body = JSON.stringify({ habit_id: habitId });
+      await postReq.loadJSON();
+    } catch (err) {
+      console.error("Widget toggle failed: " + err);
+    }
+  }
+}
+
 try {
-  const req = new Request(BASE_URL + "/api/widget/summary");
+  const req = new Request(BASE_URL + "/api/widget/summary?_t=" + Date.now());
   req.timeoutInterval = 8;
+  req.headers = { "Cache-Control": "no-cache", "Pragma": "no-cache" };
   const summary = await req.loadJSON();
-  widget = buildWidget(summary || {}, isSmallWidget);
+  widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget);
 } catch (err) {
   widget = buildErrorWidget(
     isSmallWidget,

@@ -847,9 +847,12 @@ def test_cors_origin_regex_defaults_and_tailscale_env(
 
 
 def test_widget_summary_empty_db(client: TestClient) -> None:
-    """GET /api/widget/summary returns zeroed flat JSON on an empty database."""
+    """GET /api/widget/summary returns zeroed flat JSON and no-cache headers on an empty database."""
     resp = client.get("/api/widget/summary", params={"today": "2026-11-28"})
     assert resp.status_code == 200
+    assert resp.headers.get("cache-control") == "no-store, no-cache, must-revalidate"
+    assert resp.headers.get("pragma") == "no-cache"
+    assert resp.headers.get("expires") == "0"
     data = resp.json()
     assert set(data.keys()) == {
         "date",
@@ -1011,3 +1014,54 @@ def test_widget_summary_validation(client: TestClient) -> None:
     assert client.get("/api/widget/summary", params={"limit": 0}).status_code == 422
     assert client.get("/api/widget/summary", params={"limit": 11}).status_code == 422
     assert client.get("/api/widget/summary", params={"today": "not-a-date"}).status_code == 400
+
+
+def test_log_toggle_omits_date_and_rejects_auto_tracked(client: TestClient) -> None:
+    """POST /api/logs defaults to today when completed_date/today are omitted and rejects auto-tracked habits."""
+    expected_today = date.today().isoformat()
+
+    pos_id = client.post("/api/habits", json={"name": "Read"}).json()["id"]
+    on_resp = client.post("/api/logs", json={"habit_id": pos_id})
+    assert on_resp.status_code == 200
+    assert on_resp.json() == {
+        "habit_id": pos_id,
+        "completed_date": expected_today,
+        "completed": True,
+    }
+
+    off_resp = client.post("/api/logs", json={"habit_id": pos_id})
+    assert off_resp.status_code == 200
+    assert off_resp.json() == {
+        "habit_id": pos_id,
+        "completed_date": expected_today,
+        "completed": False,
+    }
+
+    limit_id = client.post(
+        "/api/habits",
+        json={
+            "name": "YouTube Cap",
+            "habit_type": "limit",
+            "max_minutes_per_day": 30,
+            "tracked_domains": ["youtube.com"],
+        },
+    ).json()["id"]
+    focus_id = client.post(
+        "/api/habits",
+        json={
+            "name": "Deep Work",
+            "habit_type": "focus_timer",
+            "target_minutes_per_day": 45,
+        },
+    ).json()["id"]
+
+    for auto_id in (limit_id, focus_id):
+        resp = client.post("/api/logs", json={"habit_id": auto_id})
+        assert resp.status_code == 400
+
+    conn = get_connection()
+    try:
+        count = conn.execute("SELECT COUNT(*) FROM completions").fetchone()[0]
+        assert count == 0
+    finally:
+        conn.close()

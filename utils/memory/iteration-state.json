@@ -1,21 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-24-05",
-  "goal": "M5/I5: Tailscale Serve exposure check, Scriptable ternary polish, final verify-iteration gate, and M5 close-out",
+  "iteration_id": "iter-2026-12-24-06",
+  "goal": "M5/I6: Fix stale widget caching, add interactive Scriptable 1.8+ habit toggles, Large widget spacing, and mobile header wrap",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-24-05",
+      "iteration_id": "iter-2026-12-24-06",
       "status": "completed",
-      "summary": "Planned I5 dedicated --https=8000 Tailscale Serve verification without touching :443 or sibling apps on 8001-8003."
+      "summary": "Diagnosed Bug 1 from live curl (4/6 backend vs 0/6 widget) + screenshots; designed no-store headers, optional completed_date on POST /api/logs, Scriptable addButton/widgetAction toggle, Large spacing, and mobile header wrap."
+    },
+    "ui-design-architect": {
+      "iteration_id": "iter-2026-12-24-06",
+      "status": "completed",
+      "summary": "Updated mobile/scriptable/habit-widget.js (freshness, interactive toggle, Large spacing), mobile/scriptable/README.md, and responsive mobile header wrap in frontend/index.html."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-24-05",
+      "iteration_id": "iter-2026-12-24-06",
       "status": "completed",
-      "summary": "Simplified 3 redundant isSmall ternaries in mobile/scriptable/habit-widget.js (+3/-3 lines); zero edits to frontend/ or backend/."
+      "summary": "Added Cache-Control: no-store headers to GET /api/widget/summary and optional completed_date defaulting to local TZ date on POST /api/logs."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-24-05",
+      "iteration_id": "iter-2026-12-24-06",
       "status": "completed",
-      "summary": "test-runner-agent passed node --check and verify-iteration.sh (35/35); critic-agent returned APPROVE with zero required fixes."
+      "summary": "test-runner-agent verified node --check, live HTTPS no-store headers + 4/6 payload, and 36/36 pytest; critic-agent returned APPROVE with zero required fixes."
     }
   }
 }
