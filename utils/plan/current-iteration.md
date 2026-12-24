@@ -1,35 +1,31 @@
-# Iteration Plan: `iter-2026-12-24-11` (M6 / I11 — Expanded Icons & Colors Palette)
+# Iteration Plan: `iter-2026-12-24-12` (M6 / I12 — Pomodoro / Focus Timer Audit & Fix)
 
-## Goal
-Expand the habit accent color palette (8 → 12 `--orbit-accent-*` high-contrast colors) and icon picker (12 → 24 curated icons in a compact, scrollable, thumb-friendly 6-column grid), sync every new color key into `mobile/scriptable/habit-widget.js`'s `ACCENT_MAP`, and include the tiny I10 `#streaksChartPane` mobile `flex` polish.
+## Audit Findings
+### Confirmed Healthy
+- **Timestamp-based timing:** `getRemainingSec()` already derives remaining seconds from `timerState.targetEndTs - (Date.now() + serverOffsetMs)`, never trusting throttled `setInterval` ticks.
+- **Authoritative backend persistence:** `backend/main.py` `_reconcile_pomodoro` stores `target_end_ts` in SQLite `pomodoro_state`, credits `block_duration_seconds` on completion using local `YYYY-MM-DD`, transitions `focus -> break (idle)` / `break -> focus (idle)` cleanly, and falls back gracefully if a linked habit is archived.
+- **Local dates only:** `frontend/js/pomodoro.js` uses `toDateKey(getTodayNoon())` everywhere (zero `toISOString()`).
 
-## Backend Check
-- Verified `backend/models.py`: `color` is `str = Field(default="indigo", min_length=1, max_length=20)` (no `Literal` or regex constraint). **Zero `backend/` or Docker changes needed.**
-
-## Scoped Changes (`ui-design-architect`)
-1. **`frontend/styles.css`**:
-   - Add 4 new `--orbit-accent-*` tokens under `:root`:
-     - `--orbit-accent-cyan: #06b6d4;`
-     - `--orbit-accent-lime: #84cc16;`
-     - `--orbit-accent-fuchsia: #d946ef;`
-     - `--orbit-accent-pink: #ec4899;`
-2. **`frontend/js/config.js`**:
-   - Expand `COLOR_PALETTES` from 8 to 12 entries (`cyan`, `lime`, `fuchsia`, `pink` matching the new CSS tokens + Tailwind 500 classes).
-   - Expand `HABIT_ICONS` from 12 to 24 curated habit icons.
-3. **`frontend/js/ui/modal.js`**:
-   - Give `#emojiPicker` buttons `h-10 sm:h-9 touch-manipulation` for thumb ergonomics.
-   - Give `#colorPicker` buttons `w-8 h-8 sm:w-7 sm:h-7 touch-manipulation` and crisp active ring.
-4. **`frontend/index.html`**:
-   - Add `max-h-40 overflow-y-auto pr-1` to `#emojiPicker` so 24 icons stay compact inside the modal at ~390px without pushing the Save button off-screen.
-   - Add `flex` toggle polish check with `main.js` for `#streaksChartPane`.
-5. **`frontend/js/main.js`**:
-   - In `applyChartPaneVisibility()`, toggle bare `flex` alongside `hidden` for `#rateChartPane` and `#streaksChartPane` (keeping `lg:flex` always intact) so mobile layout matches desktop flex intent cleanly.
-6. **`mobile/scriptable/habit-widget.js`**:
-   - Add `cyan: "#06b6d4"`, `lime: "#84cc16"`, `fuchsia: "#d946ef"`, `pink: "#ec4899"` to `ACCENT_MAP` (preserving `purple: "#8b5cf6"` legacy fallback, single `BASE_URL`, `OPEN_URL_ON_TAP = false`, strict JavaScriptCore safety).
+### Bugs / Gaps Found & Scoped Fixes (`ui-design-architect`)
+1. **No instant foreground recovery on iOS Safari unlock/resume (`frontend/js/pomodoro.js`):**
+   - Add `visibilitychange` (when `visible`), `pageshow`, and `focus` listeners inside `initPomodoro()` (guarded by a `lifecycleBound` flag so they register once) to immediately call `syncPomodoroFromServer()` and re-render when the user unlocks their iPhone or switches back to the Safari PWA.
+2. **No double-tap / in-flight request guard (`frontend/js/pomodoro.js`):**
+   - Add `actionInFlight` boolean guarding `togglePomodoroRun()`, `resetPomodoro()`, and `selectPomodoroHabit()`, so rapid thumb taps over 5G cannot fire racing `POST /api/pomodoro/*` calls. Reflect busy state cleanly on `#pomodoroStartPauseBtn` (`disabled = actionInFlight`).
+3. **iOS Safari `AudioContext` leak & autoplay safety (`frontend/js/pomodoro.js`):**
+   - Reuse a single lazy `sharedAudioCtx` instead of creating a new `AudioContext` on every completion (iOS Safari limits active contexts).
+   - Add `unlockAudioContext()` called inside user gesture `togglePomodoroRun()` (when starting) that creates/resumes the context safely with `.catch(() => {})` so chimes play reliably without uncaught rejections.
+4. **Notification permission API safety (`frontend/js/pomodoro.js`):**
+   - Guard `const perm = window.Notification.requestPermission(); if (perm && typeof perm.catch === 'function') perm.catch(() => {});` for older WebKit/Safari where `requestPermission()` returns `undefined`.
+5. **Cold-load completion banner & mobile safe-area ergonomics (`frontend/js/pomodoro.js`, `frontend/index.html`):**
+   - In `frontend/index.html`, give `#pomodoroPlayer` safe-area bottom offset (`bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 sm:right-5`) and `#pomodoroExpanded` `w-[min(18rem,calc(100vw-2rem))] sm:w-80`, plus `py-2.5 sm:py-2 touch-manipulation` on Start/Pause and Reset buttons so thumb taps are effortless and nothing clips behind the iPhone 12 home indicator.
+   - In `frontend/js/pomodoro.js`, mirror the safe-area positioning class inside `renderPomodoroUI()` when not in mini/floating mode so `renderPomodoroUI()` never overwrites it back to `bottom-5 right-5`!
+   - Update `getRemainingSec()` export or clean helper? Leave existing module exports untouched and add a small pure helper or test `getRemainingSec` logic via Node smoke test.
 
 ## Verification Gates
-- `node --check frontend/js/config.js && node --check frontend/js/ui/modal.js && node --check frontend/js/main.js`
-- `node --input-type=module --check < mobile/scriptable/habit-widget.js`
-- Node parity smoke test confirming EVERY key in `COLOR_PALETTES` (`frontend/js/config.js`) maps cleanly to its exact matching hex in `mobile/scriptable/habit-widget.js` (`ACCENT_MAP`) with no fallback to default indigo!
+- `node --check frontend/js/pomodoro.js`
+- Lightweight Node smoke test verifying:
+  - timestamp-based drift resistance (mocking `Date.now()` jumping forward 15 minutes during iOS backgrounding)
+  - zero `toISOString()` / `fetch(` / uncaught `requestPermission` issues in `pomodoro.js`
 - `bash .gemini/hooks/verify-iteration.sh` (exit `0`).
 - Independent `critic-agent` adversarial review before committing.
+- **M6 Live Release:** Run `docker compose up -d --build` and probe `https://g15.tail41ba90.ts.net:8000/api/widget/summary` + `/` so **I9–I12** are live on iPhone 12 right away!

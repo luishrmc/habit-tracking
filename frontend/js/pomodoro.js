@@ -36,6 +36,9 @@ let onSyncCallback = null;
 let tickIntervalId = null;
 let pollIntervalId = null;
 let isSyncing = false;
+let actionInFlight = false;
+let lifecycleBound = false;
+let sharedAudioCtx = null;
 let completionAlertPhase = null;
 
 function loadUiPrefs() {
@@ -66,12 +69,43 @@ function saveUiPrefs() {
     }
 }
 
+function getAudioContext() {
+    if (sharedAudioCtx) return sharedAudioCtx;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return null;
+    try {
+        sharedAudioCtx = new AudioCtx();
+        return sharedAudioCtx;
+    } catch (_e) {
+        return null;
+    }
+}
+
+function unlockAudioContext() {
+    try {
+        const ctx = getAudioContext();
+        if (ctx && ctx.state === 'suspended') {
+            const res = ctx.resume();
+            if (res && typeof res.catch === 'function') {
+                res.catch(() => {});
+            }
+        }
+    } catch (_e) {
+        // Ignore audio unlock errors
+    }
+}
+
 function playChime(kind = 'focus') {
     if (!timerState.soundEnabled) return;
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
+    const ctx = getAudioContext();
+    if (!ctx) return;
     try {
-        const ctx = new AudioCtx();
+        if (ctx.state === 'suspended') {
+            const res = ctx.resume();
+            if (res && typeof res.catch === 'function') {
+                res.catch(() => {});
+            }
+        }
         const now = ctx.currentTime;
         const notes = kind === 'break'
             ? [587.33, 440.0]
@@ -111,7 +145,10 @@ function requestNotificationPermissionIfNeeded() {
     if (typeof window === 'undefined' || !('Notification' in window)) return;
     if (window.Notification.permission === 'default') {
         try {
-            window.Notification.requestPermission().catch(() => {});
+            const perm = window.Notification.requestPermission();
+            if (perm && typeof perm.catch === 'function') {
+                perm.catch(() => {});
+            }
         } catch (_e) {
             // Ignore synchronous permission errors
         }
@@ -287,7 +324,7 @@ export function renderPomodoroUI(rootDoc = document) {
         if (minimizeBtn) minimizeBtn.classList.add('hidden');
     } else {
         const isFloating = MiniWindowRegistry.isFloating();
-        container.className = `fixed bottom-5 right-5 z-40 hidden${isFloating ? ' orbit-mini-floating' : ''}`;
+        container.className = `fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 sm:right-5 z-40 hidden${isFloating ? ' orbit-mini-floating' : ''}`;
         if (openFullBtn) openFullBtn.classList.add('hidden');
         if (popoutBtn) {
             popoutBtn.classList.remove('hidden');
@@ -331,7 +368,7 @@ export function renderPomodoroUI(rootDoc = document) {
         if (selectEl.innerHTML !== nextOptions) {
             selectEl.innerHTML = nextOptions;
         }
-        selectEl.disabled = timerState.running;
+        selectEl.disabled = timerState.running || actionInFlight;
     }
 
     const remainingSec = getRemainingSec();
@@ -408,6 +445,7 @@ export function renderPomodoroUI(rootDoc = document) {
 
     const startPauseBtn = rootDoc.getElementById('pomodoroStartPauseBtn');
     if (startPauseBtn) {
+        startPauseBtn.disabled = actionInFlight;
         if (timerState.running) {
             startPauseBtn.textContent = 'Pause';
         } else if (timerState.status === 'paused' || (timerState.status !== 'idle' && getElapsedInBlockSec() > 0)) {
@@ -439,15 +477,19 @@ export function updatePomodoroHabits(habits) {
 }
 
 export async function togglePomodoroRun() {
+    if (actionInFlight) return;
     const habit = getActiveHabit();
     if (!habit) return;
     const todayKey = toDateKey(getTodayNoon());
+    actionInFlight = true;
+    renderPomodoroUI();
     try {
         if (timerState.running) {
             const data = await pausePomodoroApi(todayKey);
             applyServerState(data, false);
             if (onSyncCallback) await onSyncCallback();
         } else {
+            unlockAudioContext();
             requestNotificationPermissionIfNeeded();
             clearCompletionAlert();
             const data = await startPomodoroApi(habit.id, todayKey, timerState.soundEnabled);
@@ -455,12 +497,18 @@ export async function togglePomodoroRun() {
         }
     } catch (error) {
         showToast(error.message || 'Failed to update timer', 'amber');
+    } finally {
+        actionInFlight = false;
+        renderPomodoroUI();
     }
 }
 
 export async function resetPomodoro() {
+    if (actionInFlight) return;
     const habit = getActiveHabit();
     const todayKey = toDateKey(getTodayNoon());
+    actionInFlight = true;
+    renderPomodoroUI();
     try {
         clearCompletionAlert();
         const data = await resetPomodoroApi(
@@ -472,18 +520,26 @@ export async function resetPomodoro() {
         if (onSyncCallback) await onSyncCallback();
     } catch (error) {
         showToast(error.message || 'Failed to reset timer', 'amber');
+    } finally {
+        actionInFlight = false;
+        renderPomodoroUI();
     }
 }
 
 export async function selectPomodoroHabit(habitId) {
-    if (timerState.running) return;
+    if (timerState.running || actionInFlight) return;
     const todayKey = toDateKey(getTodayNoon());
+    actionInFlight = true;
+    renderPomodoroUI();
     try {
         clearCompletionAlert();
         const data = await resetPomodoroApi(Number(habitId), todayKey, timerState.soundEnabled);
         applyServerState(data, false);
     } catch (error) {
         showToast(error.message || 'Failed to select focus habit', 'amber');
+    } finally {
+        actionInFlight = false;
+        renderPomodoroUI();
     }
 }
 
@@ -542,6 +598,16 @@ export function initPomodoro(onSync) {
                 syncPomodoroFromServer();
             }
         }, POLL_INTERVAL_MS);
+    }
+    if (!lifecycleBound) {
+        lifecycleBound = true;
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                syncPomodoroFromServer();
+            }
+        });
+        window.addEventListener('pageshow', () => syncPomodoroFromServer());
+        window.addEventListener('focus', () => syncPomodoroFromServer());
     }
     syncPomodoroFromServer();
 }
