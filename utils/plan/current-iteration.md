@@ -1,40 +1,35 @@
-# Iteration Plan: `iter-2026-12-24-10` (M6 / I10 — Weekly Check-In Board UX + Graph Panes)
+# Iteration Plan: `iter-2026-12-24-11` (M6 / I11 — Expanded Icons & Colors Palette)
 
 ## Goal
-Make the **Weekly Check-In Board** effortless to use with a thumb on iPhone 12 (~390px) and replace the long stacked charts section on mobile with compact **segmented graph panes** (`Rate` | `Streaks` | `Time`) with clean Chart.js resizing on tab switch — preserving desktop (`lg:`) side-by-side layout and all `--orbit-*` invariants.
+Expand the habit accent color palette (8 → 12 `--orbit-accent-*` high-contrast colors) and icon picker (12 → 24 curated icons in a compact, scrollable, thumb-friendly 6-column grid), sync every new color key into `mobile/scriptable/habit-widget.js`'s `ACCENT_MAP`, and include the tiny I10 `#streaksChartPane` mobile `flex` polish.
 
-## Scoped Changes
-1. **`frontend/js/ui/matrix.js`** (`ui-design-architect`):
-   - Make the **Habit column sticky in both Week and Month views** (`orbit-sticky-col` / `orbit-sticky-header`), with compact responsive width on mobile (`min-w-[8.75rem] max-w-[9.5rem] sm:min-w-[14rem] sm:w-64 pl-3 pr-2 sm:pl-5 sm:pr-3`) so habit names stay readable without crushing Mon–Sun columns.
-   - Keep emoji badge compact on mobile (`w-8 h-8 sm:w-10 sm:h-10 text-base sm:text-lg rounded-lg sm:rounded-xl`).
-   - Give Week-mode day buttons generous thumb tap targets (`w-9 h-9` / `sm:w-9 sm:h-9` with `touch-manipulation`, `px-1.5 sm:px-2` cell padding) and crisp active/done contrast (`ring-1 ring-white/10` or solid `palette.bg` + subtle dark border on undone cells).
-   - Keep Edit & Archive row action buttons **visible on touch** (`opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100`) so iPhone users can tap them without hover.
-   - Preserve exact `renderDurationDayCell` parity rules (no `isLimit && beforeCreated`, no non-future `cursor-not-allowed`, no `data-lucide="x"`).
-   - Keep `patchMatrixInPlace` classes strictly synced with full render classes (including `btnSize`, `touch-manipulation`, and `cell` states).
-2. **`frontend/index.html`** (`ui-design-architect`):
-   - Matrix table: responsive `min-w-[540px] sm:min-w-[720px]` so Week mode needs minimal horizontal scrolling on 390px while keeping Month/desktop spacious.
-   - Add a **mobile-only segmented graph pane switcher** (`lg:hidden`) directly above the charts grid using existing `.orbit-segmented` / `.orbit-segmented-btn` dark tokens:
-     - `data-action="set-chart-pane" data-pane="rate"` (`Rate`) — default active
-     - `data-action="set-chart-pane" data-pane="streaks"` (`Streaks`)
-     - `data-action="set-chart-pane" data-pane="time"` (`Time`, hidden when no duration habits exist)
-   - Wrap each chart card with stable IDs (`#rateChartPane`, `#streaksChartPane`, `#timeEvolutionPane`) and responsive visibility:
-     - Desktop (`lg:`) keeps all visible side-by-side (`lg:col-span-7`, `lg:col-span-5`, `lg:col-span-12` when duration habits exist).
-     - Mobile (`<lg`) shows only the active chart pane (`hidden lg:flex` for inactive panes, `flex` for active pane; `#timeEvolutionPane` uses `hidden` when zero duration habits exist so it never shows empty on desktop or mobile).
-3. **`frontend/styles.css`** (`ui-design-architect`):
-   - Ensure sticky column shadow/border and `touch-action: manipulation` helper look crisp on dark and light modes (reusing `--orbit-*` tokens only).
-   - Keep scrollbars clean and ensure no light/white button backgrounds.
-4. **`frontend/js/charts.js`** (`ui-design-architect` / `frontend-agent`):
-   - Export `resizeChartPane(pane)` (or `resizeCharts()`) that runs inside `requestAnimationFrame` and calls `.resize()` + `.update('none')` on the visible Chart.js instance (`weeklyChartInstance`, `streakChartInstance`, or `timeEvoChartInstance`) so switching tabs never renders a collapsed `0px` canvas or distorted aspect ratio.
-5. **`frontend/js/main.js`** (`ui-design-architect` / `frontend-agent`):
-   - Track `activeChartPane` (`'rate' | 'streaks' | 'time'`, default `'rate'`; falls back to `'rate'` if `'time'` becomes unavailable when duration habits are removed/filtered).
-   - Add `applyChartPaneVisibility()` called on `set-chart-pane` click and inside `renderTimeEvolutionSection()`.
-   - Trigger `resizeChartPane(activeChartPane)` after switching panes so Chart.js resizes immediately after unhiding.
+## Backend Check
+- Verified `backend/models.py`: `color` is `str = Field(default="indigo", min_length=1, max_length=20)` (no `Literal` or regex constraint). **Zero `backend/` or Docker changes needed.**
 
-## Out of Scope (Deferred to I11–I12)
-- Do NOT touch `backend/`, `tests/`, or `mobile/`.
-- Do NOT expand color/icon palette (`I11`) or change Pomodoro timer logic (`I12`).
+## Scoped Changes (`ui-design-architect`)
+1. **`frontend/styles.css`**:
+   - Add 4 new `--orbit-accent-*` tokens under `:root`:
+     - `--orbit-accent-cyan: #06b6d4;`
+     - `--orbit-accent-lime: #84cc16;`
+     - `--orbit-accent-fuchsia: #d946ef;`
+     - `--orbit-accent-pink: #ec4899;`
+2. **`frontend/js/config.js`**:
+   - Expand `COLOR_PALETTES` from 8 to 12 entries (`cyan`, `lime`, `fuchsia`, `pink` matching the new CSS tokens + Tailwind 500 classes).
+   - Expand `HABIT_ICONS` from 12 to 24 curated habit icons.
+3. **`frontend/js/ui/modal.js`**:
+   - Give `#emojiPicker` buttons `h-10 sm:h-9 touch-manipulation` for thumb ergonomics.
+   - Give `#colorPicker` buttons `w-8 h-8 sm:w-7 sm:h-7 touch-manipulation` and crisp active ring.
+4. **`frontend/index.html`**:
+   - Add `max-h-40 overflow-y-auto pr-1` to `#emojiPicker` so 24 icons stay compact inside the modal at ~390px without pushing the Save button off-screen.
+   - Add `flex` toggle polish check with `main.js` for `#streaksChartPane`.
+5. **`frontend/js/main.js`**:
+   - In `applyChartPaneVisibility()`, toggle bare `flex` alongside `hidden` for `#rateChartPane` and `#streaksChartPane` (keeping `lg:flex` always intact) so mobile layout matches desktop flex intent cleanly.
+6. **`mobile/scriptable/habit-widget.js`**:
+   - Add `cyan: "#06b6d4"`, `lime: "#84cc16"`, `fuchsia: "#d946ef"`, `pink: "#ec4899"` to `ACCENT_MAP` (preserving `purple: "#8b5cf6"` legacy fallback, single `BASE_URL`, `OPEN_URL_ON_TAP = false`, strict JavaScriptCore safety).
 
 ## Verification Gates
-- `node --check` on every modified JS file (`matrix.js`, `charts.js`, `main.js`).
-- `bash .gemini/hooks/verify-iteration.sh` (exit `0`, checkpoints + static parity + pytest + design audit).
-- Independent `critic-agent` adversarial review of `git diff` (sticky column math, `patchMatrixInPlace` parity, Chart.js resize flow, desktop `lg:` preservation).
+- `node --check frontend/js/config.js && node --check frontend/js/ui/modal.js && node --check frontend/js/main.js`
+- `node --input-type=module --check < mobile/scriptable/habit-widget.js`
+- Node parity smoke test confirming EVERY key in `COLOR_PALETTES` (`frontend/js/config.js`) maps cleanly to its exact matching hex in `mobile/scriptable/habit-widget.js` (`ACCENT_MAP`) with no fallback to default indigo!
+- `bash .gemini/hooks/verify-iteration.sh` (exit `0`).
+- Independent `critic-agent` adversarial review before committing.

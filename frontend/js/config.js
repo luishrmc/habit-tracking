@@ -10,7 +10,19 @@ export const HABIT_ICONS = [
     { emoji: '✍️', label: 'Writing' },
     { emoji: '🎓', label: 'Study' },
     { emoji: '🥗', label: 'Nutrition' },
-    { emoji: '💰', label: 'Finance' }
+    { emoji: '💰', label: 'Finance' },
+    { emoji: '🚶', label: 'Walking' },
+    { emoji: '🚴', label: 'Cycling' },
+    { emoji: '🎸', label: 'Music' },
+    { emoji: '🎨', label: 'Creative' },
+    { emoji: '🧹', label: 'Cleaning' },
+    { emoji: '💊', label: 'Vitamins' },
+    { emoji: '☕', label: 'Caffeine' },
+    { emoji: '🗣️', label: 'Languages' },
+    { emoji: '🌿', label: 'Outdoors' },
+    { emoji: '🎯', label: 'Focus Goal' },
+    { emoji: '🤝', label: 'Social' },
+    { emoji: '📓', label: 'Journaling' }
 ];
 
 export const EMOJI_OPTIONS = HABIT_ICONS.map(item => item.emoji);
@@ -29,5 +41,9 @@ export const COLOR_PALETTES = {
     rose:    { name: 'Rose',    bg: 'bg-rose-500',    soft: 'bg-rose-500/15',    border: 'border-rose-500',    hex: '#f43f5e', token: 'var(--orbit-accent-rose)' },
     teal:    { name: 'Teal',    bg: 'bg-teal-500',    soft: 'bg-teal-500/15',    border: 'border-teal-500',    hex: '#14b8a6', token: 'var(--orbit-accent-teal)' },
     coral:   { name: 'Coral',   bg: 'bg-orange-500',  soft: 'bg-orange-500/15',  border: 'border-orange-500',  hex: '#f97316', token: 'var(--orbit-accent-coral)' },
-    violet:  { name: 'Violet',  bg: 'bg-violet-500',  soft: 'bg-violet-500/15',  border: 'border-violet-500',  hex: '#8b5cf6', token: 'var(--orbit-accent-violet)' }
+    violet:  { name: 'Violet',  bg: 'bg-violet-500',  soft: 'bg-violet-500/15',  border: 'border-violet-500',  hex: '#8b5cf6', token: 'var(--orbit-accent-violet)' },
+    cyan:    { name: 'Cyan',    bg: 'bg-cyan-500',    soft: 'bg-cyan-500/15',    border: 'border-cyan-500',    hex: '#06b6d4', token: 'var(--orbit-accent-cyan)' },
+    lime:    { name: 'Lime',    bg: 'bg-lime-500',    soft: 'bg-lime-500/15',    border: 'border-lime-500',    hex: '#84cc16', token: 'var(--orbit-accent-lime)' },
+    fuchsia: { name: 'Fuchsia', bg: 'bg-fuchsia-500', soft: 'bg-fuchsia-500/15', border: 'border-fuchsia-500', hex: '#d946ef', token: 'var(--orbit-accent-fuchsia)' },
+    pink:    { name: 'Pink',    bg: 'bg-pink-500',    soft: 'bg-pink-500/15',    border: 'border-pink-500',    hex: '#ec4899', token: 'var(--orbit-accent-pink)' }
 };

@@ -16,6 +16,10 @@
     --orbit-accent-teal: #14b8a6;
     --orbit-accent-coral: #f97316;
     --orbit-accent-violet: #8b5cf6;
+    --orbit-accent-cyan: #06b6d4;
+    --orbit-accent-lime: #84cc16;
+    --orbit-accent-fuchsia: #d946ef;
+    --orbit-accent-pink: #ec4899;
     --orbit-radius-md: 0.75rem;
     --orbit-radius-lg: 1rem;
     --orbit-shadow: 0 10px 25px -5px rgba(15, 23, 42, 0.12);

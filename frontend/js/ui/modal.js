@@ -154,7 +154,7 @@ export function renderModalPickers() {
     emojiContainer.innerHTML = HABIT_ICONS.map(({ emoji, label }) => `
         <button type="button" data-action="select-emoji" data-emoji="${emoji}"
             title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}"
-            class="h-9 rounded-xl flex items-center justify-center text-base transition border ${state.selectedEmoji === emoji ? 'border-brand-500 bg-brand-500/15 scale-105' : 'border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'}">
+            class="h-10 sm:h-9 rounded-xl touch-manipulation flex items-center justify-center text-base transition border ${state.selectedEmoji === emoji ? 'border-brand-500 bg-brand-500/15 scale-105' : 'border-slate-200 dark:border-slate-800 hover:bg-slate-100 dark:hover:bg-slate-800'}">
             ${emoji}
         </button>
     `).join('');
@@ -163,7 +163,7 @@ export function renderModalPickers() {
     colorContainer.innerHTML = Object.entries(COLOR_PALETTES).map(([key, pal]) => `
         <button type="button" data-action="select-color" data-color="${key}"
             title="${escapeHtml(pal.name)}" aria-label="${escapeHtml(pal.name)}"
-            class="w-7 h-7 rounded-full ${pal.bg} flex items-center justify-center transition transform ${state.selectedColor === key ? 'ring-2 ring-offset-2 ring-brand-500 dark:ring-offset-slate-900 scale-110' : 'opacity-75 hover:opacity-100'}">
+            class="w-8 h-8 sm:w-7 sm:h-7 rounded-full touch-manipulation ${pal.bg} flex items-center justify-center transition transform ${state.selectedColor === key ? 'ring-2 ring-offset-2 ring-brand-500 dark:ring-offset-slate-900 scale-110' : 'opacity-75 hover:opacity-100'}">
             ${state.selectedColor === key ? '<i data-lucide="check" class="w-3.5 h-3.5 text-white stroke-[3]"></i>' : ''}
         </button>
     `).join('');

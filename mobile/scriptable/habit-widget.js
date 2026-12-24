@@ -24,6 +24,10 @@ const ACCENT_MAP = {
   teal: "#14b8a6",
   coral: "#f97316",
   violet: "#8b5cf6",
+  cyan: "#06b6d4",
+  lime: "#84cc16",
+  fuchsia: "#d946ef",
+  pink: "#ec4899",
   purple: "#8b5cf6",
 };
 

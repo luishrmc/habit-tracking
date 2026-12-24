@@ -162,15 +162,19 @@ function applyChartPaneVisibility() {
     if (ratePane) {
         if (activeChartPane === 'rate') {
             ratePane.classList.remove('hidden');
+            ratePane.classList.add('flex');
         } else {
             ratePane.classList.add('hidden', 'lg:flex');
+            ratePane.classList.remove('flex');
         }
     }
     if (streaksPane) {
         if (activeChartPane === 'streaks') {
             streaksPane.classList.remove('hidden');
+            streaksPane.classList.add('flex');
         } else {
             streaksPane.classList.add('hidden', 'lg:flex');
+            streaksPane.classList.remove('flex');
         }
     }
     if (timePane) {
