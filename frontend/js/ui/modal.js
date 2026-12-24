@@ -213,7 +213,7 @@ export function openModal(habit = null) {
         state.editingHabitId = habit.id;
         state.selectedEmoji = habit.emoji || '💧';
         state.selectedColor = habit.color || 'indigo';
-        titleEl.textContent = 'Edit Daily Habit';
+        titleEl.textContent = 'Edit Habit';
         submitBtn.textContent = 'Update Habit';
         nameInput.value = habit.name;
         categoryInput.value = habit.category;
@@ -236,7 +236,7 @@ export function openModal(habit = null) {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
         state.selectedColor = 'indigo';
-        titleEl.textContent = 'Create New Daily Habit';
+        titleEl.textContent = 'New Habit';
         submitBtn.textContent = 'Save Habit';
         document.getElementById('addHabitForm').reset();
         if (typeInput) typeInput.value = 'positive';

@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-24-08",
-  "goal": "M6/I8: Large 2-column Scriptable widget (up to 12 habits), bump /api/widget/summary limit (default 12, max 20), tests, and INDEX.md ADR sync",
+  "iteration_id": "iter-2026-12-24-09",
+  "goal": "M6/I9: Compact 2x2 KPI grid on iPhone 12 (~390px) and mobile-friendly copy cleanup across frontend",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-24-08",
+      "iteration_id": "iter-2026-12-24-09",
       "status": "completed",
-      "summary": "Recorded M6 (I8-I12) roadmap in utils/plan/milestones.md, synced utils/memory/INDEX.md to ADR-001..ADR-022, and scoped I8 task contract in utils/plan/current-iteration.md."
+      "summary": "Audited frontend KPI layout and desktop/verbose copy strings; scoped I9 2x2 responsive grid and copy tightening in utils/plan/current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-24-08",
+      "iteration_id": "iter-2026-12-24-09",
       "status": "completed",
-      "summary": "Upgraded Large Scriptable widget to a 2-column card grid (up to 12 habits, 146x36pt cards, 8pt col gap, 7pt row spacing, invisible half-width placeholder on odd counts), preserved Small (3) / Medium (6) single-column layouts, cache/error cards, and strict JSC safety; updated README.md; verified via node --check and inline mock smoke test."
+      "summary": "Converted KPI row to responsive 2x2 mobile grid (grid-cols-2 lg:grid-cols-4), tightened Quick Actions buttons to single-row fit on ~390px, and synced mobile-friendly copy across index.html, kpis.js, modal.js, charts.js, and pomodoro.js; node --check passed."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-24-08",
-      "status": "completed",
-      "summary": "Updated GET /api/widget/summary limit query param to default=12, ge=1, le=20 in backend/main.py (cache headers untouched), updated test_widget_summary_validation and added test_widget_summary_default_limit_12 in tests/test_api.py."
+      "iteration_id": "iter-2026-12-24-09",
+      "status": "pending",
+      "summary": ""
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-24-08",
+      "iteration_id": "iter-2026-12-24-09",
       "status": "completed",
-      "summary": "APPROVE: verified scoped git diff (8 files, no junk), node --check + strict JSC safety, Large 2-col 12-habit grid geometry/odd placeholder, Docker rebuild, live Tailscale curl (200 no-store, limit=20->200, limit=21->422), and verify-iteration.sh."
+      "summary": "APPROVE: verified scoped diff (5 frontend files + 2 tracking files, no backend/tests/mobile/junk), responsive 2x2 KPI grid geometry for ~390px iPhone 12, Quick Actions single-row fit with tooltips/hooks, zero stale copy labels, node --check, and verify-iteration.sh."
     }
   }
 }

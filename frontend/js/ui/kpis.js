@@ -1,12 +1,12 @@
 export function renderKPIs(stats, viewMode = 'week') {
     const isMonth = viewMode === 'month';
-    document.getElementById('kpiPeriodTitle').textContent = isMonth ? 'Monthly Rate' : 'Weekly Rate';
+    document.getElementById('kpiPeriodTitle').textContent = isMonth ? 'Month Rate' : 'Week Rate';
     document.getElementById('kpiPeriodSubtitle').textContent = isMonth
-        ? 'Selected month efficiency'
-        : 'Selected week efficiency';
+        ? 'Month completion'
+        : 'Week completion';
 
     document.getElementById('statTodayCount').textContent = `${stats.today_completed}/${stats.today_total}`;
-    document.getElementById('statTodayStatus').textContent = `${stats.today_pct}% done`;
+    document.getElementById('statTodayStatus').textContent = `${stats.today_pct}%`;
     document.getElementById('todayRingProgress').setAttribute('stroke-dasharray', `${stats.today_pct}, 100`);
 
     document.getElementById('statWeeklyPct').textContent = `${stats.weekly_pct}%`;

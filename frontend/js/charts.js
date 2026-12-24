@@ -16,17 +16,16 @@ export function renderWeeklyBarChart(stats, viewMode = 'week', { animate = true 
     const chartTitle = document.getElementById('chartTitle');
     const chartSubtitle = document.getElementById('chartSubtitle');
     if (chartTitle) {
-        chartTitle.textContent = isMonth ? 'Monthly Completion Rate Chart' : 'Weekly Completion Rate Chart';
+        chartTitle.textContent = isMonth ? 'Monthly Rate' : 'Weekly Rate';
     }
     if (chartSubtitle) {
         chartSubtitle.textContent = isMonth
-            ? 'Daily percentage of completed habits across the selected month'
-            : 'Daily percentage of completed habits across Monday – Sunday';
+            ? 'Daily completion · Selected month'
+            : 'Daily completion · Mon–Sun';
     }
 
-    document.getElementById('perfectDaysBadge').textContent =
-        `${stats.perfect_days} Perfect ${stats.perfect_days === 1 ? 'Day' : 'Days'}`;
-    document.getElementById('weeklyAvgLabel').textContent = `Daily Avg: ${stats.daily_avg_pct}%`;
+    document.getElementById('perfectDaysBadge').textContent = `${stats.perfect_days} perfect`;
+    document.getElementById('weeklyAvgLabel').textContent = `Avg: ${stats.daily_avg_pct}%`;
 
     const periodWord = isMonth ? 'month' : 'week';
     const insightEl = document.getElementById('weeklyInsightText');

@@ -229,13 +229,13 @@ function applyServerState(data, notifyOnPhaseChange = true) {
             completionAlertPhase = 'break';
             playChime('focus');
             showToast('Focus block complete! Ready for Break.', 'emerald');
-            sendBrowserNotification('Habit Orbit — Focus Complete', 'Focus block complete! Click Start Break when ready.');
+            sendBrowserNotification('Habit Orbit — Focus Complete', 'Focus block complete! Tap Start Break when ready.');
             document.title = '✓ Focus Complete — Habit Orbit';
         } else {
             completionAlertPhase = 'focus';
             playChime('break');
             showToast('Break complete! Ready for Focus.', 'indigo');
-            sendBrowserNotification('Habit Orbit — Break Complete', 'Break complete! Click Start Focus when ready.');
+            sendBrowserNotification('Habit Orbit — Break Complete', 'Break complete! Tap Start Focus when ready.');
             document.title = '⏰ Break Complete — Habit Orbit';
         }
         if (onSyncCallback) {
