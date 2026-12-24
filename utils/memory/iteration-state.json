@@ -1,21 +1,21 @@
 {
-  "iteration_id": "iter-2026-12-24-04",
-  "goal": "M5/I4: I3 docstring cleanup, live container /api/widget/summary check, and mobile/scriptable/habit-widget.js starter",
+  "iteration_id": "iter-2026-12-24-05",
+  "goal": "M5/I5: Tailscale Serve exposure check, Scriptable ternary polish, final verify-iteration gate, and M5 close-out",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-24-04",
+      "iteration_id": "iter-2026-12-24-05",
       "status": "completed",
-      "summary": "Audited leftover docstrings, confirmed omitting ?today= uses TZ=America/Sao_Paulo, kept WidgetSummaryResponse flat, finalized Scriptable JavaScriptCore spec."
+      "summary": "Planned I5 dedicated --https=8000 Tailscale Serve verification without touching :443 or sibling apps on 8001-8003."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-24-04",
+      "iteration_id": "iter-2026-12-24-05",
       "status": "completed",
-      "summary": "Cleaned 4 docstrings in backend/models.py and backend/main.py; created mobile/scriptable/habit-widget.js and mobile/scriptable/README.md."
+      "summary": "Simplified 3 redundant isSmall ternaries in mobile/scriptable/habit-widget.js (+3/-3 lines); zero edits to frontend/ or backend/."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-24-04",
+      "iteration_id": "iter-2026-12-24-05",
       "status": "completed",
-      "summary": "test-runner-agent verified node --check, live Docker /api/widget/summary, and 35/35 pytest; critic-agent returned APPROVE with zero required fixes."
+      "summary": "test-runner-agent passed node --check and verify-iteration.sh (35/35); critic-agent returned APPROVE with zero required fixes."
     }
   }
 }

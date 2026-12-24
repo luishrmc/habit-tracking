@@ -186,7 +186,7 @@ function buildWidget(data, isSmall) {
     ? todayCompleted + "/" + todayTotal
     : todayCompleted + "/" + todayTotal + " · " + todayPct + "%";
   const kpi = header.addText(kpiText);
-  kpi.font = Font.boldSystemFont(isSmall ? 12 : 12);
+  kpi.font = Font.boldSystemFont(12);
   kpi.textColor = kpiColor;
 
   if (isSmall) {
@@ -195,13 +195,13 @@ function buildWidget(data, isSmall) {
     pctLine.textColor = isComplete ? THEME.emerald : THEME.muted;
   }
 
-  w.addSpacer(isSmall ? 6 : 6);
+  w.addSpacer(6);
 
   // Rounded pill progress bar
   const barImg = drawProgressBar(isSmall ? 130 : 300, isSmall ? 7 : 8, todayPct, barHex);
   const barEl = w.addImage(barImg);
   barEl.imageSize = new Size(isSmall ? 130 : 300, isSmall ? 7 : 8);
-  barEl.cornerRadius = isSmall ? 4 : 4;
+  barEl.cornerRadius = 4;
 
   w.addSpacer(isSmall ? 7 : 8);
 
