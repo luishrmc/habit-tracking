@@ -1,7 +1,7 @@
-# Iteration Plan: `iter-2026-12-24-03` (M5 / I3 — `GET /api/widget/summary` & Extension Retirement)
+# Iteration Plan: `iter-2026-12-24-04` (M5 / I4 — Scriptable Widget Starter & I3 Cleanup)
 
 ## Multi-Agent Workflow
-1. `planner-architect-agent`: Defined flat deterministic `WidgetSummaryResponse` contract, evaluated harness upgrades (skip extra skill/hook; use `pytest` contract assertions), audited `extension/` cleanup.
-2. `backend-agent`: Added `WidgetHabitItem` / `WidgetSummaryResponse` (`backend/models.py`), `GET /api/widget/summary` (`backend/main.py`), retired `extension/`, removed `chrome-extension://` from `DEFAULT_CORS_ORIGIN_REGEX`, cleaned `.gemini/hooks/verify-iteration.sh`, `.env.example`, `GEMINI.md`, `remote-mobile-deploy/SKILL.md`, and `README.md`.
-3. `test-runner-agent`: Update `tests/test_api.py` (drop `chrome-extension://` assertions, add `GET /api/widget/summary` contract tests) and run `bash .gemini/hooks/verify-iteration.sh`.
-4. `critic-agent`: Read-only adversarial review of `git diff`, CORS boundaries, leftover `extension/` refs, and widget JSON shape.
+1. `planner-architect-agent`: Audited leftover Chrome extension docstrings, verified omitting `?today=` uses server-local `TZ=America/Sao_Paulo`, kept `WidgetSummaryResponse` flat, finalized JavaScriptCore spec for `mobile/scriptable/habit-widget.js`, confirmed no extra `scriptable-widget` skill needed.
+2. `backend-agent`: Cleaned 4 docstrings in `backend/models.py` & `backend/main.py`; created `mobile/scriptable/habit-widget.js` and `mobile/scriptable/README.md`.
+3. `test-runner-agent`: Update docstring in `tests/test_api.py`, add default `?today=` assertion, run `node --check mobile/scriptable/habit-widget.js`, rebuild/probe live Docker container (`curl -sf http://127.0.0.1:8000/api/widget/summary`), and run `bash .gemini/hooks/verify-iteration.sh`.
+4. `critic-agent`: Read-only audit of `mobile/scriptable/habit-widget.js` (JavaScriptCore compatibility, no `fetch`/DOM/`toISOString()`, single `BASE_URL`) and docstring cleanup diff.

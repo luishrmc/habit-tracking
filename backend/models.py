@@ -417,7 +417,7 @@ class StatsResponse(BaseModel):
 
 
 class TrackedDomainHabit(BaseModel):
-    """Active time-limit habit descriptor exposed to the Chrome MV3 extension."""
+    """Active time-limit habit descriptor exposed to domain usage sync clients."""
 
     id: int
     name: str
@@ -539,7 +539,7 @@ class UsageSyncEntry(BaseModel):
 
 
 class UsageSyncRequest(BaseModel):
-    """Batch heartbeat payload from the Chrome MV3 extension."""
+    """Batch heartbeat payload for domain usage sync."""
 
     today: str | None = None
     entries: list[UsageSyncEntry] = Field(default_factory=list)
@@ -601,7 +601,7 @@ class PomodoroActionRequest(BaseModel):
 
 
 class PomodoroStateResponse(BaseModel):
-    """Authoritative shared Pomodoro timer state for web, PiP, and Chrome extension."""
+    """Authoritative shared Pomodoro timer state for web and PiP clients."""
 
     habit_id: int | None = None
     habit_name: str | None = None

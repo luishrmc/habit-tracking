@@ -277,7 +277,7 @@ def test_week_turn_rollover_starts_empty(client: TestClient) -> None:
 
 
 def test_limit_habit_usage_sync_cors_and_breach(client: TestClient) -> None:
-    """Time-limit habits sync Chrome domain deltas, enforce CORS, and detect breaches."""
+    """Time-limit habits sync domain deltas, enforce CORS, and detect breaches."""
     # Limit habit requires max_minutes_per_day and tracked_domains.
     bad = client.post("/api/habits", json={"name": "Bad Limit", "habit_type": "limit"})
     assert bad.status_code == 422
@@ -871,6 +871,10 @@ def test_widget_summary_empty_db(client: TestClient) -> None:
         "top_streak_habit": "",
         "habits": [],
     }
+
+    default_resp = client.get("/api/widget/summary")
+    assert default_resp.status_code == 200
+    assert default_resp.json()["date"] == date.today().isoformat()
 
 
 def test_widget_summary_mixed_types_ordering_archive_and_limit(client: TestClient) -> None:

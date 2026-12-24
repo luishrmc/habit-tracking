@@ -928,7 +928,7 @@ def get_tracked_domains(
     today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> list[TrackedDomainHabit]:
-    """Return active time-limit habits and their today usage for the Chrome extension."""
+    """Return active time-limit habits and their today usage for sync clients."""
     today_key, _ = _parse_today_param(today)
     rows = conn.execute(
         """
