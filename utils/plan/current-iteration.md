@@ -1,38 +1,40 @@
-# Iteration Plan: `iter-2026-12-24-09` (M6 / I9 — Compact 2×2 KPI Grid + Mobile Copy Cleanup)
+# Iteration Plan: `iter-2026-12-24-10` (M6 / I10 — Weekly Check-In Board UX + Graph Panes)
 
 ## Goal
-Rework the top main statistics block into a compact **2-column (2×2) grid** on iPhone 12 (~390px) to cut vertical scroll height while keeping numbers, rings/icons, and captions crisp, and tighten cramped/desktop-only copy across `frontend/index.html`, `frontend/js/ui/kpis.js`, `frontend/js/ui/modal.js`, `frontend/js/charts.js`, and `frontend/js/pomodoro.js`. Desktop layout stays intact via responsive breakpoints (`sm:`, `lg:`).
+Make the **Weekly Check-In Board** effortless to use with a thumb on iPhone 12 (~390px) and replace the long stacked charts section on mobile with compact **segmented graph panes** (`Rate` | `Streaks` | `Time`) with clean Chart.js resizing on tab switch — preserving desktop (`lg:`) side-by-side layout and all `--orbit-*` invariants.
 
-## Scoped Changes (`ui-design-architect` / `frontend-agent`)
-1. **`frontend/index.html`**:
-   - KPI `<section>`: change `grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4` to `grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4`.
-   - Compact card padding/spacing on mobile (`p-3 sm:p-5`, `min-w-0` on text containers, `gap-2` between text and visual).
-   - Responsive KPI typography: label `text-[10px] sm:text-xs`, metric `text-xl sm:text-3xl whitespace-nowrap`, badge `text-[11px] sm:text-xs`, caption `text-[11px] sm:text-xs truncate`.
-   - Responsive ring/icon badges: ring container `w-10 h-10 sm:w-14 sm:h-14 shrink-0` (inner check icon `w-4 h-4 sm:w-5 sm:h-5`); icon containers `w-9 h-9 sm:w-12 sm:h-12 shrink-0` (icons `w-4 h-4 sm:w-6 sm:h-6`).
-   - Quick Actions Bar buttons: keep compact padding (`px-2.5 sm:px-3`) and tighten labels (`Check All`, `Archived`, `Export`) with `title` attributes preserving full meaning so all 3 fit cleanly on one row at ~390px.
-   - Tighten mobile-unfriendly / desktop-only copy:
-     - KPI labels & captions: `Today's Goals` → `Today`, `Daily check-in progress` → `Check-ins`, `Weekly Rate` → `Week Rate`, `Selected week efficiency` → `Week completion`, `Hottest Streak` → `Active Streak`, `Start logging today` → `Log to start`, `All-Time Record` → `All-Time Best`, `Personal best streak` → `Best streak`.
-     - Matrix subtitle: `Click any day cell to log or unlog your daily goal completion.` → `Tap a day to log or undo.`
-     - Chart headers/subtitles: `Weekly Completion Rate Chart` → `Weekly Rate`, `0 Perfect Days` → `0 perfect`, `Daily percentage of completed habits across Monday – Sunday` → `Daily completion · Mon–Sun`, `Streak Momentum Chart` → `Streak Momentum`, `Current active consecutive days vs. all-time personal best` → `Active streak vs. all-time best`, `Daily tracked time vs. configured daily budget or focus target` → `Daily time vs. target`.
-     - Modal copy: `Create New Daily Habit` → `New Habit`, `Daily Goal (Check-in)` → `Daily Goal`, `Focus Timer (Pomodoro)` → `Focus Timer`, `Time Limit (Chrome Tracker)` → `Time Limit`.
-   - Preserve all IDs, `data-action` attributes, `autocomplete="off"`, `.orbit-select`, `--orbit-*` tokens, and desktop `sm:`/`lg:` layout balance.
-2. **`frontend/js/ui/kpis.js`**:
-   - Match tightened copy: `Month Rate` / `Week Rate` and `Month completion` / `Week completion`.
-   - Compact `statTodayStatus`: `${stats.today_pct}%` on narrow displays (or `${stats.today_pct}% done` — check width so it never wraps awkwardly inside a 2-col card; `${stats.today_pct}%` is crisp everywhere!).
-   - Keep `statActiveStreak` / `statBestStreak` using short `d` suffix or `days`? Keep `${n}d` on narrow or `${n} ${n === 1 ? 'day' : 'days'}` with `whitespace-nowrap` (at `text-xl` inside ~170px card width, `12 days` fits comfortably with zero wrap!).
-3. **`frontend/js/ui/modal.js`**:
-   - Tighten `Edit Daily Habit` → `Edit Habit`, `Create New Daily Habit` → `New Habit`.
-4. **`frontend/js/charts.js`**:
-   - Match tightened titles/subtitles (`Monthly Rate` / `Weekly Rate`, `Daily completion · Selected month` / `Daily completion · Mon–Sun`, `${n} perfect`, `Avg: ${n}%`).
-5. **`frontend/js/pomodoro.js`**:
-   - Replace `Click Start Break` / `Click Start Focus` notification text with `Tap Start Break` / `Tap Start Focus`.
+## Scoped Changes
+1. **`frontend/js/ui/matrix.js`** (`ui-design-architect`):
+   - Make the **Habit column sticky in both Week and Month views** (`orbit-sticky-col` / `orbit-sticky-header`), with compact responsive width on mobile (`min-w-[8.75rem] max-w-[9.5rem] sm:min-w-[14rem] sm:w-64 pl-3 pr-2 sm:pl-5 sm:pr-3`) so habit names stay readable without crushing Mon–Sun columns.
+   - Keep emoji badge compact on mobile (`w-8 h-8 sm:w-10 sm:h-10 text-base sm:text-lg rounded-lg sm:rounded-xl`).
+   - Give Week-mode day buttons generous thumb tap targets (`w-9 h-9` / `sm:w-9 sm:h-9` with `touch-manipulation`, `px-1.5 sm:px-2` cell padding) and crisp active/done contrast (`ring-1 ring-white/10` or solid `palette.bg` + subtle dark border on undone cells).
+   - Keep Edit & Archive row action buttons **visible on touch** (`opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100`) so iPhone users can tap them without hover.
+   - Preserve exact `renderDurationDayCell` parity rules (no `isLimit && beforeCreated`, no non-future `cursor-not-allowed`, no `data-lucide="x"`).
+   - Keep `patchMatrixInPlace` classes strictly synced with full render classes (including `btnSize`, `touch-manipulation`, and `cell` states).
+2. **`frontend/index.html`** (`ui-design-architect`):
+   - Matrix table: responsive `min-w-[540px] sm:min-w-[720px]` so Week mode needs minimal horizontal scrolling on 390px while keeping Month/desktop spacious.
+   - Add a **mobile-only segmented graph pane switcher** (`lg:hidden`) directly above the charts grid using existing `.orbit-segmented` / `.orbit-segmented-btn` dark tokens:
+     - `data-action="set-chart-pane" data-pane="rate"` (`Rate`) — default active
+     - `data-action="set-chart-pane" data-pane="streaks"` (`Streaks`)
+     - `data-action="set-chart-pane" data-pane="time"` (`Time`, hidden when no duration habits exist)
+   - Wrap each chart card with stable IDs (`#rateChartPane`, `#streaksChartPane`, `#timeEvolutionPane`) and responsive visibility:
+     - Desktop (`lg:`) keeps all visible side-by-side (`lg:col-span-7`, `lg:col-span-5`, `lg:col-span-12` when duration habits exist).
+     - Mobile (`<lg`) shows only the active chart pane (`hidden lg:flex` for inactive panes, `flex` for active pane; `#timeEvolutionPane` uses `hidden` when zero duration habits exist so it never shows empty on desktop or mobile).
+3. **`frontend/styles.css`** (`ui-design-architect`):
+   - Ensure sticky column shadow/border and `touch-action: manipulation` helper look crisp on dark and light modes (reusing `--orbit-*` tokens only).
+   - Keep scrollbars clean and ensure no light/white button backgrounds.
+4. **`frontend/js/charts.js`** (`ui-design-architect` / `frontend-agent`):
+   - Export `resizeChartPane(pane)` (or `resizeCharts()`) that runs inside `requestAnimationFrame` and calls `.resize()` + `.update('none')` on the visible Chart.js instance (`weeklyChartInstance`, `streakChartInstance`, or `timeEvoChartInstance`) so switching tabs never renders a collapsed `0px` canvas or distorted aspect ratio.
+5. **`frontend/js/main.js`** (`ui-design-architect` / `frontend-agent`):
+   - Track `activeChartPane` (`'rate' | 'streaks' | 'time'`, default `'rate'`; falls back to `'rate'` if `'time'` becomes unavailable when duration habits are removed/filtered).
+   - Add `applyChartPaneVisibility()` called on `set-chart-pane` click and inside `renderTimeEvolutionSection()`.
+   - Trigger `resizeChartPane(activeChartPane)` after switching panes so Chart.js resizes immediately after unhiding.
 
-## Out of Scope (Deferred to I10–I12)
+## Out of Scope (Deferred to I11–I12)
 - Do NOT touch `backend/`, `tests/`, or `mobile/`.
-- Do NOT refactor matrix layout/scroll (`I10`) or convert charts into tabbed panes (`I10`).
 - Do NOT expand color/icon palette (`I11`) or change Pomodoro timer logic (`I12`).
 
 ## Verification Gates
-- `node --check` on every modified JS file (`kpis.js`, `modal.js`, `charts.js`, `pomodoro.js`).
+- `node --check` on every modified JS file (`matrix.js`, `charts.js`, `main.js`).
 - `bash .gemini/hooks/verify-iteration.sh` (exit `0`, checkpoints + static parity + pytest + design audit).
-- Independent `critic-agent` adversarial review of `git diff` at ~390px mobile mental-model / CSS class audit.
+- Independent `critic-agent` adversarial review of `git diff` (sticky column math, `patchMatrixInPlace` parity, Chart.js resize flow, desktop `lg:` preservation).

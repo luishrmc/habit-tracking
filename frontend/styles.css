@@ -276,6 +276,7 @@ body.orbit-pip {
     background-color: transparent;
     border: 1px solid transparent;
     cursor: pointer;
+    touch-action: manipulation;
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -301,6 +302,7 @@ body.orbit-pip {
     background-color: transparent;
     border: 1px solid transparent;
     cursor: pointer;
+    touch-action: manipulation;
     transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
@@ -539,4 +541,9 @@ body.orbit-pip {
 .orbit-sticky-header {
     z-index: 3;
     background-color: var(--orbit-surface-alt);
+}
+
+.dark .orbit-sticky-header,
+.dark .orbit-sticky-col {
+    box-shadow: 4px 0 14px -4px rgba(2, 6, 23, 0.55);
 }

@@ -281,3 +281,19 @@ export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
         timeEvoChartInstance.update(animate ? undefined : 'none');
     }
 }
+
+export function resizeChartPane(pane) {
+    if (typeof window.Chart === 'undefined') return;
+    requestAnimationFrame(() => {
+        if (pane === 'rate' && weeklyChartInstance) {
+            weeklyChartInstance.resize();
+            weeklyChartInstance.update('none');
+        } else if (pane === 'streaks' && streakChartInstance) {
+            streakChartInstance.resize();
+            streakChartInstance.update('none');
+        } else if (pane === 'time' && timeEvoChartInstance) {
+            timeEvoChartInstance.resize();
+            timeEvoChartInstance.update('none');
+        }
+    });
+}

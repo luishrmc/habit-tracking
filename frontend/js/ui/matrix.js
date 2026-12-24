@@ -115,7 +115,7 @@ function renderDurationDayCell({ key, todayKey, isDone, secs, maxLabel, limitUni
                 data-done="${cell.isDone ? '1' : '0'}"
                 ${cell.isFuture ? 'disabled' : ''}
                 title="${cell.title}"
-                class="${btnSize} mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${cell.btnClasses}">
+                class="${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}">
                 ${iconHtml}
             </button>
         </td>
@@ -260,7 +260,7 @@ function patchMatrixInPlace(body, habits, periodDays, todayKey, isMonth) {
 
             btn.disabled = cell.isFuture;
             btn.title = cell.title;
-            btn.className = `${btnSize} mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
+            btn.className = `${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
             if (wasDone !== cell.isDone) {
                 btn.dataset.done = cell.isDone ? '1' : '0';
                 btn.innerHTML = cell.isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : '';
@@ -294,10 +294,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         }
     }
 
-    const stickyColClass = isMonth ? 'orbit-sticky-col' : '';
-    const stickyHeaderClass = isMonth ? 'orbit-sticky-header' : '';
-
-    let headerHTML = `<th class="py-3.5 pl-5 pr-3 w-64 min-w-[14rem] ${stickyHeaderClass}">Habit &amp; Category</th>`;
+    let headerHTML = `<th class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 w-36 min-w-[8.75rem] max-w-[9.5rem] sm:w-64 sm:min-w-[14rem] sm:max-w-none orbit-sticky-header">Habit &amp; Category</th>`;
     periodDays.forEach((d, idx) => {
         const key = periodKeys[idx];
         const isToday = key === todayKey;
@@ -343,7 +340,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         const safeCategory = escapeHtml(habit.category);
         const safeEmoji = escapeHtml(habit.emoji);
 
-        const cellPad = isMonth ? 'py-2.5 px-0.5 text-center' : 'py-3 px-2 text-center';
+        const cellPad = isMonth ? 'py-2.5 px-0.5 text-center' : 'py-2.5 px-1.5 sm:py-3 sm:px-2 text-center';
         const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
         const iconSize = isMonth ? 'w-3.5 h-3.5' : 'w-4 h-4';
 
@@ -380,7 +377,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                         data-done="${cell.isDone ? '1' : '0'}"
                         ${cell.isFuture ? 'disabled' : ''}
                         title="${cell.title}"
-                        class="${btnSize} mx-auto flex items-center justify-center transition-all duration-150 focus:outline-none ${cell.btnClasses}">
+                        class="${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}">
                         ${cell.isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : ''}
                     </button>
                 </td>
@@ -411,18 +408,18 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
 
         return `
             <tr data-habit-id="${habit.id}" class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                <td class="py-3.5 pl-5 pr-3 ${stickyColClass}">
-                    <div class="flex items-center gap-3">
-                        <div class="w-10 h-10 rounded-xl ${vm.palette.soft} flex items-center justify-center text-lg shrink-0">
+                <td class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 orbit-sticky-col max-w-[9.5rem] sm:max-w-none">
+                    <div class="flex items-center gap-2 sm:gap-3">
+                        <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl ${vm.palette.soft} flex items-center justify-center text-base sm:text-lg shrink-0">
                             ${safeEmoji}
                         </div>
                         <div class="min-w-0">
                             <div class="font-semibold text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
-                            <div class="flex items-center gap-2 mt-0.5">
-                                <span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
-                                ${vm.isLimit ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">Limit &le;${vm.targetLabel}/d</span>` : ''}
-                                ${vm.isFocus ? `<span class="text-[11px] font-medium px-2 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400">Focus ${vm.targetLabel}/d</span>` : ''}
-                                <span data-best-streak="${habit.id}" class="text-[11px] text-slate-400">Best: ${habit.best_streak}d</span>
+                            <div class="flex flex-wrap items-center gap-1 sm:gap-2 mt-0.5">
+                                <span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
+                                ${vm.isLimit ? `<span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">Limit &le;${vm.targetLabel}/d</span>` : ''}
+                                ${vm.isFocus ? `<span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400">Focus ${vm.targetLabel}/d</span>` : ''}
+                                <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}d</span>
                             </div>
                         </div>
                     </div>
@@ -438,7 +435,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                     </div>
                 </td>
                 <td class="py-3.5 pr-4 pl-2 text-right">
-                    <div class="inline-flex items-center justify-end gap-1 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition">
+                    <div class="inline-flex items-center justify-end gap-1 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
                         <button
                             type="button"
                             data-action="edit-habit"

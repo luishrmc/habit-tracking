@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-24-09",
-  "goal": "M6/I9: Compact 2x2 KPI grid on iPhone 12 (~390px) and mobile-friendly copy cleanup across frontend",
+  "iteration_id": "iter-2026-12-24-10",
+  "goal": "M6/I10: Mobile-first Weekly Check-In Board UX and segmented graph panes with clean Chart.js resize",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-24-09",
+      "iteration_id": "iter-2026-12-24-10",
       "status": "completed",
-      "summary": "Audited frontend KPI layout and desktop/verbose copy strings; scoped I9 2x2 responsive grid and copy tightening in utils/plan/current-iteration.md."
+      "summary": "Audited matrix.js, styles.css, index.html, charts.js, and main.js; scoped sticky Week column, touch-visible row actions, thumb tap targets, and segmented mobile graph panes with Chart.js resize."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-24-09",
+      "iteration_id": "iter-2026-12-24-10",
       "status": "completed",
-      "summary": "Converted KPI row to responsive 2x2 mobile grid (grid-cols-2 lg:grid-cols-4), tightened Quick Actions buttons to single-row fit on ~390px, and synced mobile-friendly copy across index.html, kpis.js, modal.js, charts.js, and pomodoro.js; node --check passed."
+      "summary": "Implemented sticky Habit column in Week & Month views with compact mobile sizing, thumb-friendly touch-manipulation tap targets, touch-visible row actions, responsive matrix min-width, mobile-only segmented graph pane tabs (Rate/Streaks/Time), and Chart.js resizeChartPane() switching in main.js/charts.js."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-24-09",
+      "iteration_id": "iter-2026-12-24-10",
       "status": "pending",
       "summary": ""
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-24-09",
+      "iteration_id": "iter-2026-12-24-10",
       "status": "completed",
-      "summary": "APPROVE: verified scoped diff (5 frontend files + 2 tracking files, no backend/tests/mobile/junk), responsive 2x2 KPI grid geometry for ~390px iPhone 12, Quick Actions single-row fit with tooltips/hooks, zero stale copy labels, node --check, and verify-iteration.sh."
+      "summary": "APPROVE: verified scoped diff (5 frontend files + 2 tracking files, zero backend/tests/mobile/junk), sticky Habit column & touch-manipulation parity in matrix.js, mobile-only segmented chart tabs with safe lg: desktop preservation, resizeChartPane() rAF flow, node --check, and verify-iteration.sh."
     }
   }
 }

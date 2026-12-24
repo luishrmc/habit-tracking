@@ -13,7 +13,7 @@ import {
     toggleLog,
     updateHabit
 } from './api.js';
-import { renderStreakComparisonChart, renderTimeEvolutionChart, renderWeeklyBarChart } from './charts.js';
+import { renderStreakComparisonChart, renderTimeEvolutionChart, renderWeeklyBarChart, resizeChartPane } from './charts.js';
 import { CATEGORIES } from './config.js';
 import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js';
 import {
@@ -127,6 +127,67 @@ function renderDashboard({ backgroundRefresh = false } = {}) {
     }
 }
 
+let activeChartPane = 'rate';
+
+function applyChartPaneVisibility() {
+    const ratePane = document.getElementById('rateChartPane');
+    const streaksPane = document.getElementById('streaksChartPane');
+    const timePane = document.getElementById('timeEvolutionPane');
+    const tabRate = document.getElementById('chartTabRate');
+    const tabStreaks = document.getElementById('chartTabStreaks');
+    const tabTime = document.getElementById('chartTabTime');
+
+    const hasTimeHabits = state.habits.some(h => h.habit_type === 'limit' || h.habit_type === 'focus_timer');
+
+    if (tabTime) {
+        tabTime.classList.toggle('hidden', !hasTimeHabits);
+    }
+
+    if (!hasTimeHabits && activeChartPane === 'time') {
+        activeChartPane = 'rate';
+    }
+
+    [
+        { el: tabRate, pane: 'rate' },
+        { el: tabStreaks, pane: 'streaks' },
+        { el: tabTime, pane: 'time' }
+    ].forEach(({ el, pane }) => {
+        if (!el) return;
+        const isActive = activeChartPane === pane;
+        el.dataset.active = isActive ? 'true' : 'false';
+        el.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        el.classList.toggle('is-active', isActive);
+    });
+
+    if (ratePane) {
+        if (activeChartPane === 'rate') {
+            ratePane.classList.remove('hidden');
+        } else {
+            ratePane.classList.add('hidden', 'lg:flex');
+        }
+    }
+    if (streaksPane) {
+        if (activeChartPane === 'streaks') {
+            streaksPane.classList.remove('hidden');
+        } else {
+            streaksPane.classList.add('hidden', 'lg:flex');
+        }
+    }
+    if (timePane) {
+        if (!hasTimeHabits) {
+            timePane.classList.add('hidden');
+            timePane.classList.remove('lg:block', 'lg:flex');
+        } else if (activeChartPane === 'time') {
+            timePane.classList.remove('hidden');
+            timePane.classList.add('lg:block');
+        } else {
+            timePane.classList.add('hidden', 'lg:block');
+        }
+    }
+
+    resizeChartPane(activeChartPane);
+}
+
 function renderTimeEvolutionSection({ backgroundRefresh = false } = {}) {
     const pane = document.getElementById('timeEvolutionPane');
     const select = document.getElementById('timeEvolutionHabitSelect');
@@ -136,10 +197,9 @@ function renderTimeEvolutionSection({ backgroundRefresh = false } = {}) {
 
     const timeHabits = state.habits.filter(h => h.habit_type === 'limit' || h.habit_type === 'focus_timer');
     if (timeHabits.length === 0) {
-        pane.classList.add('hidden');
+        applyChartPaneVisibility();
         return;
     }
-    pane.classList.remove('hidden');
 
     if (!timeHabits.some(h => h.id === state.timeEvoHabitId)) {
         state.timeEvoHabitId = timeHabits[0].id;
@@ -162,6 +222,8 @@ function renderTimeEvolutionSection({ backgroundRefresh = false } = {}) {
         weekBtn.classList.toggle('is-active', isWeek);
         monthBtn.classList.toggle('is-active', isMonth);
     }
+
+    applyChartPaneVisibility();
 
     if (state.timeEvolution) {
         renderTimeEvolutionChart(state.timeEvolution, { animate: !backgroundRefresh });
@@ -524,6 +586,12 @@ function bindEvents() {
         } else if (action === 'select-color') {
             state.selectedColor = target.dataset.color || 'indigo';
             renderModalPickers();
+        } else if (action === 'set-chart-pane') {
+            const nextPane = target.dataset.pane;
+            if (['rate', 'streaks', 'time'].includes(nextPane) && activeChartPane !== nextPane) {
+                activeChartPane = nextPane;
+                applyChartPaneVisibility();
+            }
         } else if (action === 'set-time-evo-period') {
             const nextPeriod = target.dataset.period === 'month' ? 'month' : 'week';
             if (state.timeEvoPeriod !== nextPeriod) {
