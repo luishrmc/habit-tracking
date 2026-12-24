@@ -160,33 +160,14 @@ function applyChartPaneVisibility() {
     });
 
     if (ratePane) {
-        if (activeChartPane === 'rate') {
-            ratePane.classList.remove('hidden');
-            ratePane.classList.add('flex');
-        } else {
-            ratePane.classList.add('hidden', 'lg:flex');
-            ratePane.classList.remove('flex');
-        }
+        ratePane.dataset.visible = activeChartPane === 'rate' ? 'true' : 'false';
     }
     if (streaksPane) {
-        if (activeChartPane === 'streaks') {
-            streaksPane.classList.remove('hidden');
-            streaksPane.classList.add('flex');
-        } else {
-            streaksPane.classList.add('hidden', 'lg:flex');
-            streaksPane.classList.remove('flex');
-        }
+        streaksPane.dataset.visible = activeChartPane === 'streaks' ? 'true' : 'false';
     }
     if (timePane) {
-        if (!hasTimeHabits) {
-            timePane.classList.add('hidden');
-            timePane.classList.remove('lg:block', 'lg:flex');
-        } else if (activeChartPane === 'time') {
-            timePane.classList.remove('hidden');
-            timePane.classList.add('lg:block');
-        } else {
-            timePane.classList.add('hidden', 'lg:block');
-        }
+        timePane.dataset.hasData = hasTimeHabits ? 'true' : 'false';
+        timePane.dataset.visible = hasTimeHabits && activeChartPane === 'time' ? 'true' : 'false';
     }
 
     resizeChartPane(activeChartPane);
@@ -592,7 +573,7 @@ function bindEvents() {
             renderModalPickers();
         } else if (action === 'set-chart-pane') {
             const nextPane = target.dataset.pane;
-            if (['rate', 'streaks', 'time'].includes(nextPane) && activeChartPane !== nextPane) {
+            if (['rate', 'streaks', 'time'].includes(nextPane)) {
                 activeChartPane = nextPane;
                 applyChartPaneVisibility();
             }

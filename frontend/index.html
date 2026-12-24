@@ -189,8 +189,8 @@
         </section>
 
         <!-- Weekly Habit Check-in Matrix -->
-        <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm overflow-hidden">
-            <div class="px-5 py-4 border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+        <section class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm">
+            <div class="px-5 py-4 rounded-t-2xl border-b border-slate-200/80 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
                     <h3 class="font-bold text-base flex items-center gap-2">
                         <span id="matrixTitle">Weekly Check-In Board</span>
@@ -208,14 +208,18 @@
                 </div>
             </div>
 
-            <div id="matrixScrollContainer" class="overflow-x-auto orbit-matrix-scroll">
-                <table class="w-full text-left border-collapse min-w-[540px] sm:min-w-[720px]">
-                    <thead>
-                        <tr id="matrixHeaderRow" class="border-b border-slate-200/70 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-950/40 text-xs font-semibold text-slate-500 dark:text-slate-400"></tr>
-                    </thead>
-                    <tbody id="habitMatrixBody" class="divide-y divide-slate-200/60 dark:divide-slate-800/70 text-sm"></tbody>
-                </table>
+            <div class="hidden md:block overflow-hidden rounded-b-2xl">
+                <div id="matrixScrollContainer" class="overflow-x-auto orbit-matrix-scroll">
+                    <table class="w-full text-left border-separate border-spacing-0 orbit-matrix-table min-w-[540px] sm:min-w-[720px]">
+                        <thead>
+                            <tr id="matrixHeaderRow" class="border-b border-slate-200/70 dark:border-slate-800/80 bg-slate-50/60 dark:bg-slate-950/40 text-xs font-semibold text-slate-500 dark:text-slate-400"></tr>
+                        </thead>
+                        <tbody id="habitMatrixBody" class="text-sm"></tbody>
+                    </table>
+                </div>
             </div>
+
+            <div id="habitMobileCards" class="md:hidden divide-y divide-slate-200/60 dark:divide-slate-800/70"></div>
 
             <div id="emptyHabitsState" class="hidden py-14 px-4 text-center">
                 <div class="w-12 h-12 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-400 mx-auto flex items-center justify-center mb-3">
@@ -239,7 +243,7 @@
                 </div>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            <div id="rateChartPane" class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
+            <div id="rateChartPane" data-chart-pane="rate" data-visible="true" class="lg:col-span-7 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm flex flex-col justify-between">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
                     <div>
                         <div class="flex items-center gap-2">
@@ -268,7 +272,7 @@
                 </div>
             </div>
 
-            <div id="streaksChartPane" class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm hidden lg:flex flex-col justify-between">
+            <div id="streaksChartPane" data-chart-pane="streaks" data-visible="false" class="lg:col-span-5 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm flex-col justify-between">
                 <div>
                     <div class="flex items-center justify-between mb-1">
                         <h3 class="font-bold text-base">Streak Momentum</h3>
@@ -301,7 +305,7 @@
             </div>
 
             <!-- Time Tracking Evolution Analytics Pane -->
-            <div id="timeEvolutionPane" class="lg:col-span-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm hidden">
+            <div id="timeEvolutionPane" data-chart-pane="time" data-visible="false" data-has-data="false" class="lg:col-span-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">
                 <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                     <div>
                         <h3 class="font-bold text-base">Time Tracking Evolution</h3>

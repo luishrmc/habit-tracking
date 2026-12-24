@@ -3,6 +3,7 @@ import { toDateKey } from '../dates.js';
 import { escapeHtml } from './toast.js';
 
 const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+const MOBILE_WEEKDAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 function formatLimitDuration(totalSeconds, unit = 'minutes') {
     if (unit === 'hours') {
@@ -180,7 +181,277 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
     };
 }
 
-function patchMatrixInPlace(body, habits, periodDays, todayKey, isMonth) {
+function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, isDone, secs, vm, safeName, isMonth }) {
+    const cell = vm.isDuration
+        ? getDurationDayCellState({
+            key,
+            todayKey,
+            isDone,
+            secs,
+            maxLabel: vm.targetLabel,
+            limitUnit: vm.limitUnit,
+            safeName,
+            palette: vm.palette
+        })
+        : getPositiveDayCellState({
+            key,
+            todayKey,
+            isDone,
+            safeName,
+            palette: vm.palette
+        });
+
+    const actionAttrs = vm.isDuration
+        ? ''
+        : `data-action="toggle-date" data-habit-id="${habitId}" data-date="${key}"`;
+
+    if (isMonth) {
+        return `
+            <button
+                type="button"
+                ${actionAttrs}
+                data-day-key="${key}"
+                data-done="${cell.isDone ? '1' : '0'}"
+                ${cell.isFuture ? 'disabled' : ''}
+                title="${cell.title}"
+                class="h-9 rounded-lg touch-manipulation flex items-center justify-center text-[11px] font-semibold tabular-nums transition-all duration-150 focus:outline-none ${cell.btnClasses}">
+                ${dayNum}
+            </button>
+        `;
+    }
+
+    const bottomContent = cell.isDone
+        ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
+        : `<span class="text-[11px] font-bold tabular-nums leading-none">${dayNum}</span>`;
+
+    return `
+        <button
+            type="button"
+            ${actionAttrs}
+            data-day-key="${key}"
+            data-done="${cell.isDone ? '1' : '0'}"
+            ${cell.isFuture ? 'disabled' : ''}
+            title="${cell.title}"
+            class="h-11 rounded-xl touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-all duration-150 focus:outline-none ${cell.btnClasses}">
+            <span class="${cell.isDone ? 'text-white/80' : 'text-slate-400'} leading-none">${weekdayLabel}</span>
+            ${bottomContent}
+        </button>
+    `;
+}
+
+function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
+    const safeName = escapeHtml(habit.name);
+    const safeCategory = escapeHtml(habit.category);
+    const safeEmoji = escapeHtml(habit.emoji);
+
+    const streakClasses = habit.current_streak > 0
+        ? 'bg-amber-500/15 text-amber-500'
+        : 'bg-slate-100 dark:bg-slate-800 text-slate-400';
+
+    let dayPickerHtml = '';
+    if (isMonth && periodDays.length > 0) {
+        const headerRowHtml = MOBILE_WEEKDAY_INITIALS
+            .map(ch => `<div class="py-0.5">${ch}</div>`)
+            .join('');
+        const firstWeekday = (periodDays[0].getDay() + 6) % 7;
+        const spacersHtml = firstWeekday > 0 ? '<div></div>'.repeat(firstWeekday) : '';
+        const daysHtml = periodDays.map(d => {
+            const key = toDateKey(d);
+            const isDone = vm.completedSet.has(key);
+            return renderMobileDayButton({
+                habitId: habit.id,
+                key,
+                dayNum: d.getDate(),
+                weekdayLabel: '',
+                todayKey,
+                isDone,
+                secs: vm.durationMap[key] || 0,
+                vm,
+                safeName,
+                isMonth: true
+            });
+        }).join('');
+        dayPickerHtml = `
+            <div class="space-y-1">
+                <div class="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-slate-400">${headerRowHtml}</div>
+                <div class="grid grid-cols-7 gap-1">${spacersHtml}${daysHtml}</div>
+            </div>
+        `;
+    } else {
+        const daysHtml = periodDays.map((d, idx) => {
+            const key = toDateKey(d);
+            const isDone = vm.completedSet.has(key);
+            return renderMobileDayButton({
+                habitId: habit.id,
+                key,
+                dayNum: d.getDate(),
+                weekdayLabel: MOBILE_WEEKDAY_INITIALS[idx] || '',
+                todayKey,
+                isDone,
+                secs: vm.durationMap[key] || 0,
+                vm,
+                safeName,
+                isMonth: false
+            });
+        }).join('');
+        dayPickerHtml = `<div class="grid grid-cols-7 gap-1.5">${daysHtml}</div>`;
+    }
+
+    return `
+        <div data-mobile-habit-id="${habit.id}" class="p-3.5 space-y-3">
+            <div class="flex items-start justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                    <div class="w-9 h-9 rounded-xl ${vm.palette.soft} flex items-center justify-center text-lg shrink-0">
+                        ${safeEmoji}
+                    </div>
+                    <div class="min-w-0">
+                        <div class="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
+                        <div class="flex flex-wrap items-center gap-1 mt-0.5">
+                            <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
+                            ${vm.isLimit ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">Limit &le;${vm.targetLabel}/d</span>` : ''}
+                            ${vm.isFocus ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400">Focus ${vm.targetLabel}/d</span>` : ''}
+                            <span data-mobile-best-streak="${habit.id}" class="text-[10px] text-slate-400">Best: ${habit.best_streak}d</span>
+                        </div>
+                    </div>
+                </div>
+                <div class="shrink-0 flex items-center gap-1.5">
+                    <div data-mobile-streak-pill="${habit.id}" class="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold ${streakClasses}">
+                        <i data-lucide="flame" class="w-3.5 h-3.5 ${habit.current_streak > 0 ? 'fill-amber-500' : ''}"></i>
+                        <span>${habit.current_streak}d</span>
+                    </div>
+                    <button
+                        type="button"
+                        data-action="edit-habit"
+                        data-habit-id="${habit.id}"
+                        class="p-1.5 rounded-lg touch-manipulation text-slate-400 hover:text-brand-500 hover:bg-brand-500/10 transition"
+                        title="Edit Habit">
+                        <i data-lucide="pencil" class="w-4 h-4"></i>
+                    </button>
+                    <button
+                        type="button"
+                        data-action="archive-habit"
+                        data-habit-id="${habit.id}"
+                        data-habit-name="${safeName}"
+                        class="p-1.5 rounded-lg touch-manipulation text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
+                        title="Archive Habit">
+                        <i data-lucide="archive" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="flex flex-col">
+                <div class="flex items-center justify-between w-full text-xs mb-1">
+                    <span data-mobile-goal-label="${habit.id}" class="font-semibold ${vm.goalTextClass}">${vm.goalLabelText}</span>
+                    <span data-mobile-goal-pct="${habit.id}" class="text-[11px] text-slate-400">${vm.goalPct}%</span>
+                </div>
+                <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div data-mobile-goal-bar="${habit.id}" class="h-full ${vm.goalFillClass} bar-transition rounded-full" style="width: ${vm.goalPct}%"></div>
+                </div>
+            </div>
+            ${dayPickerHtml}
+        </div>
+    `;
+}
+
+function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, isMonth) {
+    if (!mobileContainer) return { ok: true, needsLucide: false };
+    const existingCards = Array.from(mobileContainer.querySelectorAll('[data-mobile-habit-id]'));
+    if (existingCards.length !== habits.length) return { ok: false, needsLucide: false };
+    for (let i = 0; i < habits.length; i += 1) {
+        if (existingCards[i].dataset.mobileHabitId !== String(habits[i].id)) {
+            return { ok: false, needsLucide: false };
+        }
+    }
+
+    let needsLucide = false;
+
+    habits.forEach((habit, idx) => {
+        const card = existingCards[idx];
+        const vm = computeHabitViewModel(habit, periodDays, isMonth);
+        const safeName = escapeHtml(habit.name);
+
+        const goalLabelEl = card.querySelector(`[data-mobile-goal-label="${habit.id}"]`);
+        if (goalLabelEl) {
+            goalLabelEl.textContent = vm.goalLabelText;
+            goalLabelEl.className = `font-semibold ${vm.goalTextClass}`;
+        }
+        const goalPctEl = card.querySelector(`[data-mobile-goal-pct="${habit.id}"]`);
+        if (goalPctEl) {
+            goalPctEl.textContent = `${vm.goalPct}%`;
+        }
+        const goalBarEl = card.querySelector(`[data-mobile-goal-bar="${habit.id}"]`);
+        if (goalBarEl) {
+            goalBarEl.style.width = `${vm.goalPct}%`;
+            goalBarEl.className = `h-full ${vm.goalFillClass} bar-transition rounded-full`;
+        }
+
+        const streakPill = card.querySelector(`[data-mobile-streak-pill="${habit.id}"]`);
+        if (streakPill) {
+            streakPill.className = `inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`;
+            const flameEl = streakPill.querySelector('svg, i');
+            if (flameEl) {
+                flameEl.classList.toggle('fill-amber-500', habit.current_streak > 0);
+            }
+            const streakSpan = streakPill.querySelector('span');
+            if (streakSpan) {
+                streakSpan.textContent = `${habit.current_streak}d`;
+            }
+        }
+
+        const bestStreakEl = card.querySelector(`[data-mobile-best-streak="${habit.id}"]`);
+        if (bestStreakEl) {
+            bestStreakEl.textContent = `Best: ${habit.best_streak}d`;
+        }
+
+        periodDays.forEach((d, dayIdx) => {
+            const key = toDateKey(d);
+            const btn = card.querySelector(`button[data-day-key="${key}"]`);
+            if (!btn) return;
+            const isDone = vm.completedSet.has(key);
+            const wasDone = btn.dataset.done === '1';
+            const cell = vm.isDuration
+                ? getDurationDayCellState({
+                    key,
+                    todayKey,
+                    isDone,
+                    secs: vm.durationMap[key] || 0,
+                    maxLabel: vm.targetLabel,
+                    limitUnit: vm.limitUnit,
+                    safeName,
+                    palette: vm.palette,
+                    animateDone: !wasDone && isDone
+                })
+                : getPositiveDayCellState({
+                    key,
+                    todayKey,
+                    isDone,
+                    safeName,
+                    palette: vm.palette,
+                    animateDone: !wasDone && isDone
+                });
+
+            btn.disabled = cell.isFuture;
+            btn.title = cell.title;
+            btn.className = isMonth
+                ? `h-9 rounded-lg touch-manipulation flex items-center justify-center text-[11px] font-semibold tabular-nums transition-all duration-150 focus:outline-none ${cell.btnClasses}`
+                : `h-11 rounded-xl touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
+            if (wasDone !== cell.isDone) {
+                btn.dataset.done = cell.isDone ? '1' : '0';
+                if (!isMonth) {
+                    const weekdayLabel = MOBILE_WEEKDAY_INITIALS[dayIdx] || '';
+                    const bottomContent = cell.isDone
+                        ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
+                        : `<span class="text-[11px] font-bold tabular-nums leading-none">${d.getDate()}</span>`;
+                    btn.innerHTML = `<span class="${cell.isDone ? 'text-white/80' : 'text-slate-400'} leading-none">${weekdayLabel}</span>${bottomContent}`;
+                    if (cell.isDone) needsLucide = true;
+                }
+            }
+        });
+    });
+
+    return { ok: true, needsLucide };
+}
+
+function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey, isMonth) {
     const existingRows = Array.from(body.querySelectorAll('tr[data-habit-id]'));
     if (existingRows.length !== habits.length) return null;
     for (let i = 0; i < habits.length; i += 1) {
@@ -189,9 +460,12 @@ function patchMatrixInPlace(body, habits, periodDays, todayKey, isMonth) {
         }
     }
 
+    const mobileCheck = patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, isMonth);
+    if (!mobileCheck.ok) return null;
+
     const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
     const iconSize = isMonth ? 'w-3.5 h-3.5' : 'w-4 h-4';
-    let needsLucide = false;
+    let needsLucide = mobileCheck.needsLucide;
 
     habits.forEach((habit, idx) => {
         const row = existingRows[idx];
@@ -276,6 +550,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
     const isMonth = viewMode === 'month';
     const headerRow = document.getElementById('matrixHeaderRow');
     const body = document.getElementById('habitMatrixBody');
+    const mobileContainer = document.getElementById('habitMobileCards');
     const emptyState = document.getElementById('emptyHabitsState');
     document.getElementById('habitCountBadge').textContent = String(habits.length);
     const matrixTitle = document.getElementById('matrixTitle');
@@ -287,7 +562,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
     const periodSignature = `${viewMode}:${todayKey}:${periodKeys.join(',')}`;
 
     if (patchInPlace && habits.length > 0 && headerRow.dataset.periodSig === periodSignature) {
-        const patchResult = patchMatrixInPlace(body, habits, periodDays, todayKey, isMonth);
+        const patchResult = patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey, isMonth);
         if (patchResult) {
             emptyState.classList.add('hidden');
             return patchResult;
@@ -329,10 +604,20 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
 
     if (habits.length === 0) {
         body.innerHTML = '';
+        if (mobileContainer) mobileContainer.innerHTML = '';
         emptyState.classList.remove('hidden');
         return { patchedInPlace: false, needsLucide: false };
     }
     emptyState.classList.add('hidden');
+
+    if (mobileContainer) {
+        mobileContainer.innerHTML = habits
+            .map(habit => {
+                const vm = computeHabitViewModel(habit, periodDays, isMonth);
+                return renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth);
+            })
+            .join('');
+    }
 
     body.innerHTML = habits.map(habit => {
         const vm = computeHabitViewModel(habit, periodDays, isMonth);

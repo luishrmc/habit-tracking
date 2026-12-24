@@ -534,6 +534,7 @@ body.orbit-pip {
 
 .orbit-sticky-header,
 .orbit-sticky-col {
+    position: -webkit-sticky;
     position: sticky;
     left: 0;
     z-index: 2;
@@ -550,4 +551,43 @@ body.orbit-pip {
 .dark .orbit-sticky-header,
 .dark .orbit-sticky-col {
     box-shadow: 4px 0 14px -4px rgba(2, 6, 23, 0.55);
+}
+
+.orbit-matrix-table tbody tr td {
+    border-bottom: 1px solid var(--orbit-border);
+}
+
+.orbit-matrix-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+[data-chart-pane] {
+    display: none;
+}
+
+[data-chart-pane][data-visible="true"] {
+    display: flex;
+}
+
+[data-chart-pane="time"][data-visible="true"] {
+    display: block;
+}
+
+[data-chart-pane="time"][data-has-data="false"] {
+    display: none !important;
+}
+
+@media (min-width: 1024px) {
+    [data-chart-pane="rate"],
+    [data-chart-pane="streaks"] {
+        display: flex;
+    }
+
+    [data-chart-pane="time"][data-has-data="true"] {
+        display: block;
+    }
+
+    [data-chart-pane="time"][data-has-data="false"] {
+        display: none !important;
+    }
 }

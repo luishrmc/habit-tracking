@@ -284,16 +284,21 @@ export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
 
 export function resizeChartPane(pane) {
     if (typeof window.Chart === 'undefined') return;
-    requestAnimationFrame(() => {
-        if (pane === 'rate' && weeklyChartInstance) {
-            weeklyChartInstance.resize();
-            weeklyChartInstance.update('none');
-        } else if (pane === 'streaks' && streakChartInstance) {
-            streakChartInstance.resize();
-            streakChartInstance.update('none');
-        } else if (pane === 'time' && timeEvoChartInstance) {
-            timeEvoChartInstance.resize();
-            timeEvoChartInstance.update('none');
-        }
-    });
+    const runResize = () => {
+        const chart = pane === 'rate'
+            ? weeklyChartInstance
+            : pane === 'streaks'
+                ? streakChartInstance
+                : pane === 'time'
+                    ? timeEvoChartInstance
+                    : null;
+        if (!chart) return;
+        chart.resize();
+        chart.update('none');
+    };
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => requestAnimationFrame(runResize));
+    } else {
+        runResize();
+    }
 }
