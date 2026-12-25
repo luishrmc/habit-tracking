@@ -1803,3 +1803,128 @@ def test_stats_parity_scheduled_and_clean_streak(client: TestClient) -> None:
     assert streaks_by_id[clean_id]["best_streak"] == 2
     assert stats["top_active_streak"] == 2
     assert stats["top_best_streak"] == 2
+
+
+def test_reminders_empty_db_and_invalid_date(client: TestClient) -> None:
+    """GET /api/reminders returns empty state with no-cache headers and validates today."""
+    resp = client.get("/api/reminders", params={"today": "2026-11-28"})
+    assert resp.status_code == 200
+    assert resp.headers.get("cache-control") == "no-store, no-cache, must-revalidate"
+    assert resp.headers.get("pragma") == "no-cache"
+    assert resp.headers.get("expires") == "0"
+    assert resp.json() == {
+        "date": "2026-11-28",
+        "remaining_count": 0,
+        "due_habits": [],
+        "message": "All caught up for today!",
+    }
+
+    bad = client.get("/api/reminders", params={"today": "bad"})
+    assert bad.status_code == 400
+
+
+def test_reminders_filters_and_badges(client: TestClient) -> None:
+    """GET /api/reminders excludes completed and clean_streak habits and formats badges/messages."""
+    today = "2026-11-28"
+
+    done_pos = client.post(
+        "/api/habits", params={"today": today}, json={"name": "Stretch", "emoji": "🧘"}
+    ).json()["id"]
+    client.post("/api/logs", json={"habit_id": done_pos, "completed_date": today, "today": today})
+
+    done_rating = client.post(
+        "/api/habits", params={"today": today}, json={"name": "Mood", "habit_type": "rating"}
+    ).json()["id"]
+    client.post(f"/api/habits/{done_rating}/rating", json={"date": today, "today": today, "value": 4})
+
+    # clean_streak excluded even with zero slips.
+    client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "No Sugar", "habit_type": "clean_streak", "start_date": "2026-11-20"},
+    )
+
+    due_pos = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Walk", "emoji": "🚶", "habit_type": "positive"},
+    ).json()["id"]
+    due_book = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Deep Work",
+            "emoji": "📖",
+            "habit_type": "book",
+            "total_pages": 200,
+            "pages_per_day": 20,
+        },
+    ).json()["id"]
+    due_sched = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Gym", "emoji": "🏋️", "habit_type": "scheduled", "target_per_week": 3},
+    ).json()["id"]
+    due_counter = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Water", "emoji": "💧", "habit_type": "counter", "daily_target": 8},
+    ).json()["id"]
+    client.post(f"/api/habits/{due_counter}/counter", json={"date": today, "today": today, "value": 3})
+
+    due_checklist = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Evening",
+            "emoji": "🌙",
+            "habit_type": "checklist",
+            "checklist_items": ["Floss", "Journal"],
+        },
+    ).json()["id"]
+    client.post(
+        f"/api/habits/{due_checklist}/checklist",
+        json={"date": today, "today": today, "toggle_index": 0},
+    )
+
+    # Give due_book a streak of 1 (yesterday) so deterministic sorting puts it first.
+    client.post(
+        "/api/logs",
+        json={"habit_id": due_book, "completed_date": "2026-11-27", "today": today},
+    )
+
+    resp = client.get("/api/reminders", params={"today": today})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["date"] == today
+    assert data["remaining_count"] == 5
+
+    by_id = {h["id"]: h for h in data["due_habits"]}
+    assert set(by_id.keys()) == {due_pos, due_book, due_sched, due_counter, due_checklist}
+    assert by_id[due_pos]["display_badge"] is None
+    assert by_id[due_book]["display_badge"] == "p. 21–40"
+    assert by_id[due_sched]["display_badge"] == "0/3 wk"
+    assert by_id[due_counter]["display_badge"] == "3/8"
+    assert by_id[due_checklist]["display_badge"] == "1/2"
+
+    # First item is due_book (streak=1), followed by remaining habits by id ASC.
+    assert [h["id"] for h in data["due_habits"]] == [
+        due_book,
+        due_pos,
+        due_sched,
+        due_counter,
+        due_checklist,
+    ]
+    assert data["message"] == "5 habits left: Deep Work, Walk, Gym..."
+
+    # Single remaining habit message format.
+    for hid in (due_book, due_sched):
+        client.post("/api/logs", json={"habit_id": hid, "completed_date": today, "today": today})
+    client.post(f"/api/habits/{due_counter}/counter", json={"date": today, "today": today, "value": 8})
+    client.post(
+        f"/api/habits/{due_checklist}/checklist",
+        json={"date": today, "today": today, "toggle_index": 1},
+    )
+    single_resp = client.get("/api/reminders", params={"today": today}).json()
+    assert single_resp["remaining_count"] == 1
+    assert single_resp["message"] == "1 habit left: 🚶 Walk"

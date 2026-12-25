@@ -903,6 +903,25 @@ class WidgetSummaryResponse(BaseModel):
     habits: list[WidgetHabitItem]
 
 
+class ReminderHabitItem(BaseModel):
+    """Compact due habit entry for iOS Shortcuts daily reminders."""
+
+    id: int
+    name: str
+    emoji: str
+    habit_type: str
+    display_badge: str | None = None
+
+
+class RemindersResponse(BaseModel):
+    """Lightweight read-only daily reminder payload for iOS Shortcuts."""
+
+    date: str
+    remaining_count: int
+    due_habits: list[ReminderHabitItem]
+    message: str
+
+
 class ImportBackupRequest(BaseModel):
     """Request payload for atomically restoring a JSON backup."""
 

@@ -37,6 +37,8 @@ from backend.models import (
     LogToggleResponse,
     RatingUpdateRequest,
     RatingUpdateResponse,
+    ReminderHabitItem,
+    RemindersResponse,
     SlipUpdateRequest,
     SlipUpdateResponse,
     StatsResponse,
@@ -1899,6 +1901,163 @@ def get_widget_summary(
         top_streak=top_streak,
         top_streak_habit=top_streak_habit,
         habits=items[:limit],
+    )
+
+
+def _compute_reminder_badge(
+    row: sqlite3.Row,
+    habit_type: str,
+    dates: set[str],
+    today_key: str,
+    current_week_keys: set[str],
+    values_map: dict[int, dict[str, float]],
+    checked_map: dict[int, dict[str, list[int]]],
+) -> str | None:
+    """Compute a compact display badge for an actionable reminder habit."""
+    hid = int(row["id"])
+    if habit_type == "scheduled":
+        target_per_week = int(row["target_per_week"])
+        week_completed = sum(1 for d in dates if d in current_week_keys)
+        return f"{week_completed}/{target_per_week} wk"
+    if habit_type == "book":
+        bp = compute_book_progress(
+            dates,
+            today_key,
+            row["total_pages"],
+            row["pages_per_day"],
+            int(row["starting_page"] or 1),
+        )
+        return bp.book_range_label
+    if habit_type == "milestone":
+        cfg = _parse_config_json(row["config_json"])
+        raw_label = cfg.get("unit_label")
+        unit_label = str(raw_label).strip() if raw_label else "Lesson"
+        raw_total = cfg.get("total_units")
+        raw_goal = cfg.get("daily_goal_units")
+        raw_start = cfg.get("start_unit")
+        mp = compute_progress_range(
+            dates,
+            today_key,
+            int(raw_total) if raw_total is not None else None,
+            int(raw_goal) if raw_goal is not None else None,
+            int(raw_start) if raw_start is not None else 1,
+            finished_label="Completed",
+            range_prefix=unit_label,
+        )
+        return format_milestone_badge(
+            unit_label, mp.book_start_page, mp.book_end_page, mp.is_finished
+        )
+    if habit_type == "counter":
+        cfg = _parse_config_json(row["config_json"])
+        daily_target = float(cfg.get("daily_target") or 1.0)
+        today_value = float(values_map.get(hid, {}).get(today_key, 0.0))
+        return format_counter_badge(today_value, daily_target)
+    if habit_type == "checklist":
+        cfg = _parse_config_json(row["config_json"])
+        raw_items = cfg.get("items")
+        item_count = len(raw_items) if isinstance(raw_items, list) else 0
+        checked_today = [
+            i
+            for i in checked_map.get(hid, {}).get(today_key, [])
+            if 0 <= i < item_count
+        ]
+        return format_checklist_badge(len(checked_today), item_count)
+    if habit_type == "rating":
+        raw_val = values_map.get(hid, {}).get(today_key)
+        today_rating = (
+            int(round(raw_val))
+            if raw_val is not None and 1 <= int(round(raw_val)) <= 5
+            else None
+        )
+        return format_rating_badge(today_rating)
+    return None
+
+
+@app.get("/api/reminders", response_model=RemindersResponse)
+def get_reminders(
+    response: Response,
+    today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RemindersResponse:
+    """Return remaining actionable habits for iOS Shortcuts daily reminders."""
+    today_key, ref_date = _parse_today_param(today)
+    all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
+    habit_ids = [int(row["id"]) for row in all_habits]
+    values_map, checked_map = _fetch_log_meta_by_habit(conn, habit_ids)
+    current_week_keys = {d.isoformat() for d in get_week_dates(ref_date, 0)}
+
+    ranked: list[tuple[int, int, ReminderHabitItem]] = []
+    for row in all_habits:
+        raw_type = row["habit_type"]
+        if raw_type == "clean_streak":
+            continue
+        habit_type = (
+            raw_type
+            if raw_type in (
+                "positive",
+                "book",
+                "scheduled",
+                "milestone",
+                "counter",
+                "checklist",
+                "rating",
+            )
+            else "positive"
+        )
+        hid = int(row["id"])
+        dates = all_logs.get(hid, set())
+        if today_key in dates:
+            continue
+
+        if habit_type == "scheduled":
+            streaks = calculate_scheduled_streaks(
+                dates,
+                reference_date=ref_date,
+                weekly_target=int(row["target_per_week"]),
+            )
+        else:
+            streaks = calculate_streaks(dates, reference_date=ref_date)
+
+        display_badge = _compute_reminder_badge(
+            row, habit_type, dates, today_key, current_week_keys, values_map, checked_map
+        )
+        ranked.append(
+            (
+                -streaks.current,
+                hid,
+                ReminderHabitItem(
+                    id=hid,
+                    name=row["name"],
+                    emoji=row["emoji"],
+                    habit_type=habit_type,
+                    display_badge=display_badge,
+                ),
+            )
+        )
+
+    ranked.sort(key=lambda entry: (entry[0], entry[1]))
+    due_habits = [entry[2] for entry in ranked]
+    remaining_count = len(due_habits)
+
+    if remaining_count == 0:
+        message = "All caught up for today!"
+    elif remaining_count == 1:
+        only = due_habits[0]
+        message = f"1 habit left: {only.emoji} {only.name}"
+    else:
+        preview = ", ".join(h.name for h in due_habits[:3])
+        suffix = "..." if remaining_count > 3 else ""
+        message = f"{remaining_count} habits left: {preview}{suffix}"
+
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
+    return RemindersResponse(
+        date=today_key,
+        remaining_count=remaining_count,
+        due_habits=due_habits,
+        message=message,
     )
 
 

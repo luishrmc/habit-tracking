@@ -9,6 +9,7 @@ export const state = {
     weekOffset: 0,
     monthOffset: 0,
     categoryFilter: 'All',
+    statusFilter: 'all',
     editingHabitId: null,
     selectedEmoji: '💧',
     selectedColor: 'indigo'

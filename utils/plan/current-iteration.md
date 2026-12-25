@@ -1,26 +1,23 @@
-# Current Iteration: I19 (M8.1) — Correctness & Backup Safety
+# Current Iteration: I20 (M8.2) — Mobile One-Tap Triage & Reminders
 
-- **Iteration ID:** `iter-2026-12-25-19`
+- **Iteration ID:** `iter-2026-12-25-20`
 - **Milestone:** `M8 — Data Integrity, Triage, Reminders & Widget Polish`
-- **Base HEAD:** `87285a4`
+- **Base HEAD:** `f29133a`
 
 ## Scope
-1. **Fix `GET /api/stats` parity (`backend/main.py`):**
-   - Dispatch to `calculate_scheduled_streaks` (for `scheduled`) and `calculate_clean_streaks` (for `clean_streak`) instead of calling `calculate_streaks` unconditionally in both the KPI loop and `habit_streaks` loop.
-   - Count clean (non-slip) `clean_streak` days in `today_completed` and `daily_rates` to match `GET /api/widget/summary`.
-2. **Fix `frontend/js/ui/archived_modal.js:32`:**
-   - Render `Best: ${habit.best_streak}${habit.streak_unit === "w" ? "w" : "d"}` (check actual `streak_unit` values returned by `GET /api/habits`).
-3. **Complete JSON backup (`GET /api/export`) + atomic restore (`POST /api/import`):**
-   - Include `schema_version` (`1`), `exported_at`, `categories`, `habits`, `completions`, and `habit_log_meta` in `GET /api/export`.
-   - Implement transaction-wrapped `POST /api/import` in `backend/main.py` (with Pydantic model in `backend/models.py`): validate payload strictly, execute replace inside a single SQLite transaction (`BEGIN` / `COMMIT` / `ROLLBACK` on any error), return summary counts, zero partial writes on failure.
-4. **WAL-safe `scripts/backup-db.sh`:**
-   - Use `sqlite3 "$DB_PATH" ".backup '$OUT_FILE'"`, support `BACKUP_DIR`, `DB_PATH`, and `KEEP_DAYS` env overrides, chmod `+x`, and document Raspberry Pi cron usage in the header.
-5. **Tests (`tests/test_api.py`):**
-   - Update existing `GET /api/export` exact-key test to cover `schema_version`, `categories`, `habit_log_meta`.
-   - Add round-trip `POST /api/import` test + rollback test verifying zero partial writes on invalid payload.
-   - Add mixed-type `GET /api/stats` parity test covering `scheduled` (weekly streak) and `clean_streak` (clean day counted in `today_completed` and `daily_rates`, slip day not counted).
+1. **`All | Remaining` filter toggle (frontend-only):**
+   - Add a compact `--orbit-*` `.orbit-segmented` toggle (`All | Remaining`) beside `#categoryFilterBar` in `frontend/index.html`.
+   - Track `statusFilter: "all" | "remaining"` in `frontend/js/state.js` and filter rendered habits in `frontend/js/main.js` / `frontend/js/ui/matrix.js` so already-completed-today habits are hidden when `Remaining` is active (works across Week & Month views, respects `categoryFilter`, shows a clean empty message when all habits are done).
+   - Zero backend schema changes.
+2. **`GET /api/reminders` (read-only, `no-store`):**
+   - Add Pydantic models (`ReminderHabitItem`, `RemindersResponse`) in `backend/models.py`.
+   - Add `GET /api/reminders` in `backend/main.py` accepting optional `?today=YYYY-MM-DD` (defaulting to server local date `TZ=America/Sao_Paulo`), setting `Cache-Control: no-store, no-cache, must-revalidate` (plus `Pragma: no-cache`, `Expires: 0`).
+   - Return `date`, `remaining_count`, `due_habits` (incomplete actionable habits for `today`, excluding completed habits and `clean_streak`), and a concise `message` string suited for an iOS Shortcuts notification.
+3. **Docs (`mobile/scriptable/README.md`):**
+   - Add a concise *Time of Day* iOS Shortcuts recipe calling `GET https://<tailnet-host>:8000/api/reminders` and showing a native iOS notification when `remaining_count > 0`.
+4. **Tests (`tests/test_api.py`):**
+   - Cover empty DB, mixed habit types (completed excluded, `clean_streak` excluded, incomplete actionable habits included), `?today=` validation, and `Cache-Control: no-store` headers.
 
 ## Out of Scope (Do NOT Touch)
 - Unstaged `Gemini 4 Hydrogen → Helium` rename in `GEMINI.md`, `.agents/manifest.json`, and `.agents/agents/*.md`.
-- `mobile/scriptable/habit-widget.js` (deferred to I21).
-- `GET /api/reminders` & `All | Remaining` filter (deferred to I20).
+- `mobile/scriptable/habit-widget.js` and `WidgetSummaryResponse` (deferred to I21).

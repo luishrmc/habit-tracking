@@ -840,13 +840,34 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
     return { patchedInPlace: true, needsLucide };
 }
 
-export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { patchInPlace = false } = {}) {
+function isHabitCompletedToday(habit, todayKey) {
+    if (habit.habit_type === 'clean_streak') {
+        const slipDates = Array.isArray(habit.slip_dates) ? habit.slip_dates : [];
+        return !habit.today_is_slip && !slipDates.includes(todayKey);
+    }
+    if ((habit.completed_dates || []).includes(todayKey)) {
+        return true;
+    }
+    if (habit.habit_type === 'rating') {
+        const dailyRating = (habit.daily_ratings || {})[todayKey];
+        const val = dailyRating !== undefined && dailyRating !== null ? dailyRating : habit.today_rating;
+        return val !== null && val !== undefined && Number(val) >= 1 && Number(val) <= 5;
+    }
+    return false;
+}
+
+export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { patchInPlace = false, statusFilter = 'all' } = {}) {
     const isMonth = viewMode === 'month';
+    const isRemainingOnly = statusFilter === 'remaining';
+    const visibleHabits = isRemainingOnly
+        ? habits.filter(h => !isHabitCompletedToday(h, todayKey))
+        : habits;
     const headerRow = document.getElementById('matrixHeaderRow');
     const body = document.getElementById('habitMatrixBody');
     const mobileContainer = document.getElementById('habitMobileCards');
     const emptyState = document.getElementById('emptyHabitsState');
-    document.getElementById('habitCountBadge').textContent = String(habits.length);
+    const allDoneState = document.getElementById('allDoneEmptyState');
+    document.getElementById('habitCountBadge').textContent = String(visibleHabits.length);
     const matrixTitle = document.getElementById('matrixTitle');
     if (matrixTitle) {
         matrixTitle.textContent = isMonth ? 'Monthly Check-In Board' : 'Weekly Check-In Board';
@@ -855,10 +876,11 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
     const periodKeys = periodDays.map(d => toDateKey(d));
     const periodSignature = `${viewMode}:${todayKey}:${periodKeys.join(',')}`;
 
-    if (patchInPlace && habits.length > 0 && headerRow.dataset.periodSig === periodSignature) {
-        const patchResult = patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey, isMonth);
+    if (patchInPlace && visibleHabits.length > 0 && headerRow.dataset.periodSig === periodSignature) {
+        const patchResult = patchMatrixInPlace(body, mobileContainer, visibleHabits, periodDays, todayKey, isMonth);
         if (patchResult) {
             emptyState.classList.add('hidden');
+            if (allDoneState) allDoneState.classList.add('hidden');
             return patchResult;
         }
     }
@@ -896,16 +918,23 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
     headerRow.dataset.periodSig = periodSignature;
     headerRow.innerHTML = headerHTML;
 
-    if (habits.length === 0) {
+    if (visibleHabits.length === 0) {
         body.innerHTML = '';
         if (mobileContainer) mobileContainer.innerHTML = '';
-        emptyState.classList.remove('hidden');
-        return { patchedInPlace: false, needsLucide: false };
+        if (isRemainingOnly && habits.length > 0 && allDoneState) {
+            emptyState.classList.add('hidden');
+            allDoneState.classList.remove('hidden');
+        } else {
+            emptyState.classList.remove('hidden');
+            if (allDoneState) allDoneState.classList.add('hidden');
+        }
+        return { patchedInPlace: false, needsLucide: isRemainingOnly && habits.length > 0 };
     }
     emptyState.classList.add('hidden');
+    if (allDoneState) allDoneState.classList.add('hidden');
 
     if (mobileContainer) {
-        mobileContainer.innerHTML = habits
+        mobileContainer.innerHTML = visibleHabits
             .map(habit => {
                 const vm = computeHabitViewModel(habit, periodDays, isMonth);
                 return renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth);
@@ -913,7 +942,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
             .join('');
     }
 
-    body.innerHTML = habits.map(habit => {
+    body.innerHTML = visibleHabits.map(habit => {
         const vm = computeHabitViewModel(habit, periodDays, isMonth);
         const safeName = escapeHtml(habit.name);
         const safeCategory = escapeHtml(habit.category);

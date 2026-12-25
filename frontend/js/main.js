@@ -76,6 +76,18 @@ function renderViewModeToggle() {
     monthBtn.classList.toggle('is-active', isMonth);
 }
 
+function renderStatusFilterToggle() {
+    const allBtn = document.getElementById('statusAllBtn');
+    const remBtn = document.getElementById('statusRemainingBtn');
+    if (!allBtn || !remBtn) return;
+
+    const isRemaining = state.statusFilter === 'remaining';
+    allBtn.dataset.active = isRemaining ? 'false' : 'true';
+    remBtn.dataset.active = isRemaining ? 'true' : 'false';
+    allBtn.classList.toggle('is-active', !isRemaining);
+    remBtn.classList.toggle('is-active', isRemaining);
+}
+
 function renderDashboard({ backgroundRefresh = false } = {}) {
     const today = getTodayNoon();
     const todayKey = toDateKey(today);
@@ -102,6 +114,7 @@ function renderDashboard({ backgroundRefresh = false } = {}) {
     resetBtn.textContent = isMonth ? 'This Month' : 'Today';
 
     renderViewModeToggle();
+    renderStatusFilterToggle();
 
     const chartOpts = { animate: !backgroundRefresh };
     if (state.stats) {
@@ -111,7 +124,8 @@ function renderDashboard({ backgroundRefresh = false } = {}) {
     }
     applyChartPaneVisibility();
     const matrixResult = renderMatrix(state.habits, periodDays, todayKey, state.viewMode, {
-        patchInPlace: backgroundRefresh
+        patchInPlace: backgroundRefresh,
+        statusFilter: state.statusFilter
     });
     if (typeof window.lucide !== 'undefined' && (!backgroundRefresh || matrixResult?.needsLucide)) {
         window.lucide.createIcons();
@@ -976,6 +990,13 @@ function bindEvents() {
             state.categoryFilter = target.dataset.cat || 'All';
             renderCategoryFilterBar();
             refreshDashboard();
+        } else if (action === 'set-status-filter') {
+            const nextStatus = target.dataset.status === 'remaining' ? 'remaining' : 'all';
+            if (state.statusFilter !== nextStatus) {
+                state.statusFilter = nextStatus;
+                renderStatusFilterToggle();
+                renderDashboard();
+            }
         } else if (action === 'complete-all') {
             handleCompleteAll();
         } else if (action === 'open-modal') {

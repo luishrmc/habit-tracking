@@ -170,7 +170,17 @@
 
         <!-- Category Filter & Quick Actions Bar -->
         <section class="flex flex-wrap items-center justify-between gap-3">
-            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0" id="categoryFilterBar"></div>
+            <div class="flex flex-wrap items-center gap-2 min-w-0">
+                <div class="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 max-w-full" id="categoryFilterBar"></div>
+                <div class="orbit-segmented shrink-0" role="group" aria-label="Habit completion filter">
+                    <button id="statusAllBtn" type="button" data-action="set-status-filter" data-status="all" data-active="true" class="orbit-segmented-btn is-active whitespace-nowrap">
+                        All
+                    </button>
+                    <button id="statusRemainingBtn" type="button" data-action="set-status-filter" data-status="remaining" data-active="false" class="orbit-segmented-btn whitespace-nowrap">
+                        Remaining
+                    </button>
+                </div>
+            </div>
 
             <div class="flex items-center gap-2">
                 <button type="button" data-action="complete-all" class="text-xs font-semibold px-2.5 sm:px-3 py-1.5 rounded-xl bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 transition flex items-center gap-1.5 whitespace-nowrap" title="Check all habits for today">
@@ -229,6 +239,17 @@
                 <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1 mb-4">Add a new daily habit or switch your category filter to start building momentum.</p>
                 <button type="button" data-action="open-modal" class="inline-flex items-center gap-2 bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold px-4 py-2.5 rounded-xl shadow">
                     <i data-lucide="plus" class="w-4 h-4"></i> Create First Habit
+                </button>
+            </div>
+
+            <div id="allDoneEmptyState" class="hidden py-14 px-4 text-center">
+                <div class="w-12 h-12 rounded-2xl bg-emerald-500/15 text-emerald-500 mx-auto flex items-center justify-center mb-3">
+                    <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+                </div>
+                <h4 class="font-bold text-base">All done for today!</h4>
+                <p class="text-xs text-slate-500 dark:text-slate-400 max-w-sm mx-auto mt-1 mb-4">Every habit in this view is completed or on track today.</p>
+                <button type="button" data-action="set-status-filter" data-status="all" class="orbit-today-btn inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold">
+                    Show All
                 </button>
             </div>
         </section>

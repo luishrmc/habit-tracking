@@ -35,6 +35,18 @@ On iOS, third-party browsers like **Chrome** always open external widget URLs in
 2. Tap **Share** → **Add to Home Screen** → **Add**.
 3. Launch **Habit Orbit** as a standalone Home Screen PWA for fast, full-screen check-ins with no tab sprawl.
 
+## iOS Shortcuts Daily Reminder (Time of Day)
+
+Use the read-only reminders endpoint to trigger a daily push notification only when you still have habits left to check in:
+
+- **Endpoint**: `https://<your-tailnet-host>:8000/api/reminders`
+- **Shortcut steps**:
+  1. **Get Contents of URL** → `https://<your-tailnet-host>:8000/api/reminders`
+  2. **Get Dictionary Value** → get `remaining_count` from *Contents of URL*
+  3. **Get Dictionary Value** → get `message` from *Contents of URL*
+  4. **If** `remaining_count` is greater than `0` → **Show Notification** (`message`)
+- **Automation**: Open **Shortcuts** → **Automation** → **+** → **Time of Day** (e.g., `20:00`) → select **Run Immediately** → assign the shortcut above.
+
 ## Raspberry Pi Migration
 
 Only **one line** at the top of `habit-widget.js` needs to change when migrating Orbit to a Raspberry Pi:
