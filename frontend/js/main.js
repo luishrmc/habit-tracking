@@ -25,8 +25,8 @@ import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } fro
 import { initTheme, state, toggleTheme } from './state.js';
 import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
 import { renderKPIs } from './ui/kpis.js';
-import { isHabitCompletedToday, renderMatrix } from './ui/matrix.js?v=i24';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js';
+import { isHabitCompletedToday, renderMatrix } from './ui/matrix.js?v=i26';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i26';
 import { initCustomSelects } from './ui/select.js';
 import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js';
 

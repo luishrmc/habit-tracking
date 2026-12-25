@@ -92,6 +92,11 @@ class MockElement {
     getAttribute(name) {
         return this._attrs[name] ?? null;
     }
+    get options() {
+        return this.children.filter(c => c.tagName === 'OPTION');
+    }
+    focus() {}
+    reset() {}
     appendChild(child) {
         child.parentNode = this;
         this.children.push(child);
@@ -118,6 +123,11 @@ class MockElement {
         return null;
     }
     querySelectorAll(selector) {
+        if (selector === 'option[data-custom-notify="true"]') {
+            return this.children.filter(
+                c => c.tagName === 'OPTION' && (c.dataset.customNotify === 'true' || c.getAttribute('data-custom-notify') === 'true')
+            );
+        }
         if (selector === 'tr[data-habit-id]') {
             return [...this._innerHTML.matchAll(/<tr\s+data-habit-id="([^"]+)"/g)].map(m => {
                 const el = new MockElement('tr');
@@ -159,8 +169,12 @@ ensureElement('weekRangeLabel', 'span');
 ensureElement('nextWeekBtn', 'button');
 ensureElement('resetWeekBtn', 'button', 'hidden');
 ensureElement('categoryFilterBar', 'div');
-ensureElement('statusAllBtn', 'button');
+const statusAllBtn = ensureElement('statusAllBtn', 'button');
+statusAllBtn.dataset.action = 'set-status-filter';
+statusAllBtn.dataset.status = 'all';
 const statusRemainingBtn = ensureElement('statusRemainingBtn', 'button');
+statusRemainingBtn.dataset.action = 'set-status-filter';
+statusRemainingBtn.dataset.status = 'remaining';
 ensureElement('viewWeekBtn', 'button');
 ensureElement('viewMonthBtn', 'button');
 ensureElement('gcalStatusBar', 'section');
@@ -222,9 +236,19 @@ globalThis.setTimeout = () => 0;
 let mockHabits = [];
 let mockGCalStatus = { configured: true, connected: true, synced_count: 0, last_error: null };
 let syncHandler = async () => ({ created: 0, updated: 0, deleted: 0, errors: 0 });
+let toggleHandler = async () => ({ completed: true });
 
 globalThis.fetch = async (url, options = {}) => {
     const path = String(url);
+    if (path === '/api/logs' && options.method === 'POST') {
+        const payload = await toggleHandler(JSON.parse(options.body || '{}'));
+        return {
+            ok: true,
+            status: 200,
+            async json() { return payload; },
+            async text() { return JSON.stringify(payload); }
+        };
+    }
     if (path.startsWith('/api/gcal/sync') && options.method === 'POST') {
         const payload = await syncHandler();
         return {
@@ -245,7 +269,7 @@ globalThis.fetch = async (url, options = {}) => {
         return {
             ok: true,
             status: 200,
-            async json() { return mockHabits; }
+            async json() { return mockHabits.map(h => ({ ...h, completed_dates: [...(h.completed_dates || [])] })); }
         };
     }
     if (path.startsWith('/api/stats')) {
@@ -374,7 +398,7 @@ assert.equal(emptyState.classList.contains('hidden'), true, '#emptyHabitsState s
 
 // 5. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i24');
+await import('../frontend/js/main.js?v=i26');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -427,6 +451,107 @@ assert.equal(gcalSyncIcon.classList.contains('animate-spin'), false);
 assert.equal(lastToastText(), 'Token expired');
 assert.equal(loggedErrors.length, 1, 'should log [Orbit GCal Sync] error');
 
+// 6. Checking off 1 of 4 habits updates Remaining (4) -> Remaining (3) -> Remaining (4)
+const fourHabits = [1, 2, 3, 4].map(id => ({
+    id,
+    name: `Habit ${id}`,
+    category: 'Health',
+    emoji: '💧',
+    color: 'indigo',
+    habit_type: 'positive',
+    target_per_week: 7,
+    completed_dates: [],
+    current_streak: 0,
+    best_streak: 0,
+    streak_unit: 'days',
+    sync_to_calendar: false
+}));
+mockHabits = fourHabits;
+toggleHandler = async ({ habit_id, completed_date }) => {
+    const target = mockHabits.find(h => h.id === habit_id);
+    const has = target.completed_dates.includes(completed_date);
+    target.completed_dates = has
+        ? target.completed_dates.filter(d => d !== completed_date)
+        : [...target.completed_dates, completed_date];
+    return { completed: !has };
+};
+
+// Trigger a fresh dashboard load by switching filter back to 'all' (forces refreshDashboard)
+const filterAllCatBtn = new MockElement('button');
+filterAllCatBtn.dataset.action = 'filter-category';
+filterAllCatBtn.dataset.cat = 'All';
+document.dispatchClick(filterAllCatBtn);
+await flushMicrotasks();
+assert.equal(statusRemainingBtn.textContent, 'Remaining (4)', 'should start at Remaining (4)');
+
+const toggleBtn1 = new MockElement('button');
+toggleBtn1.dataset.action = 'toggle-date';
+toggleBtn1.dataset.habitId = '1';
+toggleBtn1.dataset.date = todayKey;
+document.dispatchClick(toggleBtn1);
+assert.equal(statusRemainingBtn.textContent, 'Remaining (3)', 'optimistic check-off should show Remaining (3)');
+await flushMicrotasks();
+assert.equal(statusRemainingBtn.textContent, 'Remaining (3)', 'refreshed check-off should stay Remaining (3)');
+
+document.dispatchClick(toggleBtn1);
+assert.equal(statusRemainingBtn.textContent, 'Remaining (4)', 'optimistic uncheck should revert to Remaining (4)');
+await flushMicrotasks();
+assert.equal(statusRemainingBtn.textContent, 'Remaining (4)', 'refreshed uncheck should stay Remaining (4)');
+
+// 7. Checking off the last remaining habit while 'Remaining' filter is active reveals #allDoneEmptyState
+mockHabits = [{ ...fourHabits[0], completed_dates: [] }];
+document.dispatchClick(filterAllCatBtn);
+await flushMicrotasks();
+document.dispatchClick(statusRemainingBtn);
+await flushMicrotasks();
+assert.deepEqual(getDesktopRowIds(), [1], 'desktop should show the single remaining habit');
+assert.deepEqual(getMobileCardIds(), [1], 'mobile should show the single remaining habit');
+assert.equal(allDoneState.classList.contains('hidden'), true);
+
+document.dispatchClick(toggleBtn1);
+assert.deepEqual(getDesktopRowIds(), [], 'desktop should empty immediately on last remaining check-off');
+assert.deepEqual(getMobileCardIds(), [], 'mobile should empty immediately on last remaining check-off');
+assert.equal(allDoneState.classList.contains('hidden'), false, '#allDoneEmptyState should appear immediately');
+await flushMicrotasks();
+assert.equal(statusRemainingBtn.textContent, 'Remaining (0)');
+assert.equal(allDoneState.classList.contains('hidden'), false, '#allDoneEmptyState should remain visible after refresh');
+
+// 8. Notify before <select>: preset value (15) and non-preset custom value (20)
+const notifySelect = ensureElement('habitNotifyBeforeInput', 'select');
+for (const val of ['0', '5', '10', '15', '30', '45', '60', '120']) {
+    const opt = new MockElement('option');
+    opt.value = val;
+    opt.textContent = val === '0' ? 'At start time' : `${val} min before`;
+    notifySelect.appendChild(opt);
+}
+const syncToggle = ensureElement('habitSyncCalendarToggle', 'input');
+syncToggle.checked = true;
+const timeInput = ensureElement('habitReminderTimeInput', 'input');
+timeInput.value = '08:30';
+const durationInput = ensureElement('habitDurationInput', 'input');
+durationInput.value = '30';
+
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i26');
+
+setNotifyBeforeValue(notifySelect, 15);
+assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
+assert.equal(notifySelect.querySelectorAll('option[data-custom-notify="true"]').length, 0, 'preset should not inject custom option');
+assert.equal(getGCalFormPayload().reminder_minutes_before, 15);
+
+setNotifyBeforeValue(notifySelect, 20);
+assert.equal(notifySelect.value, '20', 'custom 20 should be selected');
+const customOpts = notifySelect.querySelectorAll('option[data-custom-notify="true"]');
+assert.equal(customOpts.length, 1, 'should inject exactly one custom option');
+assert.equal(customOpts[0].value, '20');
+assert.equal(customOpts[0].textContent, '20 min before (custom)');
+assert.equal(getGCalFormPayload().reminder_minutes_before, 20, 'getGCalFormPayload should return integer 20');
+
+// Switching back to preset removes the previous custom option
+setNotifyBeforeValue(notifySelect, 0);
+assert.equal(notifySelect.value, '0');
+assert.equal(notifySelect.querySelectorAll('option[data-custom-notify="true"]').length, 0, 'preset should clean up previous custom option');
+assert.equal(getGCalFormPayload().reminder_minutes_before, 0);
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 5 frontend interaction checks succeeded.');
+console.log('PASS: all 8 frontend interaction checks succeeded.');

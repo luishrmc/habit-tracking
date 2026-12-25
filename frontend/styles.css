@@ -104,6 +104,26 @@
     margin: 0;
 }
 
+.orbit-time-input {
+    color-scheme: light;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+}
+
+.dark .orbit-time-input {
+    color-scheme: dark;
+}
+
+.orbit-time-input::-webkit-calendar-picker-indicator {
+    cursor: pointer;
+    opacity: 0.8;
+}
+
+.orbit-time-input::-webkit-calendar-picker-indicator:hover {
+    opacity: 1;
+}
+
 @supports (appearance: base-select) {
     .orbit-select,
     .orbit-select::picker(select) {

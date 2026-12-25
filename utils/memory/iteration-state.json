@@ -1,21 +1,21 @@
 {
-  "iteration_id": "iter-2026-12-25-25",
-  "goal": "I25: Full documentation & memory sync aligned with M5-M9 phone-first architecture, verified GCal OAuth walkthrough, and I24 lessons",
+  "iteration_id": "iter-2026-12-25-26",
+  "goal": "M9.3/I26: Fix live Remaining (N) updates, polish Reminder Time dark UI, upgrade Notify before to native .orbit-select wheel, bump ?v=i26 cache-buster, and extend DOM click tests",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-25",
+      "iteration_id": "iter-2026-12-25-26",
       "status": "completed",
-      "summary": "Inventoried all docs against live backend/main.py (23 routes), .env.example, scripts/, frontend/, and mobile/scriptable/."
+      "summary": "Scoped I26 (M9.3 Polish) in utils/plan/current-iteration.md covering Remaining (N) live updates, .orbit-time-input dark layout, Notify before .orbit-select preset wheel with custom value preservation, ?v=i26 cache-bust, and extended Node DOM tests."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-25",
+      "iteration_id": "iter-2026-12-25-26",
       "status": "completed",
-      "summary": "Rewrote README.md (resolves KI-002), updated docs/google-calendar-setup.md and mobile/scriptable/README.md, added docs/operations.md, and refreshed utils/memory/ and utils/plan/."
+      "summary": "Added .orbit-time-input dark CSS, full-width Reminder Time row, .orbit-select Notify before dropdown with custom value preservation, ?v=i26 cache-busters, and 8/8 passing Node DOM-mock behavioral tests."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-25",
+      "iteration_id": "iter-2026-12-25-26",
       "status": "completed",
-      "summary": "APPROVE: Exact 23/23 API route match, all GCal Console/troubleshooting steps verified, zero stale timer/extension instructions, docs/operations.md matches backup-db.sh, INDEX.md matches ADR-001..028, KI-002 resolved, GEMINI.md audited read-only."
+      "summary": "APPROVE: Verified .orbit-time-input dark scheme, sm:col-span-2 Reminder Time layout, .orbit-select Notify before presets + custom option preservation, ?v=i26 cache-bust, live Docker rebuild + HTTPS probes, and 8/8 Node behavioral checks."
     }
   }
 }

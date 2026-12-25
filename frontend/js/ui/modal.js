@@ -1,5 +1,6 @@
 import { CATEGORIES, COLOR_PALETTES, EMOJI_OPTIONS, HABIT_ICONS } from '../config.js';
 import { state } from '../state.js';
+import { syncCustomSelect } from './select.js';
 import { escapeHtml } from './toast.js';
 
 let activeSuggestionIndex = -1;
@@ -222,6 +223,27 @@ export function syncHabitTypeFields() {
     }
 }
 
+export function setNotifyBeforeValue(selectEl, value) {
+    if (!selectEl) return;
+    Array.from(selectEl.querySelectorAll('option[data-custom-notify="true"]')).forEach(opt => opt.remove());
+
+    const parsed = parseInt(value, 10);
+    const n = Number.isFinite(parsed) ? Math.min(120, Math.max(0, parsed)) : 0;
+    const strVal = String(n);
+
+    const hasOption = Array.from(selectEl.options || []).some(opt => opt.value === strVal);
+    if (!hasOption) {
+        const customOpt = document.createElement('option');
+        customOpt.value = strVal;
+        customOpt.textContent = `${n} min before (custom)`;
+        customOpt.setAttribute('data-custom-notify', 'true');
+        selectEl.appendChild(customOpt);
+    }
+
+    selectEl.value = strVal;
+    syncCustomSelect(selectEl);
+}
+
 export function syncHabitGCalFields() {
     const toggle = document.getElementById('habitSyncCalendarToggle');
     const fields = document.getElementById('habitGCalFields');
@@ -337,7 +359,7 @@ export function openModal(habit = null) {
         if (syncCalendarToggle) syncCalendarToggle.checked = Boolean(habit.sync_to_calendar);
         if (reminderTimeInput) reminderTimeInput.value = habit.reminder_time || '';
         if (durationInput) durationInput.value = String(habit.duration_minutes ?? 30);
-        if (notifyBeforeInput) notifyBeforeInput.value = String(habit.reminder_minutes_before ?? 0);
+        setNotifyBeforeValue(notifyBeforeInput, habit.reminder_minutes_before ?? 0);
     } else {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
@@ -363,7 +385,7 @@ export function openModal(habit = null) {
         if (syncCalendarToggle) syncCalendarToggle.checked = false;
         if (reminderTimeInput) reminderTimeInput.value = '';
         if (durationInput) durationInput.value = '30';
-        if (notifyBeforeInput) notifyBeforeInput.value = '0';
+        setNotifyBeforeValue(notifyBeforeInput, 0);
     }
 
     initHabitTitleAutocomplete();
