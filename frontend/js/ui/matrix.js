@@ -1,6 +1,62 @@
-import { COLOR_PALETTES } from '../config.js';
-import { toDateKey } from '../dates.js';
-import { escapeHtml } from './toast.js';
+import { COLOR_PALETTES, TIME_SLOT_META, TIME_SLOT_ORDER } from '../config.js?v=i28';
+import { toDateKey } from '../dates.js?v=i28';
+import { escapeHtml } from './toast.js?v=i28';
+
+function normalizeTimeSlot(slot) {
+    return TIME_SLOT_ORDER.includes(slot) ? slot : 'anytime';
+}
+
+function groupHabitsByTimeSlot(habits) {
+    const buckets = new Map();
+    for (const slot of TIME_SLOT_ORDER) {
+        buckets.set(slot, []);
+    }
+    for (const habit of habits || []) {
+        const slot = normalizeTimeSlot(habit.time_slot);
+        buckets.get(slot).push(habit);
+    }
+    const groups = [];
+    for (const slot of TIME_SLOT_ORDER) {
+        const list = buckets.get(slot);
+        if (list && list.length > 0) {
+            groups.push({
+                slot,
+                meta: TIME_SLOT_META[slot] || { label: 'Anytime', icon: 'clock' },
+                habits: list
+            });
+        }
+    }
+    return groups;
+}
+
+function renderReorderButtons(habitId, slot, index, total, safeName) {
+    const disableUp = index <= 0;
+    const disableDown = index >= total - 1;
+    return `
+        <button
+            type="button"
+            data-action="move-habit-up"
+            data-habit-id="${habitId}"
+            data-slot="${slot}"
+            ${disableUp ? 'disabled' : ''}
+            class="orbit-reorder-btn"
+            title="Move ${safeName} up"
+            aria-label="Move ${safeName} up">
+            <span aria-hidden="true" class="text-xs font-bold leading-none">↑</span>
+        </button>
+        <button
+            type="button"
+            data-action="move-habit-down"
+            data-habit-id="${habitId}"
+            data-slot="${slot}"
+            ${disableDown ? 'disabled' : ''}
+            class="orbit-reorder-btn"
+            title="Move ${safeName} down"
+            aria-label="Move ${safeName} down">
+            <span aria-hidden="true" class="text-xs font-bold leading-none">↓</span>
+        </button>
+    `;
+}
 
 const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MOBILE_WEEKDAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
@@ -380,7 +436,7 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
     `;
 }
 
-function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
+function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth, slotMeta = null) {
     const safeName = escapeHtml(habit.name);
     const safeCategory = escapeHtml(habit.category);
     const safeEmoji = escapeHtml(habit.emoji);
@@ -469,6 +525,7 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
                         <i data-lucide="flame" class="w-3.5 h-3.5 ${habit.current_streak > 0 ? 'fill-amber-500' : ''}"></i>
                         <span>${habit.current_streak}${vm.streakSuffix}</span>
                     </div>
+                    ${slotMeta ? renderReorderButtons(habit.id, slotMeta.slot, slotMeta.index, slotMeta.total, safeName) : ''}
                     <button
                         type="button"
                         data-action="edit-habit"
@@ -846,7 +903,7 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
     return { patchedInPlace: true, needsLucide };
 }
 
-export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { patchInPlace = false } = {}) {
+export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { patchInPlace = false, collapsedSlots = {} } = {}) {
     const isMonth = viewMode === 'month';
     const headerRow = document.getElementById('matrixHeaderRow');
     const body = document.getElementById('habitMatrixBody');
@@ -858,11 +915,27 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         matrixTitle.textContent = isMonth ? 'Monthly Check-In Board' : 'Weekly Check-In Board';
     }
 
+    const groups = groupHabitsByTimeSlot(habits);
+    const visibleHabits = [];
+    for (const group of groups) {
+        if (!collapsedSlots?.[group.slot]) {
+            visibleHabits.push(...group.habits);
+        }
+    }
+
     const periodKeys = periodDays.map(d => toDateKey(d));
     const periodSignature = `${viewMode}:${todayKey}:${periodKeys.join(',')}`;
+    const layoutSignature = groups
+        .map(g => `${g.slot}:${collapsedSlots?.[g.slot] ? 'c' : 'o'}:${g.habits.map(h => h.id).join('.')}`)
+        .join('|');
 
-    if (patchInPlace && habits.length > 0 && headerRow.dataset.periodSig === periodSignature) {
-        const patchResult = patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey, isMonth);
+    if (
+        patchInPlace &&
+        habits.length > 0 &&
+        headerRow.dataset.periodSig === periodSignature &&
+        headerRow.dataset.layoutSig === layoutSignature
+    ) {
+        const patchResult = patchMatrixInPlace(body, mobileContainer, visibleHabits, periodDays, todayKey, isMonth);
         if (patchResult) {
             emptyState.classList.add('hidden');
             return patchResult;
@@ -900,6 +973,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         <th class="py-3.5 pr-4 pl-2 text-right w-20"></th>
     `;
     headerRow.dataset.periodSig = periodSignature;
+    headerRow.dataset.layoutSig = layoutSignature;
     headerRow.innerHTML = headerHTML;
 
     if (habits.length === 0) {
@@ -911,148 +985,201 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
     emptyState.classList.add('hidden');
 
     if (mobileContainer) {
-        mobileContainer.innerHTML = habits
-            .map(habit => {
-                const vm = computeHabitViewModel(habit, periodDays, isMonth);
-                return renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth);
-            })
-            .join('');
-    }
-
-    body.innerHTML = habits.map(habit => {
-        const vm = computeHabitViewModel(habit, periodDays, isMonth);
-        const safeName = escapeHtml(habit.name);
-        const safeCategory = escapeHtml(habit.category);
-        const safeEmoji = escapeHtml(habit.emoji);
-        const safeBookRange = escapeHtml(vm.bookRangeLabel);
-        const safeScheduledBadge = escapeHtml(vm.scheduledBadgeText);
-        const safeMilestoneRange = escapeHtml(vm.milestoneRangeLabel);
-
-        const cellPad = isMonth ? 'py-2.5 px-0.5 text-center' : 'py-2.5 px-1.5 sm:py-3 sm:px-2 text-center';
-        const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
-        const iconSize = isMonth ? 'w-3.5 h-3.5' : 'w-4 h-4';
-
-        const dayCellsHTML = periodDays.map(d => {
-            const key = toDateKey(d);
-            const rawDone = vm.completedSet.has(key);
-            const cleanFlags = getCleanDayFlags(vm, key, todayKey);
-            const ratingVal = getRatingDayValue(vm, key);
-            const isDone = vm.isCleanStreak
-                ? cleanFlags.isClean
-                : vm.isRating
-                    ? ratingVal !== null
-                    : rawDone;
-            const partial = (isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
-                ? { isPartial: false, label: '' }
-                : getDayPartialMeta(vm, key);
-            const cell = getDayCellState({
-                key,
-                todayKey,
-                isDone,
-                isPartial: partial.isPartial,
-                isSlip: cleanFlags.isSlip,
-                isClean: cleanFlags.isClean,
-                safeName,
-                palette: vm.palette
-            });
-            const actionAttr = vm.usesActionSheet ? 'data-action="open-action-sheet"' : 'data-action="toggle-date"';
-            const ratingAttr = ratingVal !== null ? String(ratingVal) : '';
-            const cellInner = cleanFlags.isSlip
-                ? `<span class="text-xs font-extrabold leading-none">✕</span>`
-                : ratingVal !== null
-                    ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
-                    : cell.isDone
-                        ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
-                        : (partial.isPartial ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>` : '');
-
+        mobileContainer.innerHTML = groups.map(group => {
+            const isCollapsed = Boolean(collapsedSlots?.[group.slot]);
+            const cardsHtml = isCollapsed
+                ? ''
+                : group.habits.map((habit, idx) => {
+                    const vm = computeHabitViewModel(habit, periodDays, isMonth);
+                    return renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth, {
+                        slot: group.slot,
+                        index: idx,
+                        total: group.habits.length
+                    });
+                }).join('');
             return `
-                <td class="${cellPad}">
+                <div data-slot-section="${group.slot}">
                     <button
                         type="button"
-                        ${actionAttr}
-                        data-habit-id="${habit.id}"
-                        data-date="${key}"
-                        data-day-key="${key}"
-                        data-done="${cell.isDone ? '1' : '0'}"
-                        data-slip="${cleanFlags.isSlip ? '1' : '0'}"
-                        data-rating="${ratingAttr}"
-                        data-partial="${partial.isPartial ? partial.label : ''}"
-                        ${cell.isFuture ? 'disabled' : ''}
-                        title="${cell.title}"
-                        class="${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}">
-                        ${cellInner}
+                        data-action="toggle-slot-collapse"
+                        data-slot="${group.slot}"
+                        aria-expanded="${isCollapsed ? 'false' : 'true'}"
+                        class="orbit-slot-toggle orbit-slot-header">
+                        <span class="inline-flex items-center gap-2 min-w-0">
+                            <i data-lucide="${group.meta.icon}" class="w-3.5 h-3.5 shrink-0 text-slate-400"></i>
+                            <span class="truncate">${escapeHtml(group.meta.label)}</span>
+                            <span class="orbit-slot-count">${group.habits.length}</span>
+                        </span>
+                        <i data-lucide="chevron-down" data-collapsed="${isCollapsed ? 'true' : 'false'}" class="orbit-slot-chevron w-4 h-4"></i>
                     </button>
-                </td>
+                    ${isCollapsed ? '' : `<div class="divide-y divide-slate-200/60 dark:divide-slate-800/70">${cardsHtml}</div>`}
+                </div>
             `;
         }).join('');
+    }
 
-        return `
-            <tr data-habit-id="${habit.id}" class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                <td class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 orbit-sticky-col max-w-[9.5rem] sm:max-w-none">
-                    <div class="flex items-center gap-2 sm:gap-3">
-                        <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl ${vm.palette.soft} flex items-center justify-center text-base sm:text-lg shrink-0">
-                            ${safeEmoji}
-                        </div>
-                        <div class="min-w-0">
-                            <div class="font-semibold text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
-                            <div class="flex flex-wrap items-center gap-1 sm:gap-2 mt-0.5">
-                                <span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
-                                ${vm.isBook && safeBookRange ? `<span data-book-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
-                                ${vm.isScheduled && safeScheduledBadge ? `<span data-scheduled-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${safeScheduledBadge}</span>` : ''}
-                                ${vm.isMilestone && safeMilestoneRange ? `<span data-milestone-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
-                                ${vm.isCounter ? `<span data-counter-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation">+</button>` : ''}
-                                ${vm.isChecklist ? `<span data-checklist-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
-                                ${vm.isCleanStreak ? `<span data-clean-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>` : ''}
-                                ${vm.isRating ? `<span data-rating-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>` : ''}
-                                ${vm.showGCalChip ? `<span data-gcal-chip="${habit.id}" class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400 tabular-nums whitespace-nowrap">📅 ${escapeHtml(vm.gcalReminderTime)}</span>` : ''}
-                                <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
-                            </div>
-                            ${vm.isBook && vm.bookProgressText ? `<div data-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
-                            ${vm.isMilestone && vm.milestoneProgressText ? `<div data-milestone-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.milestoneProgressText)}</div>` : ''}
-                        </div>
-                    </div>
-                </td>
-                ${dayCellsHTML}
-                <td class="py-3.5 px-3">
-                    <div class="flex flex-col items-center">
-                        <div class="flex items-center justify-between w-full text-xs mb-1">
-                            <span data-goal-label="${habit.id}" class="font-semibold ${vm.goalTextClass}">${vm.goalLabelText}</span>
-                            <span data-goal-pct="${habit.id}" class="text-[11px] text-slate-400">${vm.goalPct}%</span>
-                        </div>
-                        <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                            <div data-goal-bar="${habit.id}" class="h-full ${vm.goalFillClass} bar-transition rounded-full" style="width: ${vm.goalPct}%"></div>
-                        </div>
-                    </div>
-                </td>
-                <td class="py-3.5 px-3 text-center">
-                    <div data-streak-pill="${habit.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}">
-                        <i data-lucide="flame" class="w-3.5 h-3.5 ${habit.current_streak > 0 ? 'fill-amber-500' : ''}"></i>
-                        <span>${habit.current_streak}${vm.streakSuffix}</span>
-                    </div>
-                </td>
-                <td class="py-3.5 pr-4 pl-2 text-right">
-                    <div class="inline-flex items-center justify-end gap-1 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
-                        <button
-                            type="button"
-                            data-action="edit-habit"
-                            data-habit-id="${habit.id}"
-                            class="p-1.5 rounded-lg text-slate-400 hover:text-brand-500 hover:bg-brand-500/10 transition"
-                            title="Edit Habit">
-                            <i data-lucide="pencil" class="w-4 h-4"></i>
-                        </button>
-                        <button
-                            type="button"
-                            data-action="archive-habit"
-                            data-habit-id="${habit.id}"
-                            data-habit-name="${safeName}"
-                            class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
-                            title="Archive Habit">
-                            <i data-lucide="archive" class="w-4 h-4"></i>
-                        </button>
-                    </div>
+    const totalCols = periodDays.length + 4;
+    body.innerHTML = groups.map(group => {
+        const isCollapsed = Boolean(collapsedSlots?.[group.slot]);
+        const headerTr = `
+            <tr data-slot-header="${group.slot}" class="orbit-slot-header">
+                <td colspan="${totalCols}" class="p-0">
+                    <button
+                        type="button"
+                        data-action="toggle-slot-collapse"
+                        data-slot="${group.slot}"
+                        aria-expanded="${isCollapsed ? 'false' : 'true'}"
+                        class="orbit-slot-toggle">
+                        <span class="inline-flex items-center gap-2 min-w-0">
+                            <i data-lucide="${group.meta.icon}" class="w-3.5 h-3.5 shrink-0 text-slate-400"></i>
+                            <span class="truncate">${escapeHtml(group.meta.label)}</span>
+                            <span class="orbit-slot-count">${group.habits.length}</span>
+                        </span>
+                        <i data-lucide="chevron-down" data-collapsed="${isCollapsed ? 'true' : 'false'}" class="orbit-slot-chevron w-4 h-4"></i>
+                    </button>
                 </td>
             </tr>
         `;
+        if (isCollapsed) return headerTr;
+
+        const rowsHtml = group.habits.map((habit, idx) => {
+            const vm = computeHabitViewModel(habit, periodDays, isMonth);
+            const safeName = escapeHtml(habit.name);
+            const safeCategory = escapeHtml(habit.category);
+            const safeEmoji = escapeHtml(habit.emoji);
+            const safeBookRange = escapeHtml(vm.bookRangeLabel);
+            const safeScheduledBadge = escapeHtml(vm.scheduledBadgeText);
+            const safeMilestoneRange = escapeHtml(vm.milestoneRangeLabel);
+
+            const cellPad = isMonth ? 'py-2.5 px-0.5 text-center' : 'py-2.5 px-1.5 sm:py-3 sm:px-2 text-center';
+            const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
+            const iconSize = isMonth ? 'w-3.5 h-3.5' : 'w-4 h-4';
+
+            const dayCellsHTML = periodDays.map(d => {
+                const key = toDateKey(d);
+                const rawDone = vm.completedSet.has(key);
+                const cleanFlags = getCleanDayFlags(vm, key, todayKey);
+                const ratingVal = getRatingDayValue(vm, key);
+                const isDone = vm.isCleanStreak
+                    ? cleanFlags.isClean
+                    : vm.isRating
+                        ? ratingVal !== null
+                        : rawDone;
+                const partial = (isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+                    ? { isPartial: false, label: '' }
+                    : getDayPartialMeta(vm, key);
+                const cell = getDayCellState({
+                    key,
+                    todayKey,
+                    isDone,
+                    isPartial: partial.isPartial,
+                    isSlip: cleanFlags.isSlip,
+                    isClean: cleanFlags.isClean,
+                    safeName,
+                    palette: vm.palette
+                });
+                const actionAttr = vm.usesActionSheet ? 'data-action="open-action-sheet"' : 'data-action="toggle-date"';
+                const ratingAttr = ratingVal !== null ? String(ratingVal) : '';
+                const cellInner = cleanFlags.isSlip
+                    ? `<span class="text-xs font-extrabold leading-none">✕</span>`
+                    : ratingVal !== null
+                        ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+                        : cell.isDone
+                            ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
+                            : (partial.isPartial ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>` : '');
+
+                return `
+                    <td class="${cellPad}">
+                        <button
+                            type="button"
+                            ${actionAttr}
+                            data-habit-id="${habit.id}"
+                            data-date="${key}"
+                            data-day-key="${key}"
+                            data-done="${cell.isDone ? '1' : '0'}"
+                            data-slip="${cleanFlags.isSlip ? '1' : '0'}"
+                            data-rating="${ratingAttr}"
+                            data-partial="${partial.isPartial ? partial.label : ''}"
+                            ${cell.isFuture ? 'disabled' : ''}
+                            title="${cell.title}"
+                            class="${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}">
+                            ${cellInner}
+                        </button>
+                    </td>
+                `;
+            }).join('');
+
+            return `
+                <tr data-habit-id="${habit.id}" data-slot="${group.slot}" class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
+                    <td class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 orbit-sticky-col max-w-[9.5rem] sm:max-w-none">
+                        <div class="flex items-center gap-2 sm:gap-3">
+                            <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl ${vm.palette.soft} flex items-center justify-center text-base sm:text-lg shrink-0">
+                                ${safeEmoji}
+                            </div>
+                            <div class="min-w-0">
+                                <div class="font-semibold text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
+                                <div class="flex flex-wrap items-center gap-1 sm:gap-2 mt-0.5">
+                                    <span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
+                                    ${vm.isBook && safeBookRange ? `<span data-book-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
+                                    ${vm.isScheduled && safeScheduledBadge ? `<span data-scheduled-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${safeScheduledBadge}</span>` : ''}
+                                    ${vm.isMilestone && safeMilestoneRange ? `<span data-milestone-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
+                                    ${vm.isCounter ? `<span data-counter-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation">+</button>` : ''}
+                                    ${vm.isChecklist ? `<span data-checklist-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
+                                    ${vm.isCleanStreak ? `<span data-clean-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>` : ''}
+                                    ${vm.isRating ? `<span data-rating-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>` : ''}
+                                    ${vm.showGCalChip ? `<span data-gcal-chip="${habit.id}" class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400 tabular-nums whitespace-nowrap">📅 ${escapeHtml(vm.gcalReminderTime)}</span>` : ''}
+                                    <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
+                                </div>
+                                ${vm.isBook && vm.bookProgressText ? `<div data-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
+                                ${vm.isMilestone && vm.milestoneProgressText ? `<div data-milestone-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.milestoneProgressText)}</div>` : ''}
+                            </div>
+                        </div>
+                    </td>
+                    ${dayCellsHTML}
+                    <td class="py-3.5 px-3">
+                        <div class="flex flex-col items-center">
+                            <div class="flex items-center justify-between w-full text-xs mb-1">
+                                <span data-goal-label="${habit.id}" class="font-semibold ${vm.goalTextClass}">${vm.goalLabelText}</span>
+                                <span data-goal-pct="${habit.id}" class="text-[11px] text-slate-400">${vm.goalPct}%</span>
+                            </div>
+                            <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                                <div data-goal-bar="${habit.id}" class="h-full ${vm.goalFillClass} bar-transition rounded-full" style="width: ${vm.goalPct}%"></div>
+                            </div>
+                        </div>
+                    </td>
+                    <td class="py-3.5 px-3 text-center">
+                        <div data-streak-pill="${habit.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}">
+                            <i data-lucide="flame" class="w-3.5 h-3.5 ${habit.current_streak > 0 ? 'fill-amber-500' : ''}"></i>
+                            <span>${habit.current_streak}${vm.streakSuffix}</span>
+                        </div>
+                    </td>
+                    <td class="py-3.5 pr-4 pl-2 text-right">
+                        <div class="inline-flex items-center justify-end gap-0.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
+                            ${renderReorderButtons(habit.id, group.slot, idx, group.habits.length, safeName)}
+                            <button
+                                type="button"
+                                data-action="edit-habit"
+                                data-habit-id="${habit.id}"
+                                class="p-1.5 rounded-lg text-slate-400 hover:text-brand-500 hover:bg-brand-500/10 transition"
+                                title="Edit Habit">
+                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                            </button>
+                            <button
+                                type="button"
+                                data-action="archive-habit"
+                                data-habit-id="${habit.id}"
+                                data-habit-name="${safeName}"
+                                class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
+                                title="Archive Habit">
+                                <i data-lucide="archive" class="w-4 h-4"></i>
+                            </button>
+                        </div>
+                    </td>
+                </tr>
+            `;
+        }).join('');
+
+        return headerTr + rowsHtml;
     }).join('');
 
     if (isMonth && !patchInPlace) {

@@ -2004,3 +2004,191 @@ def test_reminders_filters_and_badges(client: TestClient) -> None:
     single_resp = client.get("/api/reminders", params={"today": today}).json()
     assert single_resp["remaining_count"] == 1
     assert single_resp["message"] == "1 habit left: 🚶 Walk"
+
+
+def test_time_slot_defaults_crud_and_validation(client: TestClient) -> None:
+    """Habits default to time_slot='anytime'/sort_order=0 and validate TimeSlot literals."""
+    today = "2026-12-25"
+    default_resp = client.post("/api/habits", params={"today": today}, json={"name": "Hydrate"})
+    assert default_resp.status_code == 201
+    default_habit = default_resp.json()
+    assert default_habit["time_slot"] == "anytime"
+    assert default_habit["sort_order"] == 0
+
+    morning_resp = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Run", "time_slot": "morning", "sort_order": 2},
+    )
+    assert morning_resp.status_code == 201
+    assert morning_resp.json()["time_slot"] == "morning"
+    assert morning_resp.json()["sort_order"] == 2
+
+    bad_create = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Bad Slot", "time_slot": "midnight"},
+    )
+    assert bad_create.status_code == 422
+
+    patch_ok = client.patch(
+        f"/api/habits/{default_habit['id']}",
+        params={"today": today},
+        json={"time_slot": "evening", "sort_order": 5},
+    )
+    assert patch_ok.status_code == 200
+    assert patch_ok.json()["time_slot"] == "evening"
+    assert patch_ok.json()["sort_order"] == 5
+
+    bad_patch = client.patch(
+        f"/api/habits/{default_habit['id']}",
+        params={"today": today},
+        json={"time_slot": "brunch"},
+    )
+    assert bad_patch.status_code == 422
+
+
+def test_reorder_habits_with_habit_ids_items_and_errors(client: TestClient) -> None:
+    """POST /api/habits/reorder updates sort_order atomically and GET /api/habits respects it."""
+    today = "2026-12-25"
+    h1 = client.post("/api/habits", params={"today": today}, json={"name": "First"}).json()["id"]
+    h2 = client.post("/api/habits", params={"today": today}, json={"name": "Second"}).json()["id"]
+    h3 = client.post("/api/habits", params={"today": today}, json={"name": "Third"}).json()["id"]
+
+    # Default tie-break order: sort_order ASC, id ASC
+    initial_ids = [h["id"] for h in client.get("/api/habits", params={"today": today}).json()]
+    assert initial_ids == [h1, h2, h3]
+
+    # Reorder using habit_ids
+    r1 = client.post("/api/habits/reorder", json={"habit_ids": [h3, h1, h2]})
+    assert r1.status_code == 200
+    assert r1.json() == {
+        "updated": 3,
+        "order": [
+            {"id": h3, "sort_order": 0},
+            {"id": h1, "sort_order": 1},
+            {"id": h2, "sort_order": 2},
+        ],
+    }
+    after_ids = [h["id"] for h in client.get("/api/habits", params={"today": today}).json()]
+    assert after_ids == [h3, h1, h2]
+
+    # Reorder using explicit items
+    r2 = client.post(
+        "/api/habits/reorder",
+        json={
+            "items": [
+                {"habit_id": h2, "sort_order": 1},
+                {"habit_id": h3, "sort_order": 2},
+                {"habit_id": h1, "sort_order": 3},
+            ]
+        },
+    )
+    assert r2.status_code == 200
+    assert r2.json()["updated"] == 3
+    after_items_ids = [h["id"] for h in client.get("/api/habits", params={"today": today}).json()]
+    assert after_items_ids == [h2, h3, h1]
+
+    # Invalid payloads -> 422
+    assert client.post("/api/habits/reorder", json={}).status_code == 422
+    assert client.post("/api/habits/reorder", json={"habit_ids": []}).status_code == 422
+    assert client.post("/api/habits/reorder", json={"items": []}).status_code == 422
+    assert (
+        client.post(
+            "/api/habits/reorder",
+            json={"habit_ids": [h1], "items": [{"habit_id": h1, "sort_order": 0}]},
+        ).status_code
+        == 422
+    )
+
+    # Unknown habit id -> 404 and rollback leaves previous order intact
+    bad_reorder = client.post(
+        "/api/habits/reorder",
+        json={
+            "items": [
+                {"habit_id": h1, "sort_order": 0},
+                {"habit_id": 999999, "sort_order": 1},
+            ]
+        },
+    )
+    assert bad_reorder.status_code == 404
+    unchanged_ids = [h["id"] for h in client.get("/api/habits", params={"today": today}).json()]
+    assert unchanged_ids == [h2, h3, h1]
+
+
+def test_export_import_preserves_time_slot_and_sort_order(client: TestClient) -> None:
+    """Export/import preserves time_slot & sort_order and defaults missing legacy fields."""
+    today = "2026-12-25"
+    client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Stretch", "time_slot": "morning", "sort_order": 1},
+    )
+    client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Journal", "time_slot": "evening", "sort_order": 3},
+    )
+
+    exported = client.get("/api/export").json()
+    assert exported["habits"][0]["time_slot"] == "morning"
+    assert exported["habits"][0]["sort_order"] == 1
+    assert exported["habits"][1]["time_slot"] == "evening"
+    assert exported["habits"][1]["sort_order"] == 3
+
+    imp = client.post("/api/import", json=exported)
+    assert imp.status_code == 200
+    habits = client.get("/api/habits", params={"today": today}).json()
+    assert [(h["name"], h["time_slot"], h["sort_order"]) for h in habits] == [
+        ("Stretch", "morning", 1),
+        ("Journal", "evening", 3),
+    ]
+
+    # Legacy backup missing time_slot / sort_order defaults safely to 'anytime' / 0
+    legacy_payload = {
+        "schema_version": 1,
+        "categories": [{"name": "Health", "label": "Health"}],
+        "habits": [{"name": "Legacy Walk", "category": "Health", "habit_type": "positive"}],
+        "completions": [],
+        "habit_log_meta": [],
+    }
+    imp_legacy = client.post("/api/import", json=legacy_payload)
+    assert imp_legacy.status_code == 200
+    legacy_habits = client.get("/api/habits", params={"today": today}).json()
+    assert legacy_habits[0]["time_slot"] == "anytime"
+    assert legacy_habits[0]["sort_order"] == 0
+
+
+def test_idempotent_migration_adds_time_slot_and_sort_order(tmp_path) -> None:
+    """init_db() migrates a legacy habits table without dropping existing rows."""
+    import sqlite3
+    from backend.database import init_db
+
+    db_file = tmp_path / "legacy.db"
+    conn = sqlite3.connect(str(db_file))
+    conn.row_factory = sqlite3.Row
+    conn.execute(
+        """
+        CREATE TABLE habits (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            name TEXT NOT NULL,
+            category TEXT NOT NULL DEFAULT 'Health',
+            emoji TEXT NOT NULL DEFAULT '🎯',
+            color TEXT NOT NULL DEFAULT 'indigo',
+            target_per_week INTEGER NOT NULL DEFAULT 7,
+            created_at TEXT NOT NULL,
+            archived_at TEXT
+        )
+        """
+    )
+    conn.execute(
+        "INSERT INTO habits (name, created_at) VALUES ('Old Habit', '2026-01-01T00:00:00')"
+    )
+    conn.commit()
+
+    init_db(conn)
+    row = conn.execute("SELECT name, time_slot, sort_order FROM habits").fetchone()
+    conn.close()
+    assert row["name"] == "Old Habit"
+    assert row["time_slot"] == "anytime"
+    assert row["sort_order"] == 0

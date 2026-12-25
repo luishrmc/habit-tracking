@@ -22,6 +22,8 @@ HabitType = Literal[
     "rating",
 ]
 
+TimeSlot = Literal["morning", "afternoon", "evening", "anytime"]
+
 REMINDER_TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
 
 
@@ -381,6 +383,8 @@ class HabitCreate(BaseModel):
     reminder_time: str | None = Field(default=None, max_length=5)
     duration_minutes: int = Field(default=30, ge=5, le=240)
     reminder_minutes_before: int = Field(default=0, ge=0, le=120)
+    time_slot: TimeSlot = "anytime"
+    sort_order: int = 0
 
     @field_validator("reminder_time")
     @classmethod
@@ -556,6 +560,8 @@ class HabitUpdate(BaseModel):
     reminder_time: str | None = Field(default=None, max_length=5)
     duration_minutes: int | None = Field(default=None, ge=5, le=240)
     reminder_minutes_before: int | None = Field(default=None, ge=0, le=120)
+    time_slot: TimeSlot | None = None
+    sort_order: int | None = None
 
     @field_validator("reminder_time")
     @classmethod
@@ -637,11 +643,40 @@ class HabitResponse(BaseModel):
     reminder_minutes_before: int = 0
     gcal_event_id: str | None = None
     display_badge: str | None = None
+    time_slot: TimeSlot = "anytime"
+    sort_order: int = 0
     created_at: str
     archived_at: str | None = None
     current_streak: int
     best_streak: int
     completed_dates: list[str]
+
+
+class HabitReorderItem(BaseModel):
+    """Single habit sort_order update item."""
+
+    habit_id: int
+    sort_order: int = Field(..., ge=0)
+
+
+class HabitReorderRequest(BaseModel):
+    """Request payload for atomically reordering active habits."""
+
+    items: list[HabitReorderItem] | None = None
+    habit_ids: list[int] | None = None
+
+    @model_validator(mode="after")
+    def validate_non_empty(self) -> HabitReorderRequest:
+        """Require exactly one non-empty reorder format."""
+        if self.items is None and self.habit_ids is None:
+            raise ValueError("Provide either 'items' or 'habit_ids'.")
+        if self.items is not None and self.habit_ids is not None:
+            raise ValueError("Provide only one of 'items' or 'habit_ids', not both.")
+        if self.items is not None and len(self.items) == 0:
+            raise ValueError("'items' must not be empty.")
+        if self.habit_ids is not None and len(self.habit_ids) == 0:
+            raise ValueError("'habit_ids' must not be empty.")
+        return self
 
 
 class LogToggleRequest(BaseModel):

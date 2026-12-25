@@ -22,6 +22,8 @@ CREATE TABLE IF NOT EXISTS habits (
     pages_per_day INTEGER,
     starting_page INTEGER NOT NULL DEFAULT 1,
     config_json TEXT,
+    time_slot TEXT NOT NULL DEFAULT 'anytime',
+    sort_order INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL,
     archived_at TEXT
 );
@@ -67,6 +69,8 @@ HABIT_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("pages_per_day", "INTEGER"),
     ("starting_page", "INTEGER NOT NULL DEFAULT 1"),
     ("config_json", "TEXT"),
+    ("time_slot", "TEXT NOT NULL DEFAULT 'anytime'"),
+    ("sort_order", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (

@@ -33,6 +33,15 @@ export const CATEGORIES = [
     { id: 'Growth', label: 'Learning & Growth' }
 ];
 
+export const TIME_SLOT_ORDER = ['morning', 'afternoon', 'evening', 'anytime'];
+
+export const TIME_SLOT_META = {
+    morning: { label: 'Morning', icon: 'sunrise' },
+    afternoon: { label: 'Afternoon', icon: 'sun' },
+    evening: { label: 'Evening', icon: 'moon' },
+    anytime: { label: 'Anytime', icon: 'clock' }
+};
+
 export const COLOR_PALETTES = {
     indigo:  { name: 'Indigo',  bg: 'bg-indigo-500',  soft: 'bg-indigo-500/15',  border: 'border-indigo-500',  hex: '#6366f1', token: 'var(--orbit-accent-indigo)' },
     emerald: { name: 'Emerald', bg: 'bg-emerald-500', soft: 'bg-emerald-500/15', border: 'border-emerald-500', hex: '#10b981', token: 'var(--orbit-accent-emerald)' },

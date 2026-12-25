@@ -31,6 +31,7 @@ from backend.models import (
     GCalStatusResponse,
     GCalSyncResponse,
     HabitCreate,
+    HabitReorderRequest,
     HabitResponse,
     HabitStreakItem,
     HabitUpdate,
@@ -294,7 +295,7 @@ def _fetch_habits_with_logs(
 
     where_clause = f"WHERE {' AND '.join(conditions)}"
     habits = conn.execute(
-        f"SELECT * FROM habits {where_clause} ORDER BY id DESC",
+        f"SELECT * FROM habits {where_clause} ORDER BY sort_order ASC, id ASC",
         params,
     ).fetchall()
 
@@ -480,6 +481,13 @@ def _build_habit_response(
         display_badge = format_rating_badge(today_rating)
 
     cal_cfg = _extract_calendar_config(_parse_config_json(row["config_json"]))
+    raw_time_slot = row["time_slot"] if "time_slot" in row.keys() else None
+    time_slot = (
+        raw_time_slot
+        if raw_time_slot in ("morning", "afternoon", "evening", "anytime")
+        else "anytime"
+    )
+    sort_order = int(row["sort_order"] or 0) if "sort_order" in row.keys() else 0
 
     return HabitResponse(
         id=row["id"],
@@ -531,6 +539,8 @@ def _build_habit_response(
         reminder_minutes_before=int(cal_cfg["reminder_minutes_before"]),  # type: ignore[arg-type]
         gcal_event_id=cal_cfg["gcal_event_id"],  # type: ignore[arg-type]
         display_badge=display_badge,
+        time_slot=time_slot,  # type: ignore[arg-type]
+        sort_order=sort_order,
         created_at=row["created_at"],
         archived_at=row["archived_at"],
         current_streak=streaks.current,
@@ -689,9 +699,10 @@ def create_habit(
         """
         INSERT INTO habits (
             name, category, emoji, color, target_per_week,
-            habit_type, total_pages, pages_per_day, starting_page, config_json, created_at
+            habit_type, total_pages, pages_per_day, starting_page,
+            config_json, time_slot, sort_order, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.name,
@@ -704,6 +715,8 @@ def create_habit(
             payload.pages_per_day,
             payload.starting_page,
             config_json,
+            payload.time_slot,
+            payload.sort_order,
             now_iso,
         ),
     )
@@ -716,6 +729,53 @@ def create_habit(
             if event_id:
                 _set_habit_gcal_event_id(conn, habit_id, event_id)
     return _fetch_single_habit_response(conn, habit_id, today=today)
+
+
+@app.post("/api/habits/reorder")
+def reorder_habits(
+    payload: HabitReorderRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict[str, object]:
+    """Atomically update sort_order for active habits."""
+    if payload.items is not None:
+        order_pairs = [(int(item.habit_id), int(item.sort_order)) for item in payload.items]
+    else:
+        assert payload.habit_ids is not None
+        order_pairs = [(int(hid), idx) for idx, hid in enumerate(payload.habit_ids)]
+
+    try:
+        conn.execute("BEGIN")
+        habit_ids = [hid for hid, _ in order_pairs]
+        placeholders = ",".join("?" for _ in habit_ids)
+        rows = conn.execute(
+            f"SELECT id FROM habits WHERE id IN ({placeholders}) AND archived_at IS NULL",
+            habit_ids,
+        ).fetchall()
+        found_ids = {int(row["id"]) for row in rows}
+        missing = [hid for hid in habit_ids if hid not in found_ids]
+        if missing:
+            conn.rollback()
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Active habit(s) not found: {missing}",
+            )
+
+        for hid, sort_order in order_pairs:
+            conn.execute(
+                "UPDATE habits SET sort_order = ? WHERE id = ? AND archived_at IS NULL",
+                (sort_order, hid),
+            )
+        conn.commit()
+    except HTTPException:
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+
+    return {
+        "updated": len(order_pairs),
+        "order": [{"id": hid, "sort_order": order} for hid, order in order_pairs],
+    }
 
 
 @app.patch("/api/habits/{habit_id}", response_model=HabitResponse)
@@ -1071,7 +1131,7 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
     habits = [
         dict(row)
         for row in conn.execute(
-            f"SELECT * FROM habits WHERE habit_type IN ({placeholders}) ORDER BY id ASC",
+            f"SELECT * FROM habits WHERE habit_type IN ({placeholders}) ORDER BY sort_order ASC, id ASC",
             SUPPORTED_HABIT_TYPES,
         ).fetchall()
     ]
@@ -1163,6 +1223,13 @@ def import_backup(
             starting_page = int(habit.get("starting_page") if habit.get("starting_page") is not None else 1)
             config_json = habit.get("config_json")
             config_json_str = str(config_json) if config_json is not None else None
+            raw_time_slot = habit.get("time_slot")
+            time_slot = (
+                str(raw_time_slot)
+                if raw_time_slot in ("morning", "afternoon", "evening", "anytime")
+                else "anytime"
+            )
+            sort_order = int(habit["sort_order"]) if habit.get("sort_order") is not None else 0
             created_at = str(habit.get("created_at") or now_iso)
             archived_at = str(habit["archived_at"]) if habit.get("archived_at") is not None else None
             if habit_id is not None:
@@ -1171,8 +1238,8 @@ def import_backup(
                     INSERT INTO habits (
                         id, name, category, emoji, color, target_per_week,
                         habit_type, total_pages, pages_per_day, starting_page,
-                        config_json, created_at, archived_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        config_json, time_slot, sort_order, created_at, archived_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         int(habit_id),
@@ -1186,6 +1253,8 @@ def import_backup(
                         pages_per_day,
                         starting_page,
                         config_json_str,
+                        time_slot,
+                        sort_order,
                         created_at,
                         archived_at,
                     ),
@@ -1196,8 +1265,8 @@ def import_backup(
                     INSERT INTO habits (
                         name, category, emoji, color, target_per_week,
                         habit_type, total_pages, pages_per_day, starting_page,
-                        config_json, created_at, archived_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        config_json, time_slot, sort_order, created_at, archived_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         name.strip(),
@@ -1210,6 +1279,8 @@ def import_backup(
                         pages_per_day,
                         starting_page,
                         config_json_str,
+                        time_slot,
+                        sort_order,
                         created_at,
                         archived_at,
                     ),

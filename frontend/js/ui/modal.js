@@ -1,7 +1,7 @@
-import { CATEGORIES, COLOR_PALETTES, EMOJI_OPTIONS, HABIT_ICONS } from '../config.js';
-import { state } from '../state.js';
-import { syncCustomSelect } from './select.js';
-import { escapeHtml } from './toast.js';
+import { CATEGORIES, COLOR_PALETTES, EMOJI_OPTIONS, HABIT_ICONS } from '../config.js?v=i28';
+import { state } from '../state.js?v=i28';
+import { syncCustomSelect } from './select.js?v=i28';
+import { escapeHtml } from './toast.js?v=i28';
 
 let activeSuggestionIndex = -1;
 
@@ -288,6 +288,7 @@ export function openModal(habit = null) {
     const nameInput = document.getElementById('habitNameInput');
     const categoryInput = document.getElementById('habitCategoryInput');
     const targetInput = document.getElementById('habitTargetInput');
+    const timeSlotInput = document.getElementById('habitTimeSlotInput');
     const typeInput = document.getElementById('habitTypeInput');
     const totalPagesInput = document.getElementById('habitTotalPagesInput');
     const pagesPerDayInput = document.getElementById('habitPagesPerDayInput');
@@ -334,6 +335,13 @@ export function openModal(habit = null) {
         nameInput.value = habit.name;
         categoryInput.value = habit.category;
         targetInput.value = String(habit.target_per_week || 7);
+        if (timeSlotInput) {
+            const validSlot = ['morning', 'afternoon', 'evening', 'anytime'].includes(habit.time_slot)
+                ? habit.time_slot
+                : 'anytime';
+            timeSlotInput.value = validSlot;
+            syncCustomSelect(timeSlotInput);
+        }
         const validType = ['positive', 'scheduled', 'book', 'milestone', 'counter', 'checklist', 'clean_streak', 'rating'].includes(habit.habit_type)
             ? habit.habit_type
             : 'positive';
@@ -367,6 +375,10 @@ export function openModal(habit = null) {
         titleEl.textContent = 'New Habit';
         submitBtn.textContent = 'Save Habit';
         document.getElementById('addHabitForm').reset();
+        if (timeSlotInput) {
+            timeSlotInput.value = 'anytime';
+            syncCustomSelect(timeSlotInput);
+        }
         if (typeInput) typeInput.value = 'positive';
         if (totalPagesInput) totalPagesInput.value = '300';
         if (pagesPerDayInput) pagesPerDayInput.value = '20';

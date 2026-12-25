@@ -10,6 +10,7 @@ import {
     fetchHabits,
     fetchStats,
     permanentlyDeleteHabit,
+    reorderHabits,
     restoreHabit,
     syncGCalNow,
     toggleLog,
@@ -18,17 +19,17 @@ import {
     updateHabit,
     updateRatingLog,
     updateSlipLog
-} from './api.js';
-import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js';
-import { CATEGORIES } from './config.js';
-import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js';
-import { initTheme, state, toggleTheme } from './state.js';
-import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
-import { renderKPIs } from './ui/kpis.js';
-import { renderMatrix } from './ui/matrix.js?v=i27';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i27';
-import { initCustomSelects } from './ui/select.js';
-import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js';
+} from './api.js?v=i28';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i28';
+import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i28';
+import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i28';
+import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i28';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i28';
+import { renderKPIs } from './ui/kpis.js?v=i28';
+import { renderMatrix } from './ui/matrix.js?v=i28';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i28';
+import { initCustomSelects } from './ui/select.js?v=i28';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i28';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
@@ -113,7 +114,8 @@ function renderDashboard({ backgroundRefresh = false } = {}) {
     }
     applyChartPaneVisibility();
     const matrixResult = renderMatrix(state.habits, periodDays, todayKey, state.viewMode, {
-        patchInPlace: backgroundRefresh
+        patchInPlace: backgroundRefresh,
+        collapsedSlots: state.collapsedSlots
     });
     if (typeof window.lucide !== 'undefined' && (!backgroundRefresh || matrixResult?.needsLucide)) {
         window.lucide.createIcons();
@@ -304,11 +306,54 @@ async function handlePermanentDelete(habitId, habitName) {
     }
 }
 
+async function handleMoveHabit(habitId, direction, slotHint = null) {
+    const habits = state.habits || [];
+    const targetHabit = habits.find(h => h.id === habitId);
+    if (!targetHabit) return;
+
+    const normalizeSlot = s => (TIME_SLOT_ORDER.includes(s) ? s : 'anytime');
+    const slot = normalizeSlot(slotHint || targetHabit.time_slot);
+
+    const buckets = new Map();
+    for (const key of TIME_SLOT_ORDER) buckets.set(key, []);
+    for (const h of habits) {
+        buckets.get(normalizeSlot(h.time_slot)).push(h);
+    }
+
+    const list = buckets.get(slot);
+    const idx = list.findIndex(h => h.id === habitId);
+    const swapIdx = direction === 'up' ? idx - 1 : idx + 1;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= list.length) return;
+
+    const prevHabits = habits.slice();
+    const tmp = list[idx];
+    list[idx] = list[swapIdx];
+    list[swapIdx] = tmp;
+
+    const nextHabits = [];
+    for (const key of TIME_SLOT_ORDER) {
+        nextHabits.push(...buckets.get(key));
+    }
+    const orderedIds = nextHabits.map(h => h.id);
+
+    state.habits = nextHabits;
+    renderDashboard({ backgroundRefresh: true });
+
+    try {
+        await reorderHabits({ habit_ids: orderedIds });
+    } catch (error) {
+        state.habits = prevHabits;
+        renderDashboard({ backgroundRefresh: true });
+        showToast(error.message || 'Could not reorder habits', 'amber');
+    }
+}
+
 async function handleSaveHabit(event) {
     event.preventDefault();
     const nameInput = document.getElementById('habitNameInput');
     const categoryInput = document.getElementById('habitCategoryInput');
     const targetInput = document.getElementById('habitTargetInput');
+    const timeSlotInput = document.getElementById('habitTimeSlotInput');
     const typeInput = document.getElementById('habitTypeInput');
     const totalPagesInput = document.getElementById('habitTotalPagesInput');
     const pagesPerDayInput = document.getElementById('habitPagesPerDayInput');
@@ -328,13 +373,16 @@ async function handleSaveHabit(event) {
     if (!name) return;
 
     const habitType = typeInput ? typeInput.value : 'positive';
+    const rawSlot = timeSlotInput ? timeSlotInput.value : 'anytime';
+    const timeSlot = TIME_SLOT_ORDER.includes(rawSlot) ? rawSlot : 'anytime';
     const payload = {
         name,
         category: categoryInput.value,
         emoji: state.selectedEmoji,
         color: state.selectedColor,
         target_per_week: parseInt(targetInput.value, 10) || 7,
-        habit_type: habitType
+        habit_type: habitType,
+        time_slot: timeSlot
     };
     if (habitType === 'book') {
         const totalPages = parseInt(totalPagesInput ? totalPagesInput.value : '', 10);
@@ -1029,6 +1077,13 @@ function bindEvents() {
             if (activeActionHabitId !== null && activeActionDate) {
                 handleRatingUpdate(activeActionHabitId, activeActionDate, null);
             }
+        } else if (action === 'toggle-slot-collapse') {
+            toggleCollapsedSlot(target.dataset.slot);
+            renderDashboard({ backgroundRefresh: true });
+        } else if (action === 'move-habit-up') {
+            handleMoveHabit(Number(target.dataset.habitId), 'up', target.dataset.slot || null);
+        } else if (action === 'move-habit-down') {
+            handleMoveHabit(Number(target.dataset.habitId), 'down', target.dataset.slot || null);
         } else if (action === 'edit-habit') {
             const habit = state.habits.find(h => h.id === Number(target.dataset.habitId));
             if (habit) openModal(habit);

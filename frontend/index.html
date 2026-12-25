@@ -40,7 +40,7 @@
             }
         }
     </script>
-    <link rel="stylesheet" href="styles.css?v=i27">
+    <link rel="stylesheet" href="styles.css?v=i28">
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans min-h-screen transition-colors duration-300 selection:bg-brand-500 selection:text-white pb-28">
 
@@ -487,6 +487,16 @@
                     </div>
                 </div>
 
+                <div>
+                    <label for="habitTimeSlotInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Time of Day</label>
+                    <select id="habitTimeSlotInput" class="orbit-select w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        <option value="morning">Morning</option>
+                        <option value="afternoon">Afternoon</option>
+                        <option value="evening">Evening</option>
+                        <option value="anytime" selected>Anytime</option>
+                    </select>
+                </div>
+
                 <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-3 min-w-0 max-w-full overflow-hidden">
                     <label for="habitSyncCalendarToggle" class="flex items-center justify-between gap-3 cursor-pointer select-none">
                         <div class="min-w-0">
@@ -625,6 +635,6 @@
         </div>
     </div>
 
-    <script type="module" src="js/main.js?v=i27"></script>
+    <script type="module" src="js/main.js?v=i28"></script>
 </body>
 </html>

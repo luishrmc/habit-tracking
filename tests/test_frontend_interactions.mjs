@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 // Minimal DOM mock for testing real Orbit ES modules without external deps.
 class MockClassList {
@@ -231,9 +233,20 @@ let mockHabits = [];
 let mockGCalStatus = { configured: true, connected: true, synced_count: 0, last_error: null };
 let syncHandler = async () => ({ created: 0, updated: 0, deleted: 0, errors: 0 });
 let toggleHandler = async () => ({ completed: true });
+let reorderHandler = async body => ({ updated: (body.habit_ids || []).length, order: [] });
 
 globalThis.fetch = async (url, options = {}) => {
     const path = String(url);
+    if (path === '/api/habits/reorder' && options.method === 'POST') {
+        const body = JSON.parse(options.body || '{}');
+        const payload = await reorderHandler(body);
+        return {
+            ok: true,
+            status: 200,
+            async json() { return payload; },
+            async text() { return JSON.stringify(payload); }
+        };
+    }
     if (path === '/api/logs' && options.method === 'POST') {
         const payload = await toggleHandler(JSON.parse(options.body || '{}'));
         return {
@@ -316,8 +329,8 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i27');
-const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i28');
+const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i28');
 
 const todayKey = toDateKey(getTodayNoon());
 const weekDays = makeWeekDays(todayKey);
@@ -365,7 +378,7 @@ assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState 
 
 // 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i27');
+await import('../frontend/js/main.js?v=i28');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -431,7 +444,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i27');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i28');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -475,6 +488,221 @@ for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptySta
     assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
 }
 
+// 6. Cache-buster ?v=i28 & #habitTimeSlotInput static checks
+assert.match(indexHtml, /styles\.css\?v=i28/, 'index.html should reference styles.css?v=i28');
+assert.match(indexHtml, /js\/main\.js\?v=i28/, 'index.html should reference js/main.js?v=i28');
+assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i28/, 'main.js should import matrix.js?v=i28');
+assert.match(mainJs, /\.\/ui\/modal\.js\?v=i28/, 'main.js should import modal.js?v=i28');
+assert.match(indexHtml, /<select[^>]*id="habitTimeSlotInput"[^>]*class="[^"]*\borbit-select\b[^"]*min-h-\[44px\][^"]*text-base sm:text-sm/, '#habitTimeSlotInput should use .orbit-select, min-h-[44px], and text-base sm:text-sm');
+
+// 7. Time-slot grouping hides empty sections & orders morning -> afternoon -> evening -> anytime
+const slotHabits = [
+    { ...incompleteHabit, id: 10, name: 'Night Journal', time_slot: 'evening', sort_order: 0 },
+    { ...completedHabit, id: 11, name: 'Stretch', time_slot: 'morning', sort_order: 0 },
+    { ...incompleteHabit, id: 12, name: 'Hydrate', time_slot: 'morning', sort_order: 1 },
+    { ...completedHabit, id: 13, name: 'Walk', time_slot: 'anytime', sort_order: 0 }
+];
+renderMatrix(slotHabits, weekDays, todayKey, 'week', { collapsedSlots: {} });
+const desktopSlotHeaders = [...matrixBody.innerHTML.matchAll(/data-slot-header="([^"]+)"/g)].map(m => m[1]);
+const mobileSlotSections = [...mobileCards.innerHTML.matchAll(/data-slot-section="([^"]+)"/g)].map(m => m[1]);
+assert.deepEqual(desktopSlotHeaders, ['morning', 'evening', 'anytime'], 'desktop should order non-empty slots and hide empty afternoon');
+assert.deepEqual(mobileSlotSections, ['morning', 'evening', 'anytime'], 'mobile should order non-empty slots and hide empty afternoon');
+assert.deepEqual(getDesktopRowIds(), [11, 12, 10, 13], 'desktop rows should be ordered by time slot');
+assert.deepEqual(getMobileCardIds(), [11, 12, 10, 13], 'mobile cards should be ordered by time slot');
+
+// Collapsed slot hides its rows/cards
+renderMatrix(slotHabits, weekDays, todayKey, 'week', { collapsedSlots: { morning: true } });
+assert.deepEqual(getDesktopRowIds(), [10, 13], 'collapsing morning should hide morning desktop rows');
+assert.deepEqual(getMobileCardIds(), [10, 13], 'collapsing morning should hide morning mobile cards');
+
+// 8. toggle-slot-collapse persists to localStorage & reorder sends POST /api/habits/reorder with rollback
+localStorage.removeItem('orbit_collapsed_slots_v1');
+mockHabits = slotHabits.map(h => ({ ...h, completed_dates: [...(h.completed_dates || [])] }));
+const refreshBtn = new MockElement('button');
+refreshBtn.dataset.action = 'filter-category';
+refreshBtn.dataset.cat = 'All';
+document.dispatchClick(refreshBtn);
+await flushMicrotasks();
+
+const collapseBtn = new MockElement('button');
+collapseBtn.dataset.action = 'toggle-slot-collapse';
+collapseBtn.dataset.slot = 'morning';
+document.dispatchClick(collapseBtn);
+await flushMicrotasks();
+assert.equal(JSON.parse(localStorage.getItem('orbit_collapsed_slots_v1')).morning, true, 'collapsed slot should persist in localStorage');
+assert.deepEqual(getDesktopRowIds(), [10, 13], 'morning rows should be hidden after click toggle');
+
+// Uncollapse morning before reorder test
+document.dispatchClick(collapseBtn);
+await flushMicrotasks();
+assert.deepEqual(getDesktopRowIds(), [11, 12, 10, 13], 'morning rows should reappear after uncollapsing');
+
+let reorderPayload = null;
+reorderHandler = async body => {
+    reorderPayload = body;
+    return { updated: body.habit_ids.length, order: [] };
+};
+const moveDownBtn = new MockElement('button');
+moveDownBtn.dataset.action = 'move-habit-down';
+moveDownBtn.dataset.habitId = '11';
+moveDownBtn.dataset.slot = 'morning';
+document.dispatchClick(moveDownBtn);
+assert.deepEqual(getDesktopRowIds(), [12, 11, 10, 13], 'move-habit-down should swap optimistically within morning');
+await flushMicrotasks();
+assert.deepEqual(reorderPayload, { habit_ids: [12, 11, 10, 13] }, 'should POST full ordered habit_ids to /api/habits/reorder');
+
+// Rejection rolls back optimistic reorder and shows toast
+reorderHandler = async () => { throw new Error('Reorder failed'); };
+const moveUpBtn = new MockElement('button');
+moveUpBtn.dataset.action = 'move-habit-up';
+moveUpBtn.dataset.habitId = '11';
+moveUpBtn.dataset.slot = 'morning';
+document.dispatchClick(moveUpBtn);
+await flushMicrotasks();
+assert.deepEqual(getDesktopRowIds(), [12, 11, 10, 13], 'should roll back order when /api/habits/reorder fails');
+assert.equal(lastToastText(), 'Reorder failed', 'should display error toast on reorder failure');
+
+// 9. Uniform cache-buster & ES module import-graph / export verification gate
+const frontendDir = fileURLToPath(new URL('../frontend/', import.meta.url));
+const frontendJsDir = join(frontendDir, 'js');
+const canonicalVersionMatch = indexHtml.match(/href="styles\.css\?v=([^"&]+)"/);
+assert.ok(canonicalVersionMatch, 'index.html must define canonical styles.css?v=<token>');
+const canonicalVersion = canonicalVersionMatch[1];
+
+const isExternalOrSkipped = ref => (
+    /^(?:https?:)?\/\//i.test(ref) || ref.split('?')[0] === 'manifest.webmanifest'
+);
+
+const localHtmlRefs = [];
+for (const m of indexHtml.matchAll(/<link\b[^>]*>/gi)) {
+    const tag = m[0];
+    if (!/\brel\s*=\s*["']stylesheet["']/i.test(tag)) continue;
+    const hrefMatch = tag.match(/\bhref\s*=\s*["']([^"']+)["']/i);
+    if (hrefMatch && !isExternalOrSkipped(hrefMatch[1])) {
+        localHtmlRefs.push({ kind: 'stylesheet', ref: hrefMatch[1] });
+    }
+}
+for (const m of indexHtml.matchAll(/<script\b[^>]*\bsrc\s*=\s*["']([^"']+)["'][^>]*>/gi)) {
+    if (!isExternalOrSkipped(m[1])) {
+        localHtmlRefs.push({ kind: 'script', ref: m[1] });
+    }
+}
+assert.ok(localHtmlRefs.length >= 2, 'index.html should have local CSS and JS references to check');
+for (const { kind, ref } of localHtmlRefs) {
+    const [rawPath, query = ''] = ref.split('?');
+    assert.equal(
+        query,
+        `v=${canonicalVersion}`,
+        `index.html ${kind} "${ref}" must use exact cache-buster ?v=${canonicalVersion}`
+    );
+    const fullPath = resolve(frontendDir, rawPath);
+    assert.equal(existsSync(fullPath), true, `index.html ${kind} "${ref}" does not exist on disk: ${fullPath}`);
+}
+
+function collectJsFiles(dir) {
+    const out = [];
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) out.push(...collectJsFiles(full));
+        else if (entry.isFile() && entry.name.endsWith('.js')) out.push(full);
+    }
+    return out.sort();
+}
+
+function parseExports(source) {
+    const exportsSet = new Set();
+    const cleaned = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+    if (/\bexport\s+default\b/.test(cleaned)) {
+        exportsSet.add('default');
+    }
+    for (const m of cleaned.matchAll(/\bexport\s+(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/g)) {
+        exportsSet.add(m[1]);
+    }
+    for (const m of cleaned.matchAll(/\bexport\s+(?:const|let|var|class)\s+([A-Za-z_$][\w$]*)/g)) {
+        exportsSet.add(m[1]);
+    }
+    for (const m of cleaned.matchAll(/\bexport\s*\{([\s\S]*?)\}/g)) {
+        for (const part of m[1].split(',')) {
+            const token = part.trim();
+            if (!token) continue;
+            const aliasMatch = token.match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+            exportsSet.add(aliasMatch ? aliasMatch[2] : token);
+        }
+    }
+    return exportsSet;
+}
+
+const jsFiles = collectJsFiles(frontendJsDir);
+const exportCache = new Map();
+const getExports = filePath => {
+    if (!exportCache.has(filePath)) {
+        exportCache.set(filePath, parseExports(readFileSync(filePath, 'utf8')));
+    }
+    return exportCache.get(filePath);
+};
+
+let esImportCount = 0;
+for (const filePath of jsFiles) {
+    const relFile = relative(frontendDir, filePath);
+    const source = readFileSync(filePath, 'utf8');
+    const cleaned = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1');
+    const importRegex = /\bimport\s+([\s\S]*?)\s+from\s+['"]([^'"]+)['"]/g;
+    for (const m of cleaned.matchAll(importRegex)) {
+        const clause = m[1].trim();
+        const specifier = m[2].trim();
+        if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
+        esImportCount += 1;
+
+        const [rawPath, query = ''] = specifier.split('?');
+        assert.equal(
+            query,
+            `v=${canonicalVersion}`,
+            `${relFile}: import "${specifier}" must carry exact cache-buster ?v=${canonicalVersion}`
+        );
+
+        const targetPath = resolve(dirname(filePath), rawPath);
+        assert.equal(
+            existsSync(targetPath),
+            true,
+            `${relFile}: import "${specifier}" target does not exist on disk: ${targetPath}`
+        );
+
+        const targetExports = getExports(targetPath);
+        const relTarget = relative(frontendDir, targetPath);
+
+        const namedBlockMatch = clause.match(/\{([\s\S]*?)\}/);
+        const withoutNamed = clause.replace(/\{[\s\S]*?\}/, '').trim();
+
+        // Check default import binding if present (ignore namespace `* as ...`)
+        const defaultPart = withoutNamed.replace(/,$/, '').trim();
+        if (defaultPart && !defaultPart.startsWith('*')) {
+            assert.equal(
+                targetExports.has('default'),
+                true,
+                `${relFile}: default import "${defaultPart}" from "${specifier}" not exported by ${relTarget}`
+            );
+        }
+
+        // Check every named binding (supports `foo as bar` aliases)
+        if (namedBlockMatch) {
+            for (const part of namedBlockMatch[1].split(',')) {
+                const token = part.trim();
+                if (!token) continue;
+                const aliasMatch = token.match(/^([A-Za-z_$][\w$]*)\s+as\s+[A-Za-z_$][\w$]*$/);
+                const importedName = aliasMatch ? aliasMatch[1] : token;
+                assert.equal(
+                    targetExports.has(importedName),
+                    true,
+                    `${relFile}: named import "${importedName}" from "${specifier}" not exported by ${relTarget}`
+                );
+            }
+        }
+    }
+}
+
+assert.ok(esImportCount > 0, 'expected to scan local ES module imports under frontend/js/');
+console.log(`CHECK 9 PASS (?v=${canonicalVersion}): ${localHtmlRefs.length} local HTML refs, ${esImportCount} local ES module imports across ${jsFiles.length} JS files verified.`);
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 5 frontend interaction & static checks succeeded.');
+console.log('PASS: all 9 frontend interaction & static checks succeeded.');

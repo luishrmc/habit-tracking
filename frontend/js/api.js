@@ -69,6 +69,13 @@ export function permanentlyDeleteHabit(habitId) {
     return apiFetch(`/api/habits/${habitId}?permanent=true`, { method: 'DELETE' });
 }
 
+export function reorderHabits(payload) {
+    return apiFetch('/api/habits/reorder', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+    });
+}
+
 export function toggleLog(habitId, completedDate, today) {
     return apiFetch('/api/logs', {
         method: 'POST',
