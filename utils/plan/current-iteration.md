@@ -1,33 +1,26 @@
-# Current Iteration: I23 (M9.2) — Mobile-First Calendar Sync UI
+# Current Iteration: I24 (M9 Bugfix) — `All | Remaining` Toggle & `Sync Now` Button
 
-- **Iteration ID:** `iter-2026-12-25-23`
-- **Milestone:** `M9 — One-Way Google Calendar Sync (Habit Orbit → Google Calendar)`
-- **Base HEAD:** `414d91f`
+- **Iteration ID:** `iter-2026-12-25-24`
+- **Milestone:** `M9 — One-Way Google Calendar Sync (Bugfix)`
+- **Base HEAD:** `4f4466b`
 
-## Scope (Frontend Only — Zero `backend/` or `mobile/` Edits)
-1. **API Client (`frontend/js/api.js`):**
-   - Add `fetchGCalStatus()` (`GET /api/gcal/status`) and `syncGCalNow()` (`POST /api/gcal/sync`) using relative `/api/...` URLs.
-2. **Habit Create/Edit Modal (`frontend/index.html`, `frontend/js/ui/modal.js`):**
-   - Add a clean, compact **Google Calendar** section inside the scrollable `100dvh` modal:
-     - Toggle: `Sync to Google Calendar` (`#habitSyncCalendarToggle`, `sync_to_calendar`)
-     - Reveal-on-toggle fields container (`#habitGCalFields`):
-       - `Reminder Time` (`#habitReminderTimeInput`, `type="time"`, `autocomplete="off"`, `text-base sm:text-sm`)
-       - `Duration (min)` (`#habitDurationInput`, `type="number"`, `min="5" max="240"`, default `30`, `autocomplete="off"`, `text-base sm:text-sm`)
-       - `Notify before (min)` (`#habitNotifyBeforeInput`, `type="number"`, `min="0" max="120"`, default `0`, `autocomplete="off"`, `text-base sm:text-sm`)
-   - Populate cleanly on Edit, reset cleanly on Create, validate `reminder_time` when toggle is ON, and include the 4 fields in the `POST /api/habits` / `PATCH /api/habits/{id}` payload.
-3. **Calendar Status & Manual `Sync Now` Control (`frontend/index.html`, `frontend/js/main.js`, `frontend/js/state.js`):**
-   - Add a compact, low-clutter Google Calendar status strip/pill (`#gcalStatusBar` with `#gcalStatusDot`, `#gcalStatusLabel`, `#gcalSyncBtn`) reusing `--orbit-*` dark surface/border/accent tokens.
-   - Show crisp states from `GET /api/gcal/status`:
-     - `connected: true` → `Calendar Connected` (emerald dot, `Sync Now` enabled)
-     - `configured: true, connected: false` → `Calendar Needs Setup` (amber dot, `Sync Now` disabled, subtle title/hint `Run scripts/setup-gcal-auth.py`)
-     - `configured: false` → `Calendar Off` / `Not Configured` (muted dot, `Sync Now` disabled)
-     - `last_error` → subtle warning badge/tooltip
-   - Clicking `Sync Now` calls `POST /api/gcal/sync`, shows loading state, refreshes status + habits, and pops a concise toast (`Created / Updated / Deleted / Errors`).
-4. **Visual Hint on Habit Cards/Rows (`frontend/js/ui/matrix.js`):**
-   - Show a subtle compact time chip (e.g., `📅 07:30`) on habits with `sync_to_calendar: true` and `reminder_time` set in both desktop rows and mobile cards without crowding ~390px screens.
-5. **Invariants:**
-   - `--orbit-*` dark tokens, no white button backgrounds, no `<datalist>`, `autocomplete="off"` on all `<input>`, `>= 16px` mobile inputs (`text-base sm:text-sm`), relative `/api/...` URLs, local `YYYY-MM-DD` dates only (never `toISOString()`), literal `data-action="toggle-date"`, zero changes to `backend/` or `mobile/`.
+## Diagnosed Root Causes (Evidence-Based)
+1. **Stale iOS Safari PWA ES module cache:** `frontend/index.html` references `styles.css` and `js/main.js` with no `?v=` cache-buster while `backend/main.py` serves `.js`/`.css` with `Cache-Control: public, max-age=300, must-revalidate`. Docker logs showed **zero** `POST /api/gcal/sync` calls from iPhone 12.
+2. **`All | Remaining` toggle (`frontend/index.html`, `frontend/js/main.js`, `frontend/js/ui/matrix.js`):**
+   - In the live DB, all 4 habits are currently `completed_today: False`, so `All` and `Remaining` display the exact same 4 cards with no count difference or toast feedback.
+   - Added a compact live remaining count inside `#statusRemainingBtn` (e.g. `Remaining (4)`) and ensured `renderMatrix` always forces a full rebuild (not stale `patchMatrixInPlace`) if the filtered ID list changes.
+3. **`Sync Now` button (`frontend/js/main.js`, `frontend/index.html`):**
+   - Live `POST /api/gcal/sync` returns `HTTP/2 200` `{"created":0,"updated":0,"deleted":0,"errors":0,"last_error":null}` (all 4 habits currently have `sync_to_calendar=False`).
+   - `handleSyncGCalNow()` previously showed `"Synced: 0 created, 0 updated, 0 deleted"` in a subtle toast with no spinner on `#gcalSyncBtn`. Updated to spin the refresh icon while syncing, log errors via `console.error`, and show a clear `"All synced — 0 habits enabled for Calendar"` toast when `0/0/0/0`.
 
-## Out of Scope (Do NOT Touch)
+## Scope
+- `frontend/index.html`: cache-bust `styles.css?v=i24` and `js/main.js?v=i24`.
+- `frontend/js/main.js`: cache-bust ES imports (`?v=i24`), show live count in `#statusRemainingBtn` (`Remaining` / `Remaining (N)`), spin `#gcalSyncIcon` during sync, clear zero-op toast message, `console.error` on sync failure.
+- `frontend/js/ui/matrix.js`: ensure `patchMatrixInPlace` matches the filtered `visibleHabits` ID sequence strictly (and re-exports `isHabitCompletedToday` for real behavioral testing).
+- `tests/test_frontend_interactions.mjs`: Node DOM-mock behavioral test verifying:
+  1. `Remaining` hides completed habits (across both desktop `#habitMatrixBody` and mobile `#habitMobileCards`) and `All` brings them back.
+  2. Clicking `#gcalSyncBtn` disables the button during flight, calls `POST /api/gcal/sync`, re-enables on completion/error, and renders a visible toast (including the `0/0/0/0` case).
+
+## Out of Scope
 - Unstaged `Gemini 4 Hydrogen → Helium` rename in `GEMINI.md`, `.agents/manifest.json`, and `.agents/agents/*.md`.
-- `backend/`, `tests/`, `mobile/`.
+- `backend/` and `mobile/` (verified healthy on live HTTPS).

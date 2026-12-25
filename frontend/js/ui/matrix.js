@@ -846,7 +846,7 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
     return { patchedInPlace: true, needsLucide };
 }
 
-function isHabitCompletedToday(habit, todayKey) {
+export function isHabitCompletedToday(habit, todayKey) {
     if (habit.habit_type === 'clean_streak') {
         const slipDates = Array.isArray(habit.slip_dates) ? habit.slip_dates : [];
         return !habit.today_is_slip && !slipDates.includes(todayKey);

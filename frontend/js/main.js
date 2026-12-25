@@ -25,7 +25,7 @@ import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } fro
 import { initTheme, state, toggleTheme } from './state.js';
 import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
 import { renderKPIs } from './ui/kpis.js';
-import { renderMatrix } from './ui/matrix.js';
+import { isHabitCompletedToday, renderMatrix } from './ui/matrix.js?v=i24';
 import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js';
 import { initCustomSelects } from './ui/select.js';
 import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js';
@@ -88,6 +88,12 @@ function renderStatusFilterToggle() {
     remBtn.dataset.active = isRemaining ? 'true' : 'false';
     allBtn.classList.toggle('is-active', !isRemaining);
     remBtn.classList.toggle('is-active', isRemaining);
+
+    if (Array.isArray(state.habits)) {
+        const todayKey = toDateKey(getTodayNoon());
+        const remainingCount = state.habits.filter(h => !isHabitCompletedToday(h, todayKey)).length;
+        remBtn.textContent = `Remaining (${remainingCount})`;
+    }
 }
 
 function renderDashboard({ backgroundRefresh = false } = {}) {
@@ -502,6 +508,10 @@ function renderGCalStatus() {
     if (btnLabel) {
         btnLabel.textContent = state.gcalSyncing ? 'Syncing...' : 'Sync Now';
     }
+    const syncIcon = document.getElementById('gcalSyncIcon') || btn.querySelector('svg, i');
+    if (syncIcon) {
+        syncIcon.classList.toggle('animate-spin', state.gcalSyncing);
+    }
 }
 
 async function refreshGCalStatus() {
@@ -520,13 +530,27 @@ async function handleSyncGCalNow() {
     try {
         const res = await syncGCalNow();
         await Promise.all([refreshGCalStatus(), refreshDashboard({ backgroundRefresh: true })]);
-        const summary = `Synced: ${res.created || 0} created, ${res.updated || 0} updated, ${res.deleted || 0} deleted`;
-        if (res.errors && res.errors > 0) {
-            showToast(`${summary} (${res.errors} error${res.errors === 1 ? '' : 's'})`, 'amber');
+        const created = res.created || 0;
+        const updated = res.updated || 0;
+        const deleted = res.deleted || 0;
+        const errors = res.errors || 0;
+        if (created === 0 && updated === 0 && deleted === 0 && errors === 0) {
+            const enabledCount = (state.habits || []).filter(h => h.sync_to_calendar === true).length;
+            if (enabledCount === 0) {
+                showToast('All synced — 0 habits enabled for Calendar', 'indigo');
+            } else {
+                showToast('Calendar already up to date', 'emerald');
+            }
         } else {
-            showToast(summary, 'emerald');
+            const summary = `Synced: ${created} created, ${updated} updated, ${deleted} deleted`;
+            if (errors > 0) {
+                showToast(`${summary} (${errors} error${errors === 1 ? '' : 's'})`, 'amber');
+            } else {
+                showToast(summary, 'emerald');
+            }
         }
     } catch (error) {
+        console.error('[Orbit GCal Sync]', error);
         showToast(error.message || 'Google Calendar sync failed', 'amber');
     } finally {
         state.gcalSyncing = false;
