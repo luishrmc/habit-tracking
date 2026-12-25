@@ -20,8 +20,12 @@ from backend.database import get_db, init_db
 from backend.models import (
     CategoryCreate,
     CategoryResponse,
+    ChecklistUpdateRequest,
+    ChecklistUpdateResponse,
     CompleteAllTodayRequest,
     CompleteAllTodayResponse,
+    CounterUpdateRequest,
+    CounterUpdateResponse,
     DailyRate,
     HabitCreate,
     HabitResponse,
@@ -36,9 +40,12 @@ from backend.models import (
     calculate_streaks,
     compute_book_progress,
     compute_progress_range,
+    format_checklist_badge,
+    format_counter_badge,
     format_milestone_badge,
     get_month_dates,
     get_week_dates,
+    normalize_checklist_items,
     parse_local_date,
     prorate_monthly_target,
     resolve_reference_date,
@@ -96,6 +103,38 @@ def _parse_config_json(raw: str | None) -> dict[str, object]:
         return {}
 
 
+def _fetch_log_meta_by_habit(
+    conn: sqlite3.Connection,
+    habit_ids: list[int],
+) -> tuple[dict[int, dict[str, float]], dict[int, dict[str, list[int]]]]:
+    """Load habit_log_meta rows grouped by habit_id into numeric values and checked index lists."""
+    values_map: dict[int, dict[str, float]] = {hid: {} for hid in habit_ids}
+    checked_map: dict[int, dict[str, list[int]]] = {hid: {} for hid in habit_ids}
+    if not habit_ids:
+        return values_map, checked_map
+
+    placeholders = ",".join("?" for _ in habit_ids)
+    rows = conn.execute(
+        f"SELECT habit_id, log_date, value, meta_json FROM habit_log_meta WHERE habit_id IN ({placeholders})",
+        habit_ids,
+    ).fetchall()
+
+    for row in rows:
+        hid = int(row["habit_id"])
+        log_date = str(row["log_date"])
+        if row["value"] is not None:
+            values_map[hid][log_date] = float(row["value"])
+        if row["meta_json"]:
+            meta = _parse_config_json(row["meta_json"])
+            raw_checked = meta.get("checked")
+            if isinstance(raw_checked, list):
+                checked_map[hid][log_date] = sorted(
+                    {int(i) for i in raw_checked if isinstance(i, int) and not isinstance(i, bool)}
+                )
+
+    return values_map, checked_map
+
+
 def _fetch_habits_with_logs(
     conn: sqlite3.Connection,
     *,
@@ -103,8 +142,10 @@ def _fetch_habits_with_logs(
     include_archived: bool = False,
     archived_only: bool = False,
 ) -> tuple[list[sqlite3.Row], dict[int, set[str]]]:
-    """Load supported habits (positive, book, scheduled, milestone) and map each habit_id to completed YYYY-MM-DD strings."""
-    conditions: list[str] = ["habit_type IN ('positive', 'book', 'scheduled', 'milestone')"]
+    """Load supported habits and map each habit_id to completed YYYY-MM-DD strings."""
+    conditions: list[str] = [
+        "habit_type IN ('positive', 'book', 'scheduled', 'milestone', 'counter', 'checklist')"
+    ]
     params: list[object] = []
 
     if archived_only:
@@ -143,6 +184,8 @@ def _build_habit_response(
     all_dates: set[str],
     period_day_objs: list[date],
     ref_date: date,
+    meta_values: dict[str, float] | None = None,
+    meta_checked: dict[str, list[int]] | None = None,
 ) -> HabitResponse:
     """Construct a HabitResponse with computed streaks, completions, and type-specific progress."""
     period_keys = {d.isoformat() for d in period_day_objs}
@@ -151,7 +194,7 @@ def _build_habit_response(
     raw_type = row["habit_type"]
     habit_type = (
         raw_type
-        if raw_type in ("positive", "book", "scheduled", "milestone")
+        if raw_type in ("positive", "book", "scheduled", "milestone", "counter", "checklist")
         else "positive"
     )
     total_pages = row["total_pages"] if habit_type == "book" else None
@@ -172,6 +215,13 @@ def _build_habit_response(
     milestone_end: int | None = None
     milestone_range_label: str | None = None
     milestone_progress_pct: int | None = None
+    daily_target: float | None = None
+    step_size: float | None = None
+    today_value: float | None = None
+    daily_values: dict[str, float] | None = None
+    checklist_items: list[str] | None = None
+    today_checked_indices: list[int] | None = None
+    daily_checked_indices: dict[str, list[int]] | None = None
     is_finished = False
     display_badge: str | None = None
 
@@ -223,6 +273,33 @@ def _build_habit_response(
         display_badge = format_milestone_badge(
             unit_label, milestone_start, milestone_end, is_finished
         )
+    elif habit_type == "counter":
+        cfg = _parse_config_json(row["config_json"])
+        raw_target = cfg.get("daily_target")
+        raw_step = cfg.get("step_size")
+        raw_label = cfg.get("unit_label")
+        daily_target = float(raw_target) if raw_target is not None else 1.0
+        step_size = float(raw_step) if raw_step is not None else 1.0
+        unit_label = str(raw_label).strip() if raw_label else "times"
+        all_vals = meta_values or {}
+        today_value = float(all_vals.get(today_key, 0.0))
+        daily_values = {d: v for d, v in all_vals.items() if d in period_keys}
+        display_badge = format_counter_badge(today_value, daily_target)
+    elif habit_type == "checklist":
+        cfg = _parse_config_json(row["config_json"])
+        raw_items = cfg.get("items")
+        checklist_items = [str(item) for item in raw_items] if isinstance(raw_items, list) else []
+        item_count = len(checklist_items)
+        all_chk = meta_checked or {}
+        today_checked_indices = sorted(
+            i for i in all_chk.get(today_key, []) if 0 <= i < item_count
+        )
+        daily_checked_indices = {
+            d: sorted(i for i in idxs if 0 <= i < item_count)
+            for d, idxs in all_chk.items()
+            if d in period_keys
+        }
+        display_badge = format_checklist_badge(len(today_checked_indices), item_count)
 
     return HabitResponse(
         id=row["id"],
@@ -253,6 +330,13 @@ def _build_habit_response(
         milestone_end=milestone_end,
         milestone_range_label=milestone_range_label,
         milestone_progress_pct=milestone_progress_pct,
+        daily_target=daily_target,
+        step_size=step_size,
+        today_value=today_value,
+        daily_values=daily_values,
+        checklist_items=checklist_items,
+        today_checked_indices=today_checked_indices,
+        daily_checked_indices=daily_checked_indices,
         display_badge=display_badge,
         created_at=row["created_at"],
         archived_at=row["archived_at"],
@@ -292,7 +376,7 @@ def _fetch_single_habit_response(
     period: Literal["week", "month"] = "week",
     month_offset: int = 0,
 ) -> HabitResponse:
-    """Fetch one habit by id with its streak metrics, completions, and book progress."""
+    """Fetch one habit by id with its streak metrics, completions, and progress."""
     _, ref_date = _parse_today_param(today)
     period_day_objs = _resolve_period_dates(ref_date, period, week_offset, month_offset)
     row = conn.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
@@ -301,7 +385,15 @@ def _fetch_single_habit_response(
         (habit_id,),
     ).fetchall()
     all_dates = {log["completed_date"] for log in logs}
-    return _build_habit_response(row, all_dates, period_day_objs, ref_date)
+    values_map, checked_map = _fetch_log_meta_by_habit(conn, [habit_id])
+    return _build_habit_response(
+        row,
+        all_dates,
+        period_day_objs,
+        ref_date,
+        meta_values=values_map.get(habit_id),
+        meta_checked=checked_map.get(habit_id),
+    )
 
 
 @app.get("/api/health")
@@ -330,6 +422,8 @@ def list_habits(
         include_archived=include_archived,
         archived_only=archived_only,
     )
+    habit_ids = [int(row["id"]) for row in habits]
+    values_map, checked_map = _fetch_log_meta_by_habit(conn, habit_ids)
 
     return [
         _build_habit_response(
@@ -337,6 +431,8 @@ def list_habits(
             log_map.get(row["id"], set()),
             period_day_objs,
             ref_date,
+            meta_values=values_map.get(int(row["id"])),
+            meta_checked=checked_map.get(int(row["id"])),
         )
         for row in habits
     ]
@@ -348,11 +444,11 @@ def create_habit(
     today: str | None = Query(default=None),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HabitResponse:
-    """Create a new positive, book, scheduled, or milestone habit."""
+    """Create a new positive, book, scheduled, milestone, counter, or checklist habit."""
     _parse_today_param(today)
     now_iso = datetime.now().isoformat(timespec="seconds")
-    config_json = (
-        json.dumps(
+    if payload.habit_type == "milestone":
+        config_json: str | None = json.dumps(
             {
                 "unit_label": payload.unit_label or "Lesson",
                 "total_units": payload.total_units,
@@ -360,9 +456,18 @@ def create_habit(
                 "start_unit": payload.start_unit if payload.start_unit is not None else 1,
             }
         )
-        if payload.habit_type == "milestone"
-        else None
-    )
+    elif payload.habit_type == "counter":
+        config_json = json.dumps(
+            {
+                "daily_target": float(payload.daily_target),
+                "step_size": float(payload.step_size if payload.step_size is not None else 1.0),
+                "unit_label": payload.unit_label or "times",
+            }
+        )
+    elif payload.habit_type == "checklist":
+        config_json = json.dumps({"items": payload.checklist_items or []})
+    else:
+        config_json = None
     cursor = conn.execute(
         """
         INSERT INTO habits (
@@ -409,6 +514,10 @@ def update_habit(
     updates = payload.model_dump(exclude_unset=True)
     milestone_keys = ("unit_label", "total_units", "daily_goal_units", "start_unit")
     milestone_updates = {k: updates.pop(k) for k in milestone_keys if k in updates}
+    counter_keys = ("daily_target", "step_size")
+    counter_updates = {k: updates.pop(k) for k in counter_keys if k in updates}
+    has_checklist_update = "checklist_items" in updates
+    checklist_items_update = updates.pop("checklist_items", None)
     effective_type = updates.get("habit_type", row["habit_type"])
 
     if effective_type in ("positive", "scheduled"):
@@ -471,6 +580,54 @@ def update_habit(
                 "start_unit": effective_start_unit,
             }
         )
+        if "habit_type" in updates:
+            updates["total_pages"] = None
+            updates["pages_per_day"] = None
+            updates["starting_page"] = 1
+    elif effective_type == "counter":
+        cfg = _parse_config_json(row["config_json"])
+        if "unit_label" in milestone_updates:
+            cfg["unit_label"] = milestone_updates["unit_label"]
+        for key, value in counter_updates.items():
+            cfg[key] = value
+        daily_target = cfg.get("daily_target")
+        step_size = cfg.get("step_size")
+        unit_label = str(cfg.get("unit_label") or "times").strip() or "times"
+        if daily_target is None or float(daily_target) <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="daily_target is required for counter habits.",
+            )
+        effective_step = float(step_size) if step_size is not None else 1.0
+        if effective_step <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="step_size must be greater than 0.",
+            )
+        updates["config_json"] = json.dumps(
+            {
+                "daily_target": float(daily_target),
+                "step_size": effective_step,
+                "unit_label": unit_label,
+            }
+        )
+        if "habit_type" in updates:
+            updates["total_pages"] = None
+            updates["pages_per_day"] = None
+            updates["starting_page"] = 1
+    elif effective_type == "checklist":
+        cfg = _parse_config_json(row["config_json"])
+        raw_items = checklist_items_update if has_checklist_update else cfg.get("items")
+        try:
+            items = normalize_checklist_items(
+                raw_items if isinstance(raw_items, list) else None
+            )
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+        updates["config_json"] = json.dumps({"items": items})
         if "habit_type" in updates:
             updates["total_pages"] = None
             updates["pages_per_day"] = None
@@ -541,7 +698,7 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
     habits = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM habits WHERE habit_type IN ('positive', 'book', 'scheduled', 'milestone') ORDER BY id ASC"
+            "SELECT * FROM habits WHERE habit_type IN ('positive', 'book', 'scheduled', 'milestone', 'counter', 'checklist') ORDER BY id ASC"
         ).fetchall()
     ]
     completions = [
@@ -579,10 +736,17 @@ def toggle_log(
         )
 
     habit = conn.execute(
-        "SELECT id, habit_type FROM habits WHERE id = ? AND archived_at IS NULL AND habit_type IN ('positive', 'book', 'scheduled', 'milestone')",
+        "SELECT id, habit_type FROM habits WHERE id = ? AND archived_at IS NULL",
         (payload.habit_id,),
     ).fetchone()
     if habit is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+    if habit["habit_type"] in ("counter", "checklist"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Use the counter or checklist endpoint for this habit type.",
+        )
+    if habit["habit_type"] not in ("positive", "book", "scheduled", "milestone"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
 
     existing = conn.execute(
@@ -612,12 +776,199 @@ def toggle_log(
     )
 
 
+@app.post("/api/habits/{habit_id}/counter", response_model=CounterUpdateResponse)
+def update_counter_log(
+    habit_id: int,
+    payload: CounterUpdateRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> CounterUpdateResponse:
+    """Update a counter habit's daily value and sync its completions row."""
+    row = conn.execute(
+        "SELECT id, habit_type, config_json FROM habits WHERE id = ? AND archived_at IS NULL",
+        (habit_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+    if row["habit_type"] != "counter":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Habit is not a counter habit.",
+        )
+
+    ref_date = resolve_reference_date(payload.today)
+    target_date_str = payload.date or ref_date.isoformat()
+    if parse_local_date(target_date_str) > ref_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot log completions for future dates.",
+        )
+
+    cfg = _parse_config_json(row["config_json"])
+    daily_target = float(cfg.get("daily_target") or 1.0)
+    step_size = float(cfg.get("step_size") or 1.0)
+
+    meta_row = conn.execute(
+        "SELECT value FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+        (habit_id, target_date_str),
+    ).fetchone()
+    current_value = float(meta_row["value"]) if meta_row and meta_row["value"] is not None else 0.0
+
+    if payload.value is not None:
+        new_value = payload.value
+    else:
+        delta = payload.delta if payload.delta is not None else step_size
+        new_value = current_value + delta
+    new_value = max(0.0, round(float(new_value), 2))
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    conn.execute(
+        """
+        INSERT INTO habit_log_meta (habit_id, log_date, value, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(habit_id, log_date) DO UPDATE SET
+            value = excluded.value,
+            updated_at = excluded.updated_at
+        """,
+        (habit_id, target_date_str, new_value, now_iso),
+    )
+
+    completed = new_value >= daily_target
+    if completed:
+        conn.execute(
+            "INSERT OR IGNORE INTO completions (habit_id, completed_date, created_at) VALUES (?, ?, ?)",
+            (habit_id, target_date_str, now_iso),
+        )
+    else:
+        conn.execute(
+            "DELETE FROM completions WHERE habit_id = ? AND completed_date = ?",
+            (habit_id, target_date_str),
+        )
+    conn.commit()
+
+    return CounterUpdateResponse(
+        habit_id=habit_id,
+        date=target_date_str,
+        value=new_value,
+        daily_target=daily_target,
+        completed=completed,
+        display_badge=format_counter_badge(new_value, daily_target),
+    )
+
+
+@app.post("/api/habits/{habit_id}/checklist", response_model=ChecklistUpdateResponse)
+def update_checklist_log(
+    habit_id: int,
+    payload: ChecklistUpdateRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> ChecklistUpdateResponse:
+    """Update a checklist habit's checked items for a date and sync its completions row."""
+    row = conn.execute(
+        "SELECT id, habit_type, config_json FROM habits WHERE id = ? AND archived_at IS NULL",
+        (habit_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+    if row["habit_type"] != "checklist":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Habit is not a checklist habit.",
+        )
+
+    ref_date = resolve_reference_date(payload.today)
+    target_date_str = payload.date or ref_date.isoformat()
+    if parse_local_date(target_date_str) > ref_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot log completions for future dates.",
+        )
+
+    cfg = _parse_config_json(row["config_json"])
+    raw_items = cfg.get("items")
+    items = [str(item) for item in raw_items] if isinstance(raw_items, list) else []
+    total_items = len(items)
+
+    meta_row = conn.execute(
+        "SELECT meta_json FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+        (habit_id, target_date_str),
+    ).fetchone()
+    current_checked: set[int] = set()
+    if meta_row and meta_row["meta_json"]:
+        meta = _parse_config_json(meta_row["meta_json"])
+        raw_checked = meta.get("checked")
+        if isinstance(raw_checked, list):
+            current_checked = {
+                int(i)
+                for i in raw_checked
+                if isinstance(i, int) and not isinstance(i, bool) and 0 <= i < total_items
+            }
+
+    if payload.toggle_index is not None:
+        idx = payload.toggle_index
+        if idx < 0 or idx >= total_items:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="toggle_index out of range.",
+            )
+        if idx in current_checked:
+            current_checked.remove(idx)
+        else:
+            current_checked.add(idx)
+        next_checked = sorted(current_checked)
+    elif payload.checked_indices is not None:
+        for idx in payload.checked_indices:
+            if idx < 0 or idx >= total_items:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="checked_indices contains an out-of-range index.",
+                )
+        next_checked = sorted(set(payload.checked_indices))
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Provide toggle_index or checked_indices.",
+        )
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    conn.execute(
+        """
+        INSERT INTO habit_log_meta (habit_id, log_date, meta_json, updated_at)
+        VALUES (?, ?, ?, ?)
+        ON CONFLICT(habit_id, log_date) DO UPDATE SET
+            meta_json = excluded.meta_json,
+            updated_at = excluded.updated_at
+        """,
+        (habit_id, target_date_str, json.dumps({"checked": next_checked}), now_iso),
+    )
+
+    completed = total_items > 0 and len(next_checked) == total_items
+    if completed:
+        conn.execute(
+            "INSERT OR IGNORE INTO completions (habit_id, completed_date, created_at) VALUES (?, ?, ?)",
+            (habit_id, target_date_str, now_iso),
+        )
+    else:
+        conn.execute(
+            "DELETE FROM completions WHERE habit_id = ? AND completed_date = ?",
+            (habit_id, target_date_str),
+        )
+    conn.commit()
+
+    return ChecklistUpdateResponse(
+        habit_id=habit_id,
+        date=target_date_str,
+        checked_indices=next_checked,
+        total_items=total_items,
+        completed=completed,
+        display_badge=format_checklist_badge(len(next_checked), total_items),
+    )
+
+
 @app.post("/api/logs/complete-all", response_model=CompleteAllTodayResponse)
 def complete_all_today(
     payload: CompleteAllTodayRequest,
     conn: sqlite3.Connection = Depends(get_db),
 ) -> CompleteAllTodayResponse:
-    """Mark all active positive and book habits complete for today."""
+    """Mark all active manual check-in habits complete for today."""
     ref_date = resolve_reference_date(payload.today)
     today_key = ref_date.isoformat()
 
@@ -626,6 +977,8 @@ def complete_all_today(
 
     added = 0
     for row in habits:
+        if row["habit_type"] in ("counter", "checklist"):
+            continue
         if today_key not in log_map.get(row["id"], set()):
             conn.execute(
                 "INSERT OR IGNORE INTO completions (habit_id, completed_date, created_at) VALUES (?, ?, ?)",
@@ -859,6 +1212,9 @@ def get_widget_summary(
     """Return a lightweight read-only daily summary for the Scriptable widget."""
     today_key, ref_date = _parse_today_param(today)
     all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
+    values_map, checked_map = _fetch_log_meta_by_habit(
+        conn, [int(row["id"]) for row in all_habits]
+    )
 
     items: list[WidgetHabitItem] = []
     today_completed = 0
@@ -877,7 +1233,7 @@ def get_widget_summary(
         raw_type = row["habit_type"]
         habit_type = (
             raw_type
-            if raw_type in ("positive", "book", "scheduled", "milestone")
+            if raw_type in ("positive", "book", "scheduled", "milestone", "counter", "checklist")
             else "positive"
         )
         streak_unit: Literal["days", "weeks"] = "days"
@@ -932,6 +1288,21 @@ def get_widget_summary(
             display_badge = format_milestone_badge(
                 unit_label, mp.book_start_page, mp.book_end_page, is_finished
             )
+        elif habit_type == "counter":
+            cfg = _parse_config_json(row["config_json"])
+            daily_target = float(cfg.get("daily_target") or 1.0)
+            today_value = float(values_map.get(int(hid), {}).get(today_key, 0.0))
+            display_badge = format_counter_badge(today_value, daily_target)
+        elif habit_type == "checklist":
+            cfg = _parse_config_json(row["config_json"])
+            raw_items = cfg.get("items")
+            item_count = len(raw_items) if isinstance(raw_items, list) else 0
+            checked_today = [
+                i
+                for i in checked_map.get(int(hid), {}).get(today_key, [])
+                if 0 <= i < item_count
+            ]
+            display_badge = format_checklist_badge(len(checked_today), item_count)
 
         items.append(
             WidgetHabitItem(

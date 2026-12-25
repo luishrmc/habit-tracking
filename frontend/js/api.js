@@ -80,6 +80,32 @@ export function toggleLog(habitId, completedDate, today) {
     });
 }
 
+export function updateCounterLog(habitId, { date, today, delta = null, value = null }) {
+    const body = { date, today };
+    if (value !== null && value !== undefined) {
+        body.value = value;
+    } else if (delta !== null && delta !== undefined) {
+        body.delta = delta;
+    }
+    return apiFetch(`/api/habits/${habitId}/counter`, {
+        method: 'POST',
+        body: JSON.stringify(body)
+    });
+}
+
+export function updateChecklistLog(habitId, { date, today, toggleIndex = null, checkedIndices = null }) {
+    const body = { date, today };
+    if (toggleIndex !== null && toggleIndex !== undefined) {
+        body.toggle_index = toggleIndex;
+    } else if (Array.isArray(checkedIndices)) {
+        body.checked_indices = checkedIndices;
+    }
+    return apiFetch(`/api/habits/${habitId}/checklist`, {
+        method: 'POST',
+        body: JSON.stringify(body)
+    });
+}
+
 export function completeAllToday(today, category) {
     return apiFetch('/api/logs/complete-all', {
         method: 'POST',

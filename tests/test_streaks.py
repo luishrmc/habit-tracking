@@ -11,6 +11,9 @@ from backend.models import (
     calculate_streaks,
     compute_book_progress,
     compute_progress_range,
+    format_checklist_badge,
+    format_counter_badge,
+    format_counter_value,
     format_milestone_badge,
     get_month_dates,
     get_week_dates,
@@ -280,3 +283,21 @@ def test_compute_progress_range_milestone_edge_cases() -> None:
     assert done.book_range_label == "Completed"
     assert done.is_finished is True
     assert format_milestone_badge("Lesson", done.book_start_page, done.book_end_page, done.is_finished) == "Done"
+
+
+def test_counter_and_checklist_badge_formatters() -> None:
+    """Counter value/badge and checklist badge formatters produce clean compact strings."""
+    assert format_counter_value(0.0) == "0"
+    assert format_counter_value(-0.0) == "0"
+    assert format_counter_value(5.0) == "5"
+    assert format_counter_value(1.5) == "1.5"
+    assert format_counter_value(0.25) == "0.25"
+    assert format_counter_value(2.10) == "2.1"
+
+    assert format_counter_badge(5.0, 8.0) == "5/8"
+    assert format_counter_badge(1.5, 2.0) == "1.5/2"
+    assert format_counter_badge(0.25, 1.0) == "0.25/1"
+
+    assert format_checklist_badge(0, 3) == "0/3"
+    assert format_checklist_badge(2, 3) == "2/3"
+    assert format_checklist_badge(3, 3) == "3/3"

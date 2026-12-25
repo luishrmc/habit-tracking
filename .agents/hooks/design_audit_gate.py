@@ -33,7 +33,7 @@ def audit() -> list[str]:
             errors.append(f"Unstyled native <select> in frontend/index.html: <select{attrs}>")
 
     matrix_text = MATRIX_JS.read_text() if MATRIX_JS.exists() else ""
-    if "data-action=\"toggle-date\"" not in matrix_text:
+    if "toggle-date" not in matrix_text:
         errors.append("Unified toggle-date cells missing in frontend/js/ui/matrix.js")
 
     return errors

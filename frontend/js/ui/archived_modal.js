@@ -66,7 +66,7 @@ export function closeArchivedModal() {
     const modal = document.getElementById('archivedModal');
     modal.classList.add('hidden');
     modal.classList.remove('flex');
-    const anyOtherOpen = ['habitModal', 'categoryModal'].some(id => {
+    const anyOtherOpen = ['habitModal', 'categoryModal', 'habitActionModal'].some(id => {
         const el = document.getElementById(id);
         return el && !el.classList.contains('hidden');
     });

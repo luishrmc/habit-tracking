@@ -5,7 +5,7 @@ import { escapeHtml } from './toast.js';
 const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MOBILE_WEEKDAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-function getDayCellState({ key, todayKey, isDone, safeName, palette, animateDone = true }) {
+function getDayCellState({ key, todayKey, isDone, isPartial = false, safeName, palette, animateDone = true }) {
     const isToday = key === todayKey;
     const isFuture = key > todayKey;
 
@@ -13,6 +13,7 @@ function getDayCellState({ key, todayKey, isDone, safeName, palette, animateDone
         return {
             isFuture,
             isDone: true,
+            isPartial: false,
             btnClasses: `${palette.bg} text-white shadow-sm${animateDone ? ' animate-pop' : ''}`,
             title: `${safeName} — ${key}`
         };
@@ -21,7 +22,17 @@ function getDayCellState({ key, todayKey, isDone, safeName, palette, animateDone
         return {
             isFuture,
             isDone: false,
+            isPartial: false,
             btnClasses: 'bg-slate-100/50 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-800 opacity-40 cursor-not-allowed',
+            title: `${safeName} — ${key}`
+        };
+    }
+    if (isPartial) {
+        return {
+            isFuture,
+            isDone: false,
+            isPartial: true,
+            btnClasses: 'bg-sky-500/15 border border-sky-500/60 text-sky-600 dark:text-sky-300 hover:bg-sky-500/25 hover:scale-105',
             title: `${safeName} — ${key}`
         };
     }
@@ -29,6 +40,7 @@ function getDayCellState({ key, todayKey, isDone, safeName, palette, animateDone
         return {
             isFuture,
             isDone: false,
+            isPartial: false,
             btnClasses: `bg-slate-50 dark:bg-slate-800/80 border-2 ${palette.border} hover:scale-105`,
             title: `${safeName} — ${key}`
         };
@@ -36,9 +48,24 @@ function getDayCellState({ key, todayKey, isDone, safeName, palette, animateDone
     return {
         isFuture,
         isDone: false,
+        isPartial: false,
         btnClasses: 'bg-slate-100/90 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 hover:border-slate-400 dark:hover:border-slate-500 hover:scale-105',
         title: `${safeName} — ${key}`
     };
+}
+
+function formatCounterNum(value) {
+    const num = Number(value) || 0;
+    const rounded = Math.round(num * 100) / 100;
+    if (rounded === 0) return '0';
+    if (Number.isInteger(rounded)) return String(rounded);
+    return String(rounded).replace(/\.?0+$/, '');
+}
+
+function getProgressBadgeClasses(isDone, isPartial) {
+    if (isDone) return 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+    if (isPartial) return 'bg-sky-500/10 text-sky-600 dark:text-sky-400';
+    return 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
 }
 
 function getBookBadgeClasses(isFinished) {
@@ -99,6 +126,29 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
     const milestoneRangeLabel = isMilestone ? (habit.milestone_range_label || '') : '';
     const milestoneProgressText = isMilestone && habit.total_units ? formatMilestoneProgressText(habit) : '';
 
+    const isCounter = habit.habit_type === 'counter';
+    const dailyTarget = Number(habit.daily_target) || 1;
+    const todayValue = Number(habit.today_value) || 0;
+    const dailyValues = (isCounter && habit.daily_values) ? habit.daily_values : {};
+    const counterDone = isCounter && todayValue >= dailyTarget;
+    const counterPartial = isCounter && todayValue > 0 && todayValue < dailyTarget;
+    const counterBadgeText = isCounter
+        ? (habit.display_badge || `${formatCounterNum(todayValue)}/${formatCounterNum(dailyTarget)}`)
+        : '';
+
+    const isChecklist = habit.habit_type === 'checklist';
+    const checklistItems = Array.isArray(habit.checklist_items) ? habit.checklist_items : [];
+    const checklistTotal = checklistItems.length;
+    const todayChecked = Array.isArray(habit.today_checked_indices) ? habit.today_checked_indices : [];
+    const dailyCheckedIndices = (isChecklist && habit.daily_checked_indices) ? habit.daily_checked_indices : {};
+    const checklistDone = isChecklist && checklistTotal > 0 && todayChecked.length >= checklistTotal;
+    const checklistPartial = isChecklist && todayChecked.length > 0 && todayChecked.length < checklistTotal;
+    const checklistBadgeText = isChecklist
+        ? (habit.display_badge || `${todayChecked.length}/${checklistTotal}`)
+        : '';
+
+    const usesActionSheet = isCounter || isChecklist;
+
     const goalTextClass = periodCompletedCount >= target
         ? 'text-emerald-500'
         : 'text-slate-600 dark:text-slate-300';
@@ -124,28 +174,64 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         isMilestone,
         milestoneFinished,
         milestoneRangeLabel,
-        milestoneProgressText
+        milestoneProgressText,
+        isCounter,
+        dailyTarget,
+        dailyValues,
+        counterDone,
+        counterPartial,
+        counterBadgeText,
+        isChecklist,
+        checklistTotal,
+        dailyCheckedIndices,
+        checklistDone,
+        checklistPartial,
+        checklistBadgeText,
+        usesActionSheet
     };
 }
 
+function getDayPartialMeta(vm, key) {
+    if (vm.isCounter) {
+        const val = Number(vm.dailyValues[key]) || 0;
+        if (val > 0 && val < vm.dailyTarget) {
+            return { isPartial: true, label: formatCounterNum(val) };
+        }
+        return { isPartial: false, label: '' };
+    }
+    if (vm.isChecklist && vm.checklistTotal > 0) {
+        const arr = vm.dailyCheckedIndices[key];
+        const count = Array.isArray(arr) ? arr.length : 0;
+        if (count > 0 && count < vm.checklistTotal) {
+            return { isPartial: true, label: `${count}/${vm.checklistTotal}` };
+        }
+        return { isPartial: false, label: '' };
+    }
+    return { isPartial: false, label: '' };
+}
+
 function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, isDone, vm, safeName, isMonth }) {
+    const partial = isDone ? { isPartial: false, label: '' } : getDayPartialMeta(vm, key);
     const cell = getDayCellState({
         key,
         todayKey,
         isDone,
+        isPartial: partial.isPartial,
         safeName,
         palette: vm.palette
     });
+    const actionAttr = vm.usesActionSheet ? 'data-action="open-action-sheet"' : 'data-action="toggle-date"';
 
     if (isMonth) {
         return `
             <button
                 type="button"
-                data-action="toggle-date"
+                ${actionAttr}
                 data-habit-id="${habitId}"
                 data-date="${key}"
                 data-day-key="${key}"
                 data-done="${cell.isDone ? '1' : '0'}"
+                data-partial="${partial.isPartial ? partial.label : ''}"
                 ${cell.isFuture ? 'disabled' : ''}
                 title="${cell.title}"
                 class="h-9 rounded-lg touch-manipulation flex items-center justify-center text-[11px] font-semibold tabular-nums transition-all duration-150 focus:outline-none ${cell.btnClasses}">
@@ -156,16 +242,19 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
 
     const bottomContent = cell.isDone
         ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
-        : `<span class="text-[11px] font-bold tabular-nums leading-none">${dayNum}</span>`;
+        : partial.isPartial
+            ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+            : `<span class="text-[11px] font-bold tabular-nums leading-none">${dayNum}</span>`;
 
     return `
         <button
             type="button"
-            data-action="toggle-date"
+            ${actionAttr}
             data-habit-id="${habitId}"
             data-date="${key}"
             data-day-key="${key}"
             data-done="${cell.isDone ? '1' : '0'}"
+            data-partial="${partial.isPartial ? partial.label : ''}"
             ${cell.isFuture ? 'disabled' : ''}
             title="${cell.title}"
             class="h-11 rounded-xl touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-all duration-150 focus:outline-none ${cell.btnClasses}">
@@ -248,6 +337,8 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
                             ${vm.isBook && safeBookRange ? `<span data-mobile-book-range="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
                             ${vm.isScheduled && safeScheduledBadge ? `<span data-mobile-scheduled-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${safeScheduledBadge}</span>` : ''}
                             ${vm.isMilestone && safeMilestoneRange ? `<span data-mobile-milestone-range="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
+                            ${vm.isCounter ? `<span data-mobile-counter-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation">+</button>` : ''}
+                            ${vm.isChecklist ? `<span data-mobile-checklist-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
                             <span data-mobile-best-streak="${habit.id}" class="text-[10px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
                         </div>
                         ${vm.isBook && vm.bookProgressText ? `<div data-mobile-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
@@ -353,6 +444,20 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
                 milestoneProgressEl.textContent = vm.milestoneProgressText;
             }
         }
+        if (vm.isCounter) {
+            const counterBadgeEl = card.querySelector(`[data-mobile-counter-badge="${habit.id}"]`);
+            if (counterBadgeEl) {
+                counterBadgeEl.textContent = vm.counterBadgeText;
+                counterBadgeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}`;
+            }
+        }
+        if (vm.isChecklist) {
+            const checklistBadgeEl = card.querySelector(`[data-mobile-checklist-badge="${habit.id}"]`);
+            if (checklistBadgeEl) {
+                checklistBadgeEl.textContent = vm.checklistBadgeText;
+                checklistBadgeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}`;
+            }
+        }
 
         const streakPill = card.querySelector(`[data-mobile-streak-pill="${habit.id}"]`);
         if (streakPill) {
@@ -378,10 +483,14 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             if (!btn) return;
             const isDone = vm.completedSet.has(key);
             const wasDone = btn.dataset.done === '1';
+            const partial = isDone ? { isPartial: false, label: '' } : getDayPartialMeta(vm, key);
+            const wasPartial = btn.dataset.partial || '';
+            const nextPartial = partial.isPartial ? partial.label : '';
             const cell = getDayCellState({
                 key,
                 todayKey,
                 isDone,
+                isPartial: partial.isPartial,
                 safeName,
                 palette: vm.palette,
                 animateDone: !wasDone && isDone
@@ -392,13 +501,16 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             btn.className = isMonth
                 ? `h-9 rounded-lg touch-manipulation flex items-center justify-center text-[11px] font-semibold tabular-nums transition-all duration-150 focus:outline-none ${cell.btnClasses}`
                 : `h-11 rounded-xl touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
-            if (wasDone !== cell.isDone) {
+            if (wasDone !== cell.isDone || wasPartial !== nextPartial) {
                 btn.dataset.done = cell.isDone ? '1' : '0';
+                btn.dataset.partial = nextPartial;
                 if (!isMonth) {
                     const weekdayLabel = MOBILE_WEEKDAY_INITIALS[dayIdx] || '';
                     const bottomContent = cell.isDone
                         ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
-                        : `<span class="text-[11px] font-bold tabular-nums leading-none">${d.getDate()}</span>`;
+                        : partial.isPartial
+                            ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+                            : `<span class="text-[11px] font-bold tabular-nums leading-none">${d.getDate()}</span>`;
                     btn.innerHTML = `<span class="${cell.isDone ? 'text-white/80' : 'text-slate-400'} leading-none">${weekdayLabel}</span>${bottomContent}`;
                     if (cell.isDone) needsLucide = true;
                 }
@@ -474,6 +586,20 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
                 milestoneProgressEl.textContent = vm.milestoneProgressText;
             }
         }
+        if (vm.isCounter) {
+            const counterBadgeEl = row.querySelector(`[data-counter-badge="${habit.id}"]`);
+            if (counterBadgeEl) {
+                counterBadgeEl.textContent = vm.counterBadgeText;
+                counterBadgeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}`;
+            }
+        }
+        if (vm.isChecklist) {
+            const checklistBadgeEl = row.querySelector(`[data-checklist-badge="${habit.id}"]`);
+            if (checklistBadgeEl) {
+                checklistBadgeEl.textContent = vm.checklistBadgeText;
+                checklistBadgeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}`;
+            }
+        }
 
         const streakPill = row.querySelector(`[data-streak-pill="${habit.id}"]`);
         if (streakPill) {
@@ -499,10 +625,14 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             if (!btn) return;
             const isDone = vm.completedSet.has(key);
             const wasDone = btn.dataset.done === '1';
+            const partial = isDone ? { isPartial: false, label: '' } : getDayPartialMeta(vm, key);
+            const wasPartial = btn.dataset.partial || '';
+            const nextPartial = partial.isPartial ? partial.label : '';
             const cell = getDayCellState({
                 key,
                 todayKey,
                 isDone,
+                isPartial: partial.isPartial,
                 safeName,
                 palette: vm.palette,
                 animateDone: !wasDone && isDone
@@ -511,9 +641,14 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             btn.disabled = cell.isFuture;
             btn.title = cell.title;
             btn.className = `${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
-            if (wasDone !== cell.isDone) {
+            if (wasDone !== cell.isDone || wasPartial !== nextPartial) {
                 btn.dataset.done = cell.isDone ? '1' : '0';
-                btn.innerHTML = cell.isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : '';
+                btn.dataset.partial = nextPartial;
+                btn.innerHTML = cell.isDone
+                    ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
+                    : partial.isPartial
+                        ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+                        : '';
                 if (cell.isDone) needsLucide = true;
             }
         });
@@ -611,21 +746,31 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         const dayCellsHTML = periodDays.map(d => {
             const key = toDateKey(d);
             const isDone = vm.completedSet.has(key);
-            const cell = getDayCellState({ key, todayKey, isDone, safeName, palette: vm.palette });
+            const partial = isDone ? { isPartial: false, label: '' } : getDayPartialMeta(vm, key);
+            const cell = getDayCellState({
+                key,
+                todayKey,
+                isDone,
+                isPartial: partial.isPartial,
+                safeName,
+                palette: vm.palette
+            });
+            const actionAttr = vm.usesActionSheet ? 'data-action="open-action-sheet"' : 'data-action="toggle-date"';
 
             return `
                 <td class="${cellPad}">
                     <button
                         type="button"
-                        data-action="toggle-date"
+                        ${actionAttr}
                         data-habit-id="${habit.id}"
                         data-date="${key}"
                         data-day-key="${key}"
                         data-done="${cell.isDone ? '1' : '0'}"
+                        data-partial="${partial.isPartial ? partial.label : ''}"
                         ${cell.isFuture ? 'disabled' : ''}
                         title="${cell.title}"
                         class="${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}">
-                        ${cell.isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : ''}
+                        ${cell.isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : (partial.isPartial ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>` : '')}
                     </button>
                 </td>
             `;
@@ -645,6 +790,8 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                                 ${vm.isBook && safeBookRange ? `<span data-book-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
                                 ${vm.isScheduled && safeScheduledBadge ? `<span data-scheduled-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${safeScheduledBadge}</span>` : ''}
                                 ${vm.isMilestone && safeMilestoneRange ? `<span data-milestone-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
+                                ${vm.isCounter ? `<span data-counter-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation">+</button>` : ''}
+                                ${vm.isChecklist ? `<span data-checklist-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
                                 <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
                             </div>
                             ${vm.isBook && vm.bookProgressText ? `<div data-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}

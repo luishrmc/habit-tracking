@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-HabitType = Literal["positive", "book", "scheduled", "milestone"]
+HabitType = Literal["positive", "book", "scheduled", "milestone", "counter", "checklist"]
 
 
 @dataclass(frozen=True)
@@ -257,8 +257,41 @@ def format_milestone_badge(
     return f"{prefix}{start}–{end}"
 
 
+def format_counter_value(value: float) -> str:
+    """Format a counter numeric value cleanly without trailing zeros (e.g. 5.0 -> '5', 1.5 -> '1.5')."""
+    rounded = round(float(value), 2)
+    if rounded == 0:
+        return "0"
+    if rounded.is_integer():
+        return str(int(rounded))
+    return f"{rounded:.2f}".rstrip("0").rstrip(".")
+
+
+def format_counter_badge(value: float, daily_target: float) -> str:
+    """Format a compact counter badge (e.g. '5/8')."""
+    return f"{format_counter_value(value)}/{format_counter_value(daily_target)}"
+
+
+def format_checklist_badge(checked_count: int, total_items: int) -> str:
+    """Format a compact checklist badge (e.g. '2/3')."""
+    return f"{checked_count}/{total_items}"
+
+
+def normalize_checklist_items(items: list[str] | None) -> list[str]:
+    """Trim checklist items, drop blank entries, and enforce 2..10 items of 1..40 chars."""
+    if items is None:
+        raise ValueError("checklist_items is required for checklist habits.")
+    cleaned = [str(item).strip() for item in items if str(item).strip()]
+    if len(cleaned) < 2 or len(cleaned) > 10:
+        raise ValueError("checklist_items must contain between 2 and 10 non-empty items.")
+    for item in cleaned:
+        if len(item) > 40:
+            raise ValueError("Each checklist item must be at most 40 characters.")
+    return cleaned
+
+
 class HabitCreate(BaseModel):
-    """Request payload for creating a new positive, book, scheduled, or milestone habit."""
+    """Request payload for creating a new positive, book, scheduled, milestone, counter, or checklist habit."""
 
     name: str = Field(..., min_length=1, max_length=60)
     category: str = Field(default="Health", min_length=1, max_length=30)
@@ -273,6 +306,9 @@ class HabitCreate(BaseModel):
     total_units: int | None = Field(default=None, ge=1, le=50000)
     daily_goal_units: int | None = Field(default=None, ge=1, le=10000)
     start_unit: int | None = Field(default=None, ge=1, le=50000)
+    daily_target: float | None = Field(default=None, gt=0, le=100000)
+    step_size: float | None = Field(default=None, gt=0, le=10000)
+    checklist_items: list[str] | None = Field(default=None)
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -296,7 +332,7 @@ class HabitCreate(BaseModel):
 
     @model_validator(mode="after")
     def validate_type_fields(self) -> HabitCreate:
-        """Validate book- and milestone-specific fields."""
+        """Validate book-, milestone-, counter-, and checklist-specific fields."""
         if self.habit_type == "book":
             if self.total_pages is None:
                 raise ValueError("total_pages is required for book habits.")
@@ -308,6 +344,9 @@ class HabitCreate(BaseModel):
             self.total_units = None
             self.daily_goal_units = None
             self.start_unit = None
+            self.daily_target = None
+            self.step_size = None
+            self.checklist_items = None
         elif self.habit_type == "milestone":
             if self.total_units is None:
                 raise ValueError("total_units is required for milestone habits.")
@@ -321,6 +360,32 @@ class HabitCreate(BaseModel):
             self.total_pages = None
             self.pages_per_day = None
             self.starting_page = 1
+            self.daily_target = None
+            self.step_size = None
+            self.checklist_items = None
+        elif self.habit_type == "counter":
+            if self.daily_target is None:
+                raise ValueError("daily_target is required for counter habits.")
+            self.step_size = self.step_size if self.step_size is not None else 1.0
+            self.unit_label = self.unit_label or "times"
+            self.total_pages = None
+            self.pages_per_day = None
+            self.starting_page = 1
+            self.total_units = None
+            self.daily_goal_units = None
+            self.start_unit = None
+            self.checklist_items = None
+        elif self.habit_type == "checklist":
+            self.checklist_items = normalize_checklist_items(self.checklist_items)
+            self.total_pages = None
+            self.pages_per_day = None
+            self.starting_page = 1
+            self.unit_label = None
+            self.total_units = None
+            self.daily_goal_units = None
+            self.start_unit = None
+            self.daily_target = None
+            self.step_size = None
         else:
             self.total_pages = None
             self.pages_per_day = None
@@ -329,6 +394,9 @@ class HabitCreate(BaseModel):
             self.total_units = None
             self.daily_goal_units = None
             self.start_unit = None
+            self.daily_target = None
+            self.step_size = None
+            self.checklist_items = None
         return self
 
 
@@ -348,6 +416,9 @@ class HabitUpdate(BaseModel):
     total_units: int | None = Field(default=None, ge=1, le=50000)
     daily_goal_units: int | None = Field(default=None, ge=1, le=10000)
     start_unit: int | None = Field(default=None, ge=1, le=50000)
+    daily_target: float | None = Field(default=None, gt=0, le=100000)
+    step_size: float | None = Field(default=None, gt=0, le=10000)
+    checklist_items: list[str] | None = Field(default=None)
 
     @field_validator("name", "category", "emoji", "color", "unit_label")
     @classmethod
@@ -392,6 +463,13 @@ class HabitResponse(BaseModel):
     milestone_end: int | None = None
     milestone_range_label: str | None = None
     milestone_progress_pct: int | None = None
+    daily_target: float | None = None
+    step_size: float | None = None
+    today_value: float | None = None
+    daily_values: dict[str, float] | None = None
+    checklist_items: list[str] | None = None
+    today_checked_indices: list[int] | None = None
+    daily_checked_indices: dict[str, list[int]] | None = None
     display_badge: str | None = None
     created_at: str
     archived_at: str | None = None
@@ -430,6 +508,78 @@ class LogToggleResponse(BaseModel):
     habit_id: int
     completed_date: str
     completed: bool
+
+
+class CounterUpdateRequest(BaseModel):
+    """Request payload for updating a counter habit value for a date."""
+
+    date: str | None = None
+    today: str | None = None
+    delta: float | None = None
+    value: float | None = None
+
+    @field_validator("date")
+    @classmethod
+    def validate_date(cls, value: str | None) -> str | None:
+        """Validate optional date as YYYY-MM-DD."""
+        if value is not None:
+            parse_local_date(value)
+        return value
+
+    @field_validator("today")
+    @classmethod
+    def validate_today(cls, value: str | None) -> str | None:
+        """Validate optional today override as YYYY-MM-DD."""
+        if value is not None:
+            parse_local_date(value)
+        return value
+
+
+class CounterUpdateResponse(BaseModel):
+    """Result of updating a counter habit value for a specific date."""
+
+    habit_id: int
+    date: str
+    value: float
+    daily_target: float
+    completed: bool
+    display_badge: str
+
+
+class ChecklistUpdateRequest(BaseModel):
+    """Request payload for toggling or setting checklist items for a date."""
+
+    date: str | None = None
+    today: str | None = None
+    toggle_index: int | None = None
+    checked_indices: list[int] | None = None
+
+    @field_validator("date")
+    @classmethod
+    def validate_date(cls, value: str | None) -> str | None:
+        """Validate optional date as YYYY-MM-DD."""
+        if value is not None:
+            parse_local_date(value)
+        return value
+
+    @field_validator("today")
+    @classmethod
+    def validate_today(cls, value: str | None) -> str | None:
+        """Validate optional today override as YYYY-MM-DD."""
+        if value is not None:
+            parse_local_date(value)
+        return value
+
+
+class ChecklistUpdateResponse(BaseModel):
+    """Result of updating checklist progress for a specific date."""
+
+    habit_id: int
+    date: str
+    checked_indices: list[int]
+    total_items: int
+    completed: bool
+    display_badge: str
 
 
 class CompleteAllTodayRequest(BaseModel):

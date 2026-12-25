@@ -177,21 +177,34 @@ export function syncHabitTypeFields() {
     const typeSelect = document.getElementById('habitTypeInput');
     const bookGroup = document.getElementById('bookFieldsGroup');
     const milestoneGroup = document.getElementById('milestoneFieldsGroup');
+    const counterGroup = document.getElementById('counterFieldsGroup');
+    const checklistGroup = document.getElementById('checklistFieldsGroup');
     if (!typeSelect) return;
 
     const mode = typeSelect.value;
     const isBook = mode === 'book';
     const isMilestone = mode === 'milestone';
+    const isCounter = mode === 'counter';
+    const isChecklist = mode === 'checklist';
 
     if (bookGroup) bookGroup.classList.toggle('hidden', !isBook);
     if (milestoneGroup) milestoneGroup.classList.toggle('hidden', !isMilestone);
+    if (counterGroup) counterGroup.classList.toggle('hidden', !isCounter);
+    if (checklistGroup) checklistGroup.classList.toggle('hidden', !isChecklist);
 
     if (state.editingHabitId === null) {
-        if (isBook && state.selectedEmoji === '💧') {
+        const isDefault = ['💧', '📖', '🎓', '🔢', '✅'].includes(state.selectedEmoji);
+        if (isBook && isDefault && state.selectedEmoji !== '📖') {
             state.selectedEmoji = '📖';
             renderModalPickers();
-        } else if (isMilestone && (state.selectedEmoji === '💧' || state.selectedEmoji === '📖')) {
+        } else if (isMilestone && isDefault && state.selectedEmoji !== '🎓') {
             state.selectedEmoji = '🎓';
+            renderModalPickers();
+        } else if (isCounter && isDefault && state.selectedEmoji !== '🔢') {
+            state.selectedEmoji = '🔢';
+            renderModalPickers();
+        } else if (isChecklist && isDefault && state.selectedEmoji !== '✅') {
+            state.selectedEmoji = '✅';
             renderModalPickers();
         }
     }
@@ -212,6 +225,10 @@ export function openModal(habit = null) {
     const totalUnitsInput = document.getElementById('habitTotalUnitsInput');
     const dailyGoalUnitsInput = document.getElementById('habitDailyGoalUnitsInput');
     const startUnitInput = document.getElementById('habitStartUnitInput');
+    const dailyTargetInput = document.getElementById('habitDailyTargetInput');
+    const counterUnitInput = document.getElementById('habitCounterUnitInput');
+    const stepSizeInput = document.getElementById('habitStepSizeInput');
+    const checklistItemsInput = document.getElementById('habitChecklistItemsInput');
     const inlineGroup = document.getElementById('inlineCategoryGroup');
 
     if (inlineGroup) inlineGroup.classList.add('hidden');
@@ -223,7 +240,11 @@ export function openModal(habit = null) {
             ? '📖'
             : habit.habit_type === 'milestone'
                 ? '🎓'
-                : '💧';
+                : habit.habit_type === 'counter'
+                    ? '🔢'
+                    : habit.habit_type === 'checklist'
+                        ? '✅'
+                        : '💧';
         state.selectedEmoji = habit.emoji || defaultEmoji;
         state.selectedColor = habit.color || 'indigo';
         titleEl.textContent = 'Edit Habit';
@@ -231,7 +252,7 @@ export function openModal(habit = null) {
         nameInput.value = habit.name;
         categoryInput.value = habit.category;
         targetInput.value = String(habit.target_per_week || 7);
-        const validType = ['positive', 'scheduled', 'book', 'milestone'].includes(habit.habit_type)
+        const validType = ['positive', 'scheduled', 'book', 'milestone', 'counter', 'checklist'].includes(habit.habit_type)
             ? habit.habit_type
             : 'positive';
         if (typeInput) typeInput.value = validType;
@@ -242,6 +263,14 @@ export function openModal(habit = null) {
         if (totalUnitsInput) totalUnitsInput.value = String(habit.total_units || 24);
         if (dailyGoalUnitsInput) dailyGoalUnitsInput.value = String(habit.daily_goal_units || 2);
         if (startUnitInput) startUnitInput.value = String(habit.start_unit || 1);
+        if (dailyTargetInput) dailyTargetInput.value = String(habit.daily_target || 8);
+        if (counterUnitInput) counterUnitInput.value = habit.habit_type === 'counter' ? (habit.unit_label || 'glasses') : 'glasses';
+        if (stepSizeInput) stepSizeInput.value = String(habit.step_size || 1);
+        if (checklistItemsInput) {
+            checklistItemsInput.value = Array.isArray(habit.checklist_items)
+                ? habit.checklist_items.join('\n')
+                : '';
+        }
     } else {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
@@ -257,6 +286,10 @@ export function openModal(habit = null) {
         if (totalUnitsInput) totalUnitsInput.value = '24';
         if (dailyGoalUnitsInput) dailyGoalUnitsInput.value = '2';
         if (startUnitInput) startUnitInput.value = '1';
+        if (dailyTargetInput) dailyTargetInput.value = '8';
+        if (counterUnitInput) counterUnitInput.value = 'glasses';
+        if (stepSizeInput) stepSizeInput.value = '1';
+        if (checklistItemsInput) checklistItemsInput.value = '';
     }
 
     initHabitTitleAutocomplete();
@@ -274,7 +307,7 @@ export function closeModal() {
     const modal = document.getElementById('habitModal');
     modal.classList.add('hidden');
     modal.classList.remove('flex');
-    const anyOtherOpen = ['archivedModal', 'categoryModal'].some(id => {
+    const anyOtherOpen = ['archivedModal', 'categoryModal', 'habitActionModal'].some(id => {
         const el = document.getElementById(id);
         return el && !el.classList.contains('hidden');
     });

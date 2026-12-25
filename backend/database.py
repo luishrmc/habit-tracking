@@ -46,6 +46,19 @@ CREATE INDEX IF NOT EXISTS idx_completions_habit_date
 
 CREATE INDEX IF NOT EXISTS idx_completions_date
     ON completions(completed_date);
+
+CREATE TABLE IF NOT EXISTS habit_log_meta (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
+    log_date TEXT NOT NULL,
+    value REAL,
+    meta_json TEXT,
+    updated_at TEXT NOT NULL,
+    UNIQUE(habit_id, log_date)
+);
+
+CREATE INDEX IF NOT EXISTS idx_habit_log_meta_habit_date
+    ON habit_log_meta(habit_id, log_date);
 """
 
 HABIT_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (

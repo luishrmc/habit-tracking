@@ -53,5 +53,5 @@
 
 ## M7: New Habit Types (`ADR-024`, Active)
 - [x] **I16 (M7.1) — `scheduled` (`X×/week`) + `milestone` (Course/Study Progress) + Widget `display_badge`**: Add `config_json` migration, weekly-quota `scheduled` habit with week-based streak (`Xw`), `milestone` reusing the `book` range engine, generic `display_badge` on `GET /api/widget/summary`, frontend modal/matrix/mobile-card UI, and Scriptable 2-col badge display.
-- [ ] **I17 (M7.2) — `counter` (Target-per-Day) + `checklist` (Sub-tasks)**: Daily numeric counter with `+step` / `-` / edit and expandable routine checklist (`2/3`).
+- [x] **I17 (M7.2) — `counter` (Target-per-Day) + `checklist` (Sub-tasks)**: Daily numeric counter with `+step` / `-` / edit and expandable routine checklist (`2/3`).
 - [ ] **I18 (M7.3) — `clean_streak` + `rating` (1–5 Scale)**: Abstinence slip-tracking (`Clean 12d`) and 1–5 thumb pills plotted cleanly inside existing `Rate` / `Streaks` charts.

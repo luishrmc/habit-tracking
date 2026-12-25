@@ -1,25 +1,26 @@
-# Iteration Plan: `iter-2026-12-25-16` (M7 / I16 — `scheduled` + `milestone` + Generic Widget `display_badge`)
-
-*(Note: Follows committed `f6e3f2e`, which was `I15` — Time/Pomodoro removal & `book`.)*
+# Iteration Plan: `iter-2026-12-25-17` (M7.2 / I17 — `counter` + `checklist`)
 
 ## Goal
-Add **`scheduled`** (frequency-based `X×/week` with week-based streak that never punishes rest days) and **`milestone`** (course/study progress reusing the `book` deterministic range engine) plus a generic **`display_badge`** field on `GET /api/widget/summary` consumed by `mobile/scriptable/habit-widget.js`.
+Implement **`counter`** (daily quantity target with `+step`/`-step`/`reset`/exact edit) and **`checklist`** (2–10 ordered sub-tasks with partial progress) while keeping `completions` as the single source of truth for streaks/rates and keeping `GET /api/widget/summary` strictly on the existing generic `display_badge` field (zero new per-type top-level fields on `WidgetHabitItem`).
 
 ## Scoped Changes
 1. **`fullstack-engineer` (`backend/database.py`, `backend/models.py`, `backend/main.py`, `tests/test_api.py`, `tests/test_streaks.py`):**
-   - Add nullable `config_json TEXT` column to `habits` via idempotent `ALTER TABLE` (zero destructive wipe).
-   - Set `HabitType = Literal["positive", "book", "scheduled", "milestone"]`.
-   - Extract shared `compute_progress_range(...)` in `backend/models.py` used by both `book` and `milestone`.
-   - Add `calculate_scheduled_streaks(completed_dates, ref_date, weekly_target)` in `backend/models.py` (Monday-anchored ISO weeks; current week grace period if not yet met; rest days don't break streak).
-   - Extend `HabitCreate`, `HabitUpdate`, `HabitResponse`:
-     - `scheduled`: uses `target_per_week` (`1..7`, HTTP `422` for `0` / `8`); returns `week_completed`, `week_target`, `display_badge` (`"3/4 wk"`), and weekly streak in `current_streak` / `best_streak` (with `streak_unit: "days" | "weeks"`).
-     - `milestone`: accepts `unit_label` (1..24 chars, default `"Lesson"`), `total_units` (1..50000), `daily_goal_units` (1..10000), `start_unit` (1..total_units, default `1`); persisted cleanly in `config_json`; returns `unit_label`, `total_units`, `daily_goal_units`, `start_unit`, `units_read`, `milestone_start`, `milestone_end`, `milestone_range_label`, `milestone_progress_pct`, `is_finished`, `display_badge` (`"L7–8"` / `"Done"`).
-   - Add `display_badge: str | None = None` to `WidgetHabitItem` (`GET /api/widget/summary`).
-   - Add unit & API tests for `scheduled`, `milestone`, validation (`weekly_target` `0`/`8` -> `422`), rollback, and widget `display_badge`.
-2. **`ui-design-architect` (`frontend/index.html`, `frontend/js/ui/modal.js`, `frontend/js/ui/matrix.js`, `frontend/js/main.js`, `mobile/scriptable/habit-widget.js`):**
-   - Modal: Add `Scheduled (X×/week)` and `Milestone (Course / Units)` options to `#habitTypeInput`, plus `#milestoneFieldsGroup` (`Unit Label`, `Total Units`, `Goal / Day`, `Start Unit` — all `16px` mobile-safe, `autocomplete="off"`).
-   - Matrix (desktop table & phone `#habitMobileCards` Week/Month):
-     - `scheduled`: show compact **`3/4 this week`** badge and **`Xw`** streak pill (emerald when week quota met).
-     - `milestone`: show compact **`Lesson 7–8`** / **`Completed`** pill and **`12 / 24 (50%)`** progress subtitle, patched in place on optimistic toggle & refresh.
-   - Scriptable widget (`mobile/scriptable/habit-widget.js`): read generic `habit.display_badge || habit.book_range_label` cleanly in Large 2-col cards and Medium rows (zero per-type branching bloat, strict JSC safety).
-3. **`independent-critic-verifier`:** Syntax checks, Node VM widget smoke test, Docker rebuild, live Tailscale HTTPS probes, `verify-iteration.sh`, and adversarial diff review.
+   - Create `habit_log_meta` table (`habit_id`, `log_date`, `value REAL`, `meta_json TEXT`, `updated_at TEXT`, `UNIQUE(habit_id, log_date)`) idempotently.
+   - Extend `HabitType = Literal["positive", "book", "scheduled", "milestone", "counter", "checklist"]`.
+   - Validate `counter` (`daily_target > 0`, `step_size > 0`, `unit_label` 1..20 chars) and `checklist` (`items`: 2..10 non-empty trimmed strings, each 1..40 chars) in Pydantic (`422` on invalid values).
+   - Add `POST /api/habits/{habit_id}/counter` (relative `delta` or absolute `value`, clamps `>= 0`, syncs `completions` when `value >= daily_target`).
+   - Add `POST /api/habits/{habit_id}/checklist` (`toggle_index` or `checked_indices`, validates `0 <= idx < len(items)`, syncs `completions` when all items checked).
+   - Keep `POST /api/logs` rejecting `counter`/`checklist` (`400`) so completion state never diverges from `habit_log_meta`.
+   - Populate `display_badge` (`"5/8"`, `"2/3"`) on `HabitResponse` and `WidgetHabitItem` — **zero new top-level fields on `WidgetHabitItem`**.
+   - Add unit tests in `tests/test_streaks.py` and API tests in `tests/test_api.py`.
+2. **`ui-design-architect` (`frontend/index.html`, `frontend/js/api.js`, `frontend/js/ui/modal.js`, `frontend/js/ui/matrix.js`, `frontend/js/main.js`):**
+   - Modal: add `Counter (Target / Day)` and `Checklist (Sub-tasks)` to `#habitTypeInput`, with `#counterFieldsGroup` (`Daily Target`, `Unit`, `Step Size`) and `#checklistFieldsGroup` (`textarea`, one item per line, 2..10 items).
+   - Add compact mobile-safe **`#habitActionModal`** sheet (`100dvh`, `16px` inputs, `autocomplete="off"`, `touch-manipulation`, body scroll lock) for:
+     - `counter`: quick `-step`, `+step`, exact numeric edit input, `Reset to 0`.
+     - `checklist`: thumb-friendly checkbox list with live `2/3` count.
+   - Matrix & phone cards:
+     - `counter`: compact `5/8` badge + tapping day cell opens sheet (plus quick `+` button on card header for one-tap increment!).
+     - `checklist`: compact `2/3` badge + tapping day cell opens sheet with checkboxes.
+     - Both desktop and mobile views patch in place smoothly.
+3. **`independent-critic-verifier`:**
+   - Syntax checks on all modified JS + `mobile/scriptable/habit-widget.js`, Node VM smoke test with `counter` (`5/8`) and `checklist` (`2/3`) badges, Docker rebuild, live HTTPS probes, `verify-iteration.sh`, and adversarial diff review confirming zero new top-level fields on `WidgetHabitItem`.

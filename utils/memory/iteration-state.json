@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-25-16",
-  "goal": "M7/I16: Add scheduled (X/week) and milestone (course/unit progress) habit types plus generic display_badge on widget summary",
+  "iteration_id": "iter-2026-12-25-17",
+  "goal": "M7.2/I17: Add counter (target-per-day) and checklist (sub-tasks) habit types with habit_log_meta and strict display_badge widget payload",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-16",
+      "iteration_id": "iter-2026-12-25-17",
       "status": "completed",
-      "summary": "Recorded M7 (I16-I18) roadmap in milestones.md, drafted ADR-024 (config_json + generic display_badge), and scoped I16 contract in current-iteration.md."
+      "summary": "Drafted ADR-025 (habit_log_meta + completions sync + strict display_badge discipline) and scoped I17 in utils/plan/current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-16",
+      "iteration_id": "iter-2026-12-25-17",
       "status": "completed",
-      "summary": "Added scheduled and milestone options to #habitTypeInput, #milestoneFieldsGroup, and 1-2 day/wk targets in modal; updated modal.js and main.js state/payload handling; added weekly quota badge, milestone range/progress, and streak_unit ('w'/'d') rendering + in-place patching in matrix.js; generalized Scriptable widget to display_badge + streak_unit. Syntax checks and Large grid Node VM smoke test passed."
+      "summary": "Added counter/checklist API helpers (updateCounterLog, updateChecklistLog), modal fields (#counterFieldsGroup, #checklistFieldsGroup) and emoji defaults, mobile-safe #habitActionModal sheet with balanced scroll lock across all 4 modals, matrix/mobile badges + partial day cells + one-tap quick '+' counter button, and in-place patching in matrix.js/main.js. Verified node --check on all 5 JS files + habit-widget.js and Node VM smoke test (5/8, 2/3, zero forbidden JSC tokens)."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-16",
+      "iteration_id": "iter-2026-12-25-17",
       "status": "completed",
-      "summary": "Added idempotent config_json column, scheduled (weekly quota + grace-period streak) and milestone (shared compute_progress_range + format_milestone_badge) habit types, generic display_badge/streak_unit on HabitResponse & WidgetHabitItem, and 5 new unit/API tests. .venv/bin/pytest -v: 39 passed, 0 failed."
+      "summary": "Added habit_log_meta table, counter and checklist habit types with strict Pydantic validation, POST /api/habits/{id}/counter and /checklist endpoints syncing completions, /api/logs rejection (400), complete-all skip, display_badge reuse on WidgetHabitItem (zero new top-level fields), and 4 new unit/API tests. Pytest: 43 passed."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-16",
+      "iteration_id": "iter-2026-12-25-17",
       "status": "completed",
-      "summary": "APPROVE: Verified DB migration (config_json only, 0 DROP TABLE), shared compute_progress_range, Monday-anchored scheduled streaks with grace period, target_per_week 1..7, widget display_badge/streak_unit + no-store headers, JSC safety (0 unsafe matches), 16px autocomplete=off modal inputs, matrix.js in-place patching, 0 Pomodoro/Time leftovers, pytest 39 passed, Docker rebuild, and live Tailscale HTTPS probes."
+      "summary": "APPROVE: Verified DB safety (CREATE TABLE IF NOT EXISTS, 0 DROP TABLE), strict WidgetHabitItem payload (0 new top-level fields, display_badge only), /api/logs 400 + complete-all skip + counter clamp + checklist bounds sync, mobile invariants (100dvh, text-base sm:text-sm, autocomplete=off, balanced 4-modal scroll lock, 0 datalist/toISOString, touch-manipulation), JSC safety (0 forbidden tokens). All JS syntax checks, pytest (43 passed), docker compose up -d --build, and live Tailscale HTTPS probes (/api/health ok, /api/widget/summary HTTP/2 200 + no-store, habitActionModal=1) passed."
     }
   }
 }

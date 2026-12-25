@@ -1011,3 +1011,284 @@ def test_widget_summary_display_badges(client: TestClient) -> None:
 
     assert by_id[ms_id]["display_badge"] == "M7–8"
     assert by_id[ms_id]["streak_unit"] == "days"
+
+
+def test_counter_habit_lifecycle_and_validation(client: TestClient) -> None:
+    """Counter habits validate targets, clamp decrements, sync completions, and reject /api/logs."""
+    assert (
+        client.post(
+            "/api/habits",
+            json={"name": "Bad Zero", "habit_type": "counter", "daily_target": 0},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/habits",
+            json={"name": "Missing Target", "habit_type": "counter"},
+        ).status_code
+        == 422
+    )
+
+    today = "2026-11-28"
+    created = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Hydrate",
+            "category": "Health",
+            "emoji": "💧",
+            "color": "sky",
+            "habit_type": "counter",
+            "daily_target": 8,
+            "step_size": 2,
+            "unit_label": "glasses",
+        },
+    )
+    assert created.status_code == 201
+    habit = created.json()
+    hid = habit["id"]
+    assert habit["habit_type"] == "counter"
+    assert habit["daily_target"] == 8.0
+    assert habit["step_size"] == 2.0
+    assert habit["unit_label"] == "glasses"
+    assert habit["today_value"] == 0.0
+    assert habit["display_badge"] == "0/8"
+
+    # POST /api/logs rejects counter habits with 400.
+    log_resp = client.post(
+        "/api/logs",
+        json={"habit_id": hid, "completed_date": today, "today": today},
+    )
+    assert log_resp.status_code == 400
+
+    # Future date rejected on counter endpoint.
+    assert (
+        client.post(
+            f"/api/habits/{hid}/counter",
+            json={"date": "2026-11-29", "today": today, "delta": 2},
+        ).status_code
+        == 400
+    )
+
+    # Increment delta=2 x 4 -> completed only at 8.
+    for step_idx in range(1, 4):
+        resp = client.post(
+            f"/api/habits/{hid}/counter",
+            json={"date": today, "today": today, "delta": 2},
+        )
+        assert resp.status_code == 200
+        body = resp.json()
+        assert body["value"] == float(step_idx * 2)
+        assert body["completed"] is False
+        assert body["display_badge"] == f"{step_idx * 2}/8"
+
+    hit = client.post(
+        f"/api/habits/{hid}/counter",
+        json={"date": today, "today": today, "delta": 2},
+    )
+    assert hit.status_code == 200
+    assert hit.json()["value"] == 8.0
+    assert hit.json()["completed"] is True
+    assert hit.json()["display_badge"] == "8/8"
+
+    # Roll back from 8 -> 6 removes completion.
+    rollback = client.post(
+        f"/api/habits/{hid}/counter",
+        json={"date": today, "today": today, "delta": -2},
+    )
+    assert rollback.status_code == 200
+    assert rollback.json()["value"] == 6.0
+    assert rollback.json()["completed"] is False
+    assert rollback.json()["display_badge"] == "6/8"
+
+    # Verify completions synced in GET /api/habits.
+    listed = client.get("/api/habits", params={"today": today}).json()[0]
+    assert listed["today_value"] == 6.0
+    assert listed["completed_dates"] == []
+    assert listed["display_badge"] == "6/8"
+
+    # Clamp decrement below 0 to 0.0.
+    client.post(
+        f"/api/habits/{hid}/counter",
+        json={"date": today, "today": today, "value": 0},
+    )
+    clamped = client.post(
+        f"/api/habits/{hid}/counter",
+        json={"date": today, "today": today, "delta": -2},
+    )
+    assert clamped.status_code == 200
+    assert clamped.json()["value"] == 0.0
+    assert clamped.json()["completed"] is False
+    assert clamped.json()["display_badge"] == "0/8"
+
+    # complete-all skips counter habits without mutating them.
+    bulk = client.post("/api/logs/complete-all", json={"today": today})
+    assert bulk.status_code == 200
+    assert bulk.json()["added_count"] == 0
+
+
+def test_checklist_habit_lifecycle_and_validation(client: TestClient) -> None:
+    """Checklist habits enforce 2..10 items, toggle sub-tasks, sync completions, and reject /api/logs."""
+    assert (
+        client.post(
+            "/api/habits",
+            json={"name": "Too Few", "habit_type": "checklist", "checklist_items": ["Only one"]},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/habits",
+            json={
+                "name": "Too Many",
+                "habit_type": "checklist",
+                "checklist_items": [f"Item {i}" for i in range(11)],
+            },
+        ).status_code
+        == 422
+    )
+
+    today = "2026-11-28"
+    created = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Evening Reset",
+            "category": "Mindset",
+            "emoji": "🌙",
+            "color": "indigo",
+            "habit_type": "checklist",
+            "checklist_items": ["Tidy desk", "Prep bag", "  ", "Read 10m"],
+        },
+    )
+    assert created.status_code == 201
+    habit = created.json()
+    hid = habit["id"]
+    assert habit["habit_type"] == "checklist"
+    assert habit["checklist_items"] == ["Tidy desk", "Prep bag", "Read 10m"]
+    assert habit["today_checked_indices"] == []
+    assert habit["display_badge"] == "0/3"
+
+    # POST /api/logs rejects checklist habits with 400.
+    assert (
+        client.post(
+            "/api/logs",
+            json={"habit_id": hid, "completed_date": today, "today": today},
+        ).status_code
+        == 400
+    )
+
+    # Out-of-range index returns 400.
+    assert (
+        client.post(
+            f"/api/habits/{hid}/checklist",
+            json={"date": today, "today": today, "toggle_index": 3},
+        ).status_code
+        == 400
+    )
+
+    # Toggle 2 of 3 -> incomplete, badge 2/3.
+    client.post(
+        f"/api/habits/{hid}/checklist",
+        json={"date": today, "today": today, "toggle_index": 0},
+    )
+    partial = client.post(
+        f"/api/habits/{hid}/checklist",
+        json={"date": today, "today": today, "toggle_index": 1},
+    )
+    assert partial.status_code == 200
+    assert partial.json()["checked_indices"] == [0, 1]
+    assert partial.json()["completed"] is False
+    assert partial.json()["display_badge"] == "2/3"
+
+    # Toggle 3rd -> completed, badge 3/3.
+    done = client.post(
+        f"/api/habits/{hid}/checklist",
+        json={"date": today, "today": today, "toggle_index": 2},
+    )
+    assert done.status_code == 200
+    assert done.json()["checked_indices"] == [0, 1, 2]
+    assert done.json()["completed"] is True
+    assert done.json()["display_badge"] == "3/3"
+
+    listed_done = client.get("/api/habits", params={"today": today}).json()[0]
+    assert listed_done["completed_dates"] == [today]
+    assert listed_done["current_streak"] == 1
+
+    # Uncheck 1 -> rolls back to incomplete, badge 2/3.
+    unchecked = client.post(
+        f"/api/habits/{hid}/checklist",
+        json={"date": today, "today": today, "toggle_index": 1},
+    )
+    assert unchecked.status_code == 200
+    assert unchecked.json()["checked_indices"] == [0, 2]
+    assert unchecked.json()["completed"] is False
+    assert unchecked.json()["display_badge"] == "2/3"
+
+    listed_after = client.get("/api/habits", params={"today": today}).json()[0]
+    assert listed_after["completed_dates"] == []
+    assert listed_after["current_streak"] == 0
+
+
+def test_widget_summary_counter_and_checklist_badges(client: TestClient) -> None:
+    """Widget summary exposes counter/checklist progress via display_badge with zero new top-level fields."""
+    today = "2026-11-28"
+    expected_keys = {
+        "id",
+        "name",
+        "emoji",
+        "color",
+        "habit_type",
+        "completed_today",
+        "current_streak",
+        "streak_unit",
+        "display_badge",
+        "book_range_label",
+        "pages_read",
+        "total_pages",
+        "is_finished",
+    }
+
+    counter_id = client.post(
+        "/api/habits",
+        json={
+            "name": "Water",
+            "habit_type": "counter",
+            "daily_target": 8,
+            "step_size": 1,
+            "unit_label": "glasses",
+        },
+    ).json()["id"]
+    checklist_id = client.post(
+        "/api/habits",
+        json={
+            "name": "Morning",
+            "habit_type": "checklist",
+            "checklist_items": ["Make bed", "Stretch", "Journal"],
+        },
+    ).json()["id"]
+
+    client.post(
+        f"/api/habits/{counter_id}/counter",
+        json={"date": today, "today": today, "value": 5},
+    )
+    client.post(
+        f"/api/habits/{checklist_id}/checklist",
+        json={"date": today, "today": today, "checked_indices": [0, 2]},
+    )
+
+    resp = client.get("/api/widget/summary", params={"today": today})
+    assert resp.status_code == 200
+    assert resp.headers.get("cache-control") == "no-store, no-cache, must-revalidate"
+    habits = resp.json()["habits"]
+    by_id = {h["id"]: h for h in habits}
+
+    for item in habits:
+        assert set(item.keys()) == expected_keys
+
+    assert by_id[counter_id]["display_badge"] == "5/8"
+    assert by_id[counter_id]["completed_today"] is False
+
+    assert by_id[checklist_id]["display_badge"] == "2/3"
+    assert by_id[checklist_id]["completed_today"] is False

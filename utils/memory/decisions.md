@@ -164,3 +164,13 @@
   - Evaluate `scheduled` streaks on Monday-anchored ISO weeks (`calculate_scheduled_streaks`) so rest days do not break weekly streaks, displaying `Xw` streaks and `X/Y this week` quotas.
   - Add generic `display_badge: str | None = None` to `WidgetHabitItem` (`GET /api/widget/summary`) so `mobile/scriptable/habit-widget.js` renders any habit type's short badge (`p. 41–60`, `3/4 wk`, `L7–8`, `Done`) generically with zero per-type branching.
 
+
+## ADR-025: `counter` + `checklist` Habit Types, `habit_log_meta`, & Strict `display_badge` Widget Discipline
+- **Context**: Support daily numeric targets (`counter`, e.g., `5/8 glasses`) and routine sub-tasks (`checklist`, e.g., `2/3`) without altering `completions` streak semantics or bloating `GET /api/widget/summary`.
+- **Decision**:
+  - Store `counter` (`{daily_target, unit_label, step_size}`) and `checklist` (`{items}`) definitions inside existing `habits.config_json`.
+  - Add normalized `habit_log_meta` table (`habit_id, log_date, value, meta_json, updated_at`, `UNIQUE(habit_id, log_date)`) via `CREATE TABLE IF NOT EXISTS` (zero destructive migration).
+  - Keep `completions` as the single source of truth for streaks and KPIs: sync a completion row automatically when `value >= daily_target` (`counter`) or `len(checked) == len(items)` (`checklist`), and delete it immediately when dropping below threshold.
+  - Keep `WidgetHabitItem` strictly on the existing `display_badge` field (`"5/8"`, `"2/3"`) — zero new per-type top-level fields.
+
+

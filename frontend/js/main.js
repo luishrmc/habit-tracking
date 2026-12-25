@@ -11,6 +11,8 @@ import {
     permanentlyDeleteHabit,
     restoreHabit,
     toggleLog,
+    updateChecklistLog,
+    updateCounterLog,
     updateHabit
 } from './api.js';
 import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js';
@@ -311,6 +313,10 @@ async function handleSaveHabit(event) {
     const totalUnitsInput = document.getElementById('habitTotalUnitsInput');
     const dailyGoalUnitsInput = document.getElementById('habitDailyGoalUnitsInput');
     const startUnitInput = document.getElementById('habitStartUnitInput');
+    const dailyTargetInput = document.getElementById('habitDailyTargetInput');
+    const counterUnitInput = document.getElementById('habitCounterUnitInput');
+    const stepSizeInput = document.getElementById('habitStepSizeInput');
+    const checklistItemsInput = document.getElementById('habitChecklistItemsInput');
     const name = nameInput.value.trim();
     if (!name) return;
 
@@ -363,6 +369,36 @@ async function handleSaveHabit(event) {
         payload.total_units = totalUnits;
         payload.daily_goal_units = dailyGoalUnits;
         payload.start_unit = startUnit;
+    } else if (habitType === 'counter') {
+        const dailyTarget = parseFloat(dailyTargetInput ? dailyTargetInput.value : '');
+        const stepSize = parseFloat(stepSizeInput ? stepSizeInput.value : '1');
+        const unitLabel = (counterUnitInput ? counterUnitInput.value : '').trim() || 'times';
+        if (!Number.isFinite(dailyTarget) || dailyTarget <= 0) {
+            showToast('Daily target must be greater than 0.', 'amber');
+            return;
+        }
+        if (!Number.isFinite(stepSize) || stepSize <= 0) {
+            showToast('Step size must be greater than 0.', 'amber');
+            return;
+        }
+        payload.daily_target = dailyTarget;
+        payload.step_size = stepSize;
+        payload.unit_label = unitLabel;
+    } else if (habitType === 'checklist') {
+        const rawText = checklistItemsInput ? checklistItemsInput.value : '';
+        const items = rawText
+            .split('\n')
+            .map(line => line.trim())
+            .filter(Boolean);
+        if (items.length < 2 || items.length > 10) {
+            showToast('Checklist needs between 2 and 10 items (one per line).', 'amber');
+            return;
+        }
+        if (items.some(item => item.length > 40)) {
+            showToast('Each checklist item must be 40 characters or fewer.', 'amber');
+            return;
+        }
+        payload.checklist_items = items;
     }
 
     try {
@@ -450,18 +486,207 @@ function openCategoryModal() {
     }
 }
 
+function formatActionNum(value) {
+    const num = Number(value) || 0;
+    const rounded = Math.round(num * 100) / 100;
+    if (rounded === 0) return '0';
+    if (Number.isInteger(rounded)) return String(rounded);
+    return String(rounded).replace(/\.?0+$/, '');
+}
+
+let activeActionHabitId = null;
+let activeActionDate = null;
+
+function syncBodyScrollLock() {
+    const anyOpen = ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal'].some(id => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains('hidden');
+    });
+    document.body.classList.toggle('overflow-hidden', anyOpen);
+}
+
+function renderActionModalBody() {
+    const titleEl = document.getElementById('actionModalTitle');
+    const subtitleEl = document.getElementById('actionModalSubtitle');
+    const bodyEl = document.getElementById('actionModalBody');
+    if (!bodyEl || activeActionHabitId === null || !activeActionDate) return;
+
+    const habit = (state.habits || []).find(h => h.id === activeActionHabitId);
+    if (!habit) {
+        closeActionModal();
+        return;
+    }
+
+    if (titleEl) {
+        titleEl.textContent = `${habit.emoji || ''} ${habit.name}`.trim();
+    }
+    if (subtitleEl) {
+        subtitleEl.textContent = activeActionDate;
+    }
+
+    if (habit.habit_type === 'counter') {
+        const target = Number(habit.daily_target) || 1;
+        const step = Number(habit.step_size) || 1;
+        const unit = habit.unit_label || 'times';
+        const val = Number((habit.daily_values || {})[activeActionDate] ?? (activeActionDate === toDateKey(getTodayNoon()) ? habit.today_value : 0)) || 0;
+        const pct = Math.min(100, Math.round((val / target) * 100));
+        const isDone = val >= target;
+
+        bodyEl.innerHTML = `
+            <div class="space-y-2 text-center">
+                <div class="text-3xl font-extrabold tabular-nums ${isDone ? 'text-emerald-500' : 'text-slate-900 dark:text-white'}">
+                    ${formatActionNum(val)} <span class="text-lg font-semibold text-slate-400">/ ${formatActionNum(target)}</span>
+                </div>
+                <div class="text-xs font-medium text-slate-500 dark:text-slate-400">${escapeHtml(unit)} · ${pct}% of daily goal</div>
+                <div class="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden mt-2">
+                    <div class="h-full ${isDone ? 'bg-emerald-500' : 'bg-brand-500'} bar-transition rounded-full" style="width: ${pct}%"></div>
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2.5">
+                <button type="button" data-action="action-counter-delta" data-delta="-${step}"
+                    class="min-h-[48px] rounded-xl text-sm font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 transition touch-manipulation">
+                    −${formatActionNum(step)}
+                </button>
+                <button type="button" data-action="action-counter-delta" data-delta="${step}"
+                    class="min-h-[48px] rounded-xl text-sm font-bold bg-brand-600 hover:bg-brand-500 text-white shadow-md shadow-brand-600/20 transition touch-manipulation">
+                    +${formatActionNum(step)}
+                </button>
+            </div>
+            <div class="flex items-center gap-2">
+                <input id="actionCounterExactInput" type="number" step="any" min="0" value="${formatActionNum(val)}" autocomplete="off"
+                    class="no-spinner flex-1 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-sm tabular-nums focus:outline-none focus:ring-2 focus:ring-brand-500">
+                <button type="button" data-action="action-counter-set"
+                    class="px-4 py-2.5 rounded-xl text-xs font-semibold bg-slate-800 dark:bg-slate-200 text-white dark:text-slate-900 hover:opacity-90 transition touch-manipulation">
+                    Set
+                </button>
+            </div>
+            <button type="button" data-action="action-counter-reset"
+                class="w-full py-2 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 transition touch-manipulation">
+                Reset to 0
+            </button>
+        `;
+    } else if (habit.habit_type === 'checklist') {
+        const items = Array.isArray(habit.checklist_items) ? habit.checklist_items : [];
+        const checkedRaw = (habit.daily_checked_indices || {})[activeActionDate]
+            ?? (activeActionDate === toDateKey(getTodayNoon()) ? habit.today_checked_indices : []);
+        const checkedSet = new Set(Array.isArray(checkedRaw) ? checkedRaw : []);
+        const doneCount = checkedSet.size;
+        const total = items.length;
+        const pct = total > 0 ? Math.min(100, Math.round((doneCount / total) * 100)) : 0;
+        const isDone = total > 0 && doneCount >= total;
+
+        const itemsHtml = items.map((label, idx) => {
+            const checked = checkedSet.has(idx);
+            return `
+                <button type="button" data-action="action-checklist-toggle" data-index="${idx}"
+                    class="w-full min-h-[44px] px-3.5 py-2.5 rounded-xl border flex items-center gap-3 text-left transition touch-manipulation ${checked ? 'border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/50 text-slate-700 dark:text-slate-200 hover:border-brand-400'}">
+                    <span class="w-5 h-5 rounded-md shrink-0 flex items-center justify-center border ${checked ? 'bg-emerald-500 border-emerald-500 text-white' : 'border-slate-300 dark:border-slate-600'}">
+                        ${checked ? '<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>' : ''}
+                    </span>
+                    <span class="text-sm font-medium ${checked ? 'line-through opacity-80' : ''}">${escapeHtml(label)}</span>
+                </button>
+            `;
+        }).join('');
+
+        bodyEl.innerHTML = `
+            <div class="space-y-1.5">
+                <div class="flex items-center justify-between text-xs font-semibold">
+                    <span class="${isDone ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'}">${doneCount} / ${total} done</span>
+                    <span class="text-slate-400">${pct}%</span>
+                </div>
+                <div class="w-full h-2 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                    <div class="h-full ${isDone ? 'bg-emerald-500' : 'bg-brand-500'} bar-transition rounded-full" style="width: ${pct}%"></div>
+                </div>
+            </div>
+            <div class="space-y-2">${itemsHtml}</div>
+        `;
+    }
+
+    if (typeof window.lucide !== 'undefined') {
+        window.lucide.createIcons();
+    }
+}
+
+function openActionModal(habitId, dateKey) {
+    const todayKey = toDateKey(getTodayNoon());
+    if (dateKey > todayKey) {
+        showToast('Cannot log future dates!', 'amber');
+        return;
+    }
+    const modal = document.getElementById('habitActionModal');
+    if (!modal) return;
+    activeActionHabitId = habitId;
+    activeActionDate = dateKey;
+    renderActionModalBody();
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    document.body.classList.add('overflow-hidden');
+}
+
+function closeActionModal() {
+    const modal = document.getElementById('habitActionModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    activeActionHabitId = null;
+    activeActionDate = null;
+    syncBodyScrollLock();
+}
+
+async function handleCounterUpdate(habitId, dateKey, { delta = null, value = null } = {}) {
+    const todayKey = toDateKey(getTodayNoon());
+    if (dateKey > todayKey) {
+        showToast('Cannot log future dates!', 'amber');
+        return;
+    }
+    const habit = (state.habits || []).find(h => h.id === habitId);
+    const wasDone = habit ? (habit.completed_dates || []).includes(dateKey) : false;
+    try {
+        const res = await updateCounterLog(habitId, { date: dateKey, today: todayKey, delta, value });
+        await refreshDashboard({ backgroundRefresh: true });
+        if (activeActionHabitId === habitId && activeActionDate === dateKey) {
+            renderActionModalBody();
+        }
+        if (res.completed && !wasDone) {
+            if (dateKey === todayKey) {
+                triggerCelebration();
+                showToast(`Target hit! (${res.display_badge})`, 'emerald');
+            }
+        }
+    } catch (error) {
+        showToast(error.message || 'Could not update counter', 'amber');
+    }
+}
+
+async function handleChecklistToggle(habitId, dateKey, index) {
+    const todayKey = toDateKey(getTodayNoon());
+    if (dateKey > todayKey) {
+        showToast('Cannot log future dates!', 'amber');
+        return;
+    }
+    const habit = (state.habits || []).find(h => h.id === habitId);
+    const wasDone = habit ? (habit.completed_dates || []).includes(dateKey) : false;
+    try {
+        const res = await updateChecklistLog(habitId, { date: dateKey, today: todayKey, toggleIndex: index });
+        await refreshDashboard({ backgroundRefresh: true });
+        if (activeActionHabitId === habitId && activeActionDate === dateKey) {
+            renderActionModalBody();
+        }
+        if (res.completed && !wasDone && dateKey === todayKey) {
+            triggerCelebration();
+            showToast(`Checklist complete! (${res.display_badge})`, 'emerald');
+        }
+    } catch (error) {
+        showToast(error.message || 'Could not update checklist', 'amber');
+    }
+}
+
 function closeCategoryModal() {
     const modal = document.getElementById('categoryModal');
     if (!modal) return;
     modal.classList.add('hidden');
     modal.classList.remove('flex');
-    const anyOtherOpen = ['habitModal', 'archivedModal'].some(id => {
-        const el = document.getElementById(id);
-        return el && !el.classList.contains('hidden');
-    });
-    if (!anyOtherOpen) {
-        document.body.classList.remove('overflow-hidden');
-    }
+    syncBodyScrollLock();
 }
 
 async function handleDeleteCategory(categoryId, categoryName) {
@@ -514,6 +739,36 @@ function bindEvents() {
         const action = target.dataset.action;
         if (action === 'toggle-date') {
             handleToggleDate(Number(target.dataset.habitId), target.dataset.date);
+        } else if (action === 'open-action-sheet') {
+            openActionModal(Number(target.dataset.habitId), target.dataset.date);
+        } else if (action === 'close-action-modal') {
+            closeActionModal();
+        } else if (action === 'quick-counter-inc') {
+            const habit = (state.habits || []).find(h => h.id === Number(target.dataset.habitId));
+            const step = habit ? (Number(habit.step_size) || 1) : 1;
+            handleCounterUpdate(Number(target.dataset.habitId), target.dataset.date || toDateKey(getTodayNoon()), { delta: step });
+        } else if (action === 'action-counter-delta') {
+            if (activeActionHabitId !== null && activeActionDate) {
+                handleCounterUpdate(activeActionHabitId, activeActionDate, { delta: Number(target.dataset.delta || 0) });
+            }
+        } else if (action === 'action-counter-set') {
+            const input = document.getElementById('actionCounterExactInput');
+            if (input && activeActionHabitId !== null && activeActionDate) {
+                const parsed = parseFloat(input.value);
+                if (!Number.isFinite(parsed) || parsed < 0) {
+                    showToast('Enter a number 0 or greater.', 'amber');
+                } else {
+                    handleCounterUpdate(activeActionHabitId, activeActionDate, { value: parsed });
+                }
+            }
+        } else if (action === 'action-counter-reset') {
+            if (activeActionHabitId !== null && activeActionDate) {
+                handleCounterUpdate(activeActionHabitId, activeActionDate, { value: 0 });
+            }
+        } else if (action === 'action-checklist-toggle') {
+            if (activeActionHabitId !== null && activeActionDate) {
+                handleChecklistToggle(activeActionHabitId, activeActionDate, Number(target.dataset.index));
+            }
         } else if (action === 'edit-habit') {
             const habit = state.habits.find(h => h.id === Number(target.dataset.habitId));
             if (habit) openModal(habit);
@@ -673,10 +928,11 @@ function bindEvents() {
             closeModal();
             closeArchivedModal();
             closeCategoryModal();
+            closeActionModal();
         }
     });
 
-    ['habitModal', 'archivedModal', 'categoryModal'].forEach(id => {
+    ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal'].forEach(id => {
         const modalEl = document.getElementById(id);
         if (!modalEl) return;
         modalEl.addEventListener('click', event => {
@@ -684,6 +940,7 @@ function bindEvents() {
                 if (id === 'habitModal') closeModal();
                 else if (id === 'archivedModal') closeArchivedModal();
                 else if (id === 'categoryModal') closeCategoryModal();
+                else if (id === 'habitActionModal') closeActionModal();
             }
         });
     });
