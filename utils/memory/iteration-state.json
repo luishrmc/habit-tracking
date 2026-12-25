@@ -1,21 +1,21 @@
 {
-  "iteration_id": "iter-2026-12-25-24",
-  "goal": "M9 Bugfix/I24: Cache-bust frontend assets, clarify All/Remaining toggle with live count, improve Sync Now feedback/spinner, and add Node DOM-mock behavioral tests",
+  "iteration_id": "iter-2026-12-25-25",
+  "goal": "I25: Full documentation & memory sync aligned with M5-M9 phone-first architecture, verified GCal OAuth walkthrough, and I24 lessons",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-24",
+      "iteration_id": "iter-2026-12-25-25",
       "status": "completed",
-      "summary": "Diagnosed live DB/logs (0/4 habits completed today, 0/4 enabled for Calendar, 0 POST /api/gcal/sync from iPhone, missing ?v= cache-buster) and scoped minimal I24 fix + Node click tests."
+      "summary": "Inventoried all docs against live backend/main.py (23 routes), .env.example, scripts/, frontend/, and mobile/scriptable/."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-24",
+      "iteration_id": "iter-2026-12-25-25",
       "status": "completed",
-      "summary": "Added ?v=i24 cache-busters, live Remaining (N) label, #gcalSyncIcon animate-spin + clear zero-op toasts + console.error, exported isHabitCompletedToday, and added tests/test_frontend_interactions.mjs (5/5 passing)."
+      "summary": "Rewrote README.md (resolves KI-002), updated docs/google-calendar-setup.md and mobile/scriptable/README.md, added docs/operations.md, and refreshed utils/memory/ and utils/plan/."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-24",
+      "iteration_id": "iter-2026-12-25-25",
       "status": "completed",
-      "summary": "APPROVE: Verified minimal diff, ?v=i24 cache-busters, Remaining (N) live count, Sync Now spinner/toasts/error logging, literal data-action='toggle-date', 5/5 Node behavioral checks, live Docker rebuild & HTTPS probes."
+      "summary": "APPROVE: Exact 23/23 API route match, all GCal Console/troubleshooting steps verified, zero stale timer/extension instructions, docs/operations.md matches backup-db.sh, INDEX.md matches ADR-001..028, KI-002 resolved, GEMINI.md audited read-only."
     }
   }
 }
