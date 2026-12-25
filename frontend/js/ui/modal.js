@@ -1,7 +1,7 @@
-import { CATEGORIES, COLOR_PALETTES, EMOJI_OPTIONS, HABIT_ICONS } from '../config.js?v=i28';
-import { state } from '../state.js?v=i28';
-import { syncCustomSelect } from './select.js?v=i28';
-import { escapeHtml } from './toast.js?v=i28';
+import { CATEGORIES, COLOR_PALETTES, EMOJI_OPTIONS, HABIT_ICONS } from '../config.js?v=i28b';
+import { state } from '../state.js?v=i28b';
+import { syncCustomSelect } from './select.js?v=i28b';
+import { escapeHtml } from './toast.js?v=i28b';
 
 let activeSuggestionIndex = -1;
 

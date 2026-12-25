@@ -329,8 +329,8 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i28');
-const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i28');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i28b');
+const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i28b');
 
 const todayKey = toDateKey(getTodayNoon());
 const weekDays = makeWeekDays(todayKey);
@@ -378,7 +378,7 @@ assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState 
 
 // 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i28');
+await import('../frontend/js/main.js?v=i28b');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -444,7 +444,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i28');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i28b');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -488,11 +488,11 @@ for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptySta
     assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
 }
 
-// 6. Cache-buster ?v=i28 & #habitTimeSlotInput static checks
-assert.match(indexHtml, /styles\.css\?v=i28/, 'index.html should reference styles.css?v=i28');
-assert.match(indexHtml, /js\/main\.js\?v=i28/, 'index.html should reference js/main.js?v=i28');
-assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i28/, 'main.js should import matrix.js?v=i28');
-assert.match(mainJs, /\.\/ui\/modal\.js\?v=i28/, 'main.js should import modal.js?v=i28');
+// 6. Cache-buster ?v=i28b & #habitTimeSlotInput static checks
+assert.match(indexHtml, /styles\.css\?v=i28b/, 'index.html should reference styles.css?v=i28b');
+assert.match(indexHtml, /js\/main\.js\?v=i28b/, 'index.html should reference js/main.js?v=i28b');
+assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i28b/, 'main.js should import matrix.js?v=i28b');
+assert.match(mainJs, /\.\/ui\/modal\.js\?v=i28b/, 'main.js should import modal.js?v=i28b');
 assert.match(indexHtml, /<select[^>]*id="habitTimeSlotInput"[^>]*class="[^"]*\borbit-select\b[^"]*min-h-\[44px\][^"]*text-base sm:text-sm/, '#habitTimeSlotInput should use .orbit-select, min-h-[44px], and text-base sm:text-sm');
 
 // 7. Time-slot grouping hides empty sections & orders morning -> afternoon -> evening -> anytime
@@ -703,6 +703,85 @@ for (const filePath of jsFiles) {
 assert.ok(esImportCount > 0, 'expected to scan local ES module imports under frontend/js/');
 console.log(`CHECK 9 PASS (?v=${canonicalVersion}): ${localHtmlRefs.length} local HTML refs, ${esImportCount} local ES module imports across ${jsFiles.length} JS files verified.`);
 
+// 10. I28.1 Decluttered check-in board, table-fixed alignment, and mobile full-width title checks
+const matrixJs = readFileSync(new URL('../frontend/js/ui/matrix.js', import.meta.url), 'utf8');
+assert.match(indexHtml, /<table[^>]*class="[^"]*\btable-fixed\b[^"]*\borbit-matrix-table\b/, 'desktop matrix <table> must include table-fixed');
+assert.equal(matrixJs.includes('sm:max-w-none'), false, 'matrix.js must remove sm:max-w-none from sticky column');
+assert.match(matrixJs, /\bw-32\b[^"]*min-w-\[8rem\]/, 'desktop actions column must be widened to w-32');
+
+const bookHabit = {
+    id: 99,
+    name: 'Read',
+    category: 'Mind',
+    emoji: '📚',
+    color: 'indigo',
+    habit_type: 'book',
+    time_slot: 'evening',
+    target_per_week: 7,
+    completed_dates: [todayKey],
+    current_streak: 4,
+    best_streak: 12,
+    streak_unit: 'days',
+    total_pages: 300,
+    pages_read: 60,
+    book_progress_pct: 20,
+    book_range_label: 'p. 41–60',
+    is_finished: false,
+    sync_to_calendar: true,
+    reminder_time: '21:00'
+};
+const scheduledHabit = {
+    ...completedHabit,
+    id: 100,
+    name: 'Gym Session',
+    category: 'Fitness',
+    habit_type: 'scheduled',
+    week_completed: 3,
+    week_target: 4,
+    streak_unit: 'weeks'
+};
+
+renderMatrix([completedHabit, bookHabit, scheduledHabit], weekDays, todayKey, 'week', { collapsedSlots: {} });
+
+const desktopHtml = matrixBody.innerHTML;
+const mobileHtml = mobileCards.innerHTML;
+
+// Redundant clutter must be absent from both desktop rows and mobile cards
+for (const html of [desktopHtml, mobileHtml]) {
+    assert.equal(html.includes('Best:'), false, 'Best: streak text must be removed from board');
+    assert.equal(html.includes('book-progress'), false, 'bookProgressText element must be removed from board');
+    assert.equal(html.includes('milestone-progress'), false, 'milestoneProgressText element must be removed from board');
+    assert.equal(html.includes('gcal-chip'), false, 'GCal reminder chip must be removed from board');
+    assert.equal(html.includes('>Mind<'), false, 'category pill Mind must be removed from board');
+    assert.equal(html.includes('>Health<'), false, 'category pill Health must be removed from board');
+    assert.equal(html.includes('>Fitness<'), false, 'category pill Fitness must be removed from board');
+    assert.equal(html.includes('21:00'), false, 'GCal reminder time must be removed from board');
+    assert.equal(html.includes('p. 41–60'), true, 'bookRangeLabel (p. 41–60) must be preserved');
+    assert.equal(html.includes('3/4 wk'), true, 'scheduled compact cue (3/4 wk) must be rendered');
+    assert.equal(html.includes('data-action="move-habit-up"'), true, 'move-habit-up button must be preserved');
+    assert.equal(html.includes('data-action="move-habit-down"'), true, 'move-habit-down button must be preserved');
+    assert.equal(html.includes('data-action="edit-habit"'), true, 'edit-habit button must be preserved');
+    assert.equal(html.includes('data-action="archive-habit"'), true, 'archive-habit button must be preserved');
+    assert.equal(html.includes('data-action="toggle-date"'), true, 'toggle-date button must be preserved');
+}
+
+// Mobile card Line 1 must NOT contain the 4 action buttons squeezing the title
+const bookCardMatch = mobileHtml.match(/data-mobile-habit-id="99"[\s\S]*?(?=data-mobile-habit-id=|$)/);
+assert.ok(bookCardMatch, 'book mobile card should render');
+const bookCardHtml = bookCardMatch[0];
+const firstRowEnd = bookCardHtml.indexOf('data-mobile-streak-pill="99"');
+assert.ok(firstRowEnd > 0, 'book mobile card Line 1 should contain streak pill');
+const firstRowHtml = bookCardHtml.slice(0, firstRowEnd);
+assert.match(firstRowHtml, /\bflex-1 min-w-0\b/, 'mobile card title must have flex-1 min-w-0 full width');
+assert.equal(firstRowHtml.includes('move-habit-up'), false, 'move-habit-up must not squeeze mobile Line 1');
+assert.equal(firstRowHtml.includes('edit-habit'), false, 'edit-habit must not squeeze mobile Line 1');
+assert.equal(firstRowHtml.includes('archive-habit'), false, 'archive-habit must not squeeze mobile Line 1');
+
+// Positive habit should have NO Line 2 badge cue on mobile
+const posCardMatch = mobileHtml.match(/data-mobile-habit-id="1"[\s\S]*?(?=data-slot-section=|data-mobile-habit-id=|$)/);
+assert.ok(posCardMatch, 'positive mobile card should render');
+assert.equal(posCardMatch[0].includes('rounded-md'), false, 'positive habit mobile card should have no Line 2 badge cue');
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 9 frontend interaction & static checks succeeded.');
+console.log('PASS: all 10 frontend interaction & static checks succeeded.');

@@ -1,27 +1,22 @@
 {
-  "iteration_id": "iter-2026-12-25-28",
-  "goal": "Phase 1 / M10.1: Today Organization (time_slot + sort_order, collapsible sections, reorder buttons, ?v=i28)",
+  "iteration_id": "iter-2026-12-25-28b",
+  "goal": "UI Polish Pass I28.1: Declutter Weekly Check-in Board, fix Read (book) layout-breaking column on mobile & desktop, and bump cache-buster to ?v=i28b",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-28",
+      "iteration_id": "iter-2026-12-25-28b",
       "status": "completed",
-      "summary": "Audited backend, frontend, and test files; wrote exact contract for time_slot + sort_order migration, TimeSlot/HabitReorderRequest models, POST /api/habits/reorder before {habit_id} routes, WidgetHabitItem 13-key lock, collapsible grouped sections with localStorage persistence, optimistic ↑/↓ reorder, keeping All | Remaining removed, and ?v=i28 cache-buster bump."
-    },
-    "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-28",
-      "status": "completed",
-      "summary": "Added idempotent time_slot and sort_order columns in backend/database.py, TimeSlot/HabitReorderItem/HabitReorderRequest models in backend/models.py (WidgetHabitItem locked at 13 keys), sort_order ASC/id ASC ordering, POST /api/habits/reorder before {habit_id} routes, and export/import support in backend/main.py. Added 4 focused API & migration tests in tests/test_api.py; .venv/bin/pytest -v passed (63 passed, 1 warning)."
+      "summary": "Audited frontend/js/ui/matrix.js, frontend/index.html, frontend/styles.css, and tests/test_frontend_interactions.mjs. Pinpointed exact mobile (~60px squeezed title col from 214px shrink-0 action cluster) and desktop (table-auto + sm:max-w-none + w-20 actions col) root causes for Read (book) overflow/shift. Wrote scoped 2-line hierarchy contract and ?v=i28b bump plan to utils/plan/current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-28",
+      "iteration_id": "iter-2026-12-25-28b",
       "status": "completed",
-      "summary": "Completed M10.1 restart (?v=i28): applied uniform ?v=i28 cache-busters across all 21 local ES module imports in frontend/js/main.js (11), frontend/js/ui/archived_modal.js (3), frontend/js/ui/matrix.js (3), and frontend/js/ui/modal.js (4), and verified both local HTML refs (styles.css?v=i28, js/main.js?v=i28). Added permanent Check #9 to tests/test_frontend_interactions.mjs enforcing canonical ?v=<token> parity, file existence, and exported named/default bindings across all 12 JS files under frontend/js/. Verified zero M10.2/M10.3 refs in frontend/, node --check passed on all modified JS/MJS files, and node tests/test_frontend_interactions.mjs passed (9/9)."
+      "summary": "Decluttered Check-In Board in frontend/js/ui/matrix.js (removed category pill, Best: Xd, GCal chip, verbose bookProgressText/milestoneProgressText; added compact renderHabitCueHtml 2-line hierarchy; mobile cards give Line 1 full flex-1 min-w-0 width and move ↑/↓/Edit/Archive to a dedicated footer strip with 44px touch targets; desktop uses w-56/lg:w-64 capped sticky col without sm:max-w-none, w-32 actions col, and table-fixed in frontend/index.html). Bumped all 2 HTML refs and 21 ES module imports uniformly to ?v=i28b. Updated tests/test_frontend_interactions.mjs with Check #10; node --check and node tests/test_frontend_interactions.mjs passed (10/10, CHECK 9 PASS ?v=i28b)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-28",
+      "iteration_id": "iter-2026-12-25-28b",
       "status": "completed",
       "verdict": "APPROVE",
-      "summary": "Re-verified hardened M10.1 restart (?v=i28): pytest 63 passed (1 warning), frontend interaction checks 9/9 passed (including CHECK 9: 2 local HTML refs and 21 local ES module imports across 12 JS files verified at ?v=i28), design_audit_gate passed, and node --check passed for all 7 JS files. Confirmed zero M10.2/M10.3 leakage, 9 unstaged Hydrogen->Helium files untouched, zero DROP TABLE, WidgetHabitItem locked at 13 keys, local YYYY-MM-DD dates only (no toISOString()), no autocomplete=\"on\" or <datalist>, .orbit-select on selects, and literal data-action=\"toggle-date\"."
+      "summary": "Verified zero changes to backend/, mobile/, or SQLite DB; 9 unstaged Hydrogen->Helium files untouched; 2 HTML refs and 21 ES module imports uniformly bumped to ?v=i28b with zero stale ?v=i28 refs; clutter removed (Best:, bookProgressText, milestoneProgressText, category pills, GCal chip) while preserving ↑/↓, Edit, Archive, Counter +, check-in toggles, collapsible slot headers, and 2-line book cue; desktop table-fixed, w-32 actions col, capped sticky col (no sm:max-w-none), literal data-action=\"toggle-date\", zero toISOString(), zero DROP TABLE. Checks passed: pytest (63/63), frontend interactions (10/10), design_audit_gate.py (OK), node --check (exit 0)."
     }
   }
 }

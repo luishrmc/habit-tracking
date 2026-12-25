@@ -1,6 +1,6 @@
-import { COLOR_PALETTES, TIME_SLOT_META, TIME_SLOT_ORDER } from '../config.js?v=i28';
-import { toDateKey } from '../dates.js?v=i28';
-import { escapeHtml } from './toast.js?v=i28';
+import { COLOR_PALETTES, TIME_SLOT_META, TIME_SLOT_ORDER } from '../config.js?v=i28b';
+import { toDateKey } from '../dates.js?v=i28b';
+import { escapeHtml } from './toast.js?v=i28b';
 
 function normalizeTimeSlot(slot) {
     return TIME_SLOT_ORDER.includes(slot) ? slot : 'anytime';
@@ -219,7 +219,7 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
     const weekCompleted = habit.week_completed ?? 0;
     const weekTarget = habit.week_target ?? weeklyTarget;
     const scheduledQuotaMet = isScheduled && weekCompleted >= weekTarget;
-    const scheduledBadgeText = isScheduled ? `${weekCompleted}/${weekTarget} this week` : '';
+    const scheduledBadgeText = isScheduled ? `${weekCompleted}/${weekTarget} wk` : '';
 
     const isMilestone = habit.habit_type === 'milestone';
     const milestoneFinished = isMilestone && Boolean(habit.is_finished);
@@ -436,13 +436,40 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
     `;
 }
 
+function renderHabitCueHtml(habit, vm, todayKey, isMobile) {
+    const prefix = isMobile ? 'mobile-' : '';
+    const sizeCls = isMobile
+        ? 'text-[10px] font-semibold px-1.5 py-0.5 rounded-md'
+        : 'text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md';
+
+    if (vm.isBook && vm.bookRangeLabel) {
+        return `<span data-${prefix}book-range="${habit.id}" class="${sizeCls} truncate ${getBookBadgeClasses(vm.isFinished)}">${escapeHtml(vm.bookRangeLabel)}</span>`;
+    }
+    if (vm.isMilestone && vm.milestoneRangeLabel) {
+        return `<span data-${prefix}milestone-range="${habit.id}" class="${sizeCls} truncate ${getBookBadgeClasses(vm.milestoneFinished)}">${escapeHtml(vm.milestoneRangeLabel)}</span>`;
+    }
+    if (vm.isScheduled && vm.scheduledBadgeText) {
+        return `<span data-${prefix}scheduled-badge="${habit.id}" class="${sizeCls} truncate ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${escapeHtml(vm.scheduledBadgeText)}</span>`;
+    }
+    if (vm.isCounter) {
+        return `<span data-${prefix}counter-badge="${habit.id}" class="${sizeCls} tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation shrink-0">+</button>`;
+    }
+    if (vm.isChecklist) {
+        return `<span data-${prefix}checklist-badge="${habit.id}" class="${sizeCls} tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>`;
+    }
+    if (vm.isRating) {
+        return `<span data-${prefix}rating-badge="${habit.id}" class="${sizeCls} tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>`;
+    }
+    if (vm.isCleanStreak) {
+        return `<span data-${prefix}clean-badge="${habit.id}" class="${sizeCls} tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>`;
+    }
+    return '';
+}
+
 function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth, slotMeta = null) {
     const safeName = escapeHtml(habit.name);
-    const safeCategory = escapeHtml(habit.category);
     const safeEmoji = escapeHtml(habit.emoji);
-    const safeBookRange = escapeHtml(vm.bookRangeLabel);
-    const safeScheduledBadge = escapeHtml(vm.scheduledBadgeText);
-    const safeMilestoneRange = escapeHtml(vm.milestoneRangeLabel);
+    const cueHtml = renderHabitCueHtml(habit, vm, todayKey, true);
 
     const streakClasses = habit.current_streak > 0
         ? 'bg-amber-500/15 text-amber-500'
@@ -496,42 +523,32 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth, slotMet
     }
 
     return `
-        <div data-mobile-habit-id="${habit.id}" class="p-3.5 space-y-3">
-            <div class="flex items-start justify-between gap-2.5">
-                <div class="flex items-center gap-2.5 min-w-0">
+        <div data-mobile-habit-id="${habit.id}" class="p-3.5 space-y-2.5">
+            <div class="flex items-center justify-between gap-2.5 min-w-0">
+                <div class="flex items-center gap-2.5 flex-1 min-w-0">
                     <div class="w-9 h-9 rounded-xl ${vm.palette.soft} flex items-center justify-center text-lg shrink-0">
                         ${safeEmoji}
                     </div>
-                    <div class="min-w-0">
-                        <div class="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
-                        <div class="flex flex-wrap items-center gap-1 mt-0.5">
-                            <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
-                            ${vm.isBook && safeBookRange ? `<span data-mobile-book-range="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
-                            ${vm.isScheduled && safeScheduledBadge ? `<span data-mobile-scheduled-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${safeScheduledBadge}</span>` : ''}
-                            ${vm.isMilestone && safeMilestoneRange ? `<span data-mobile-milestone-range="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
-                            ${vm.isCounter ? `<span data-mobile-counter-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation">+</button>` : ''}
-                            ${vm.isChecklist ? `<span data-mobile-checklist-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
-                            ${vm.isCleanStreak ? `<span data-mobile-clean-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>` : ''}
-                            ${vm.isRating ? `<span data-mobile-rating-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>` : ''}
-                            ${vm.showGCalChip ? `<span data-mobile-gcal-chip="${habit.id}" class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400 tabular-nums whitespace-nowrap">📅 ${escapeHtml(vm.gcalReminderTime)}</span>` : ''}
-                            <span data-mobile-best-streak="${habit.id}" class="text-[10px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
-                        </div>
-                        ${vm.isBook && vm.bookProgressText ? `<div data-mobile-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
-                        ${vm.isMilestone && vm.milestoneProgressText ? `<div data-mobile-milestone-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.milestoneProgressText)}</div>` : ''}
-                    </div>
+                    <div class="font-semibold text-sm text-slate-800 dark:text-slate-100 leading-snug flex-1 min-w-0 break-words">${safeName}</div>
                 </div>
-                <div class="shrink-0 flex items-center gap-1.5">
-                    <div data-mobile-streak-pill="${habit.id}" class="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold ${streakClasses}">
-                        <i data-lucide="flame" class="w-3.5 h-3.5 ${habit.current_streak > 0 ? 'fill-amber-500' : ''}"></i>
-                        <span>${habit.current_streak}${vm.streakSuffix}</span>
-                    </div>
+                <div data-mobile-streak-pill="${habit.id}" class="shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold ${streakClasses}">
+                    <i data-lucide="flame" class="w-3.5 h-3.5 ${habit.current_streak > 0 ? 'fill-amber-500' : ''}"></i>
+                    <span>${habit.current_streak}${vm.streakSuffix}</span>
+                </div>
+            </div>
+            <div class="flex items-center justify-between gap-2 min-w-0">
+                <div class="flex items-center gap-1.5 min-w-0 flex-wrap">
+                    ${cueHtml}
+                </div>
+                <div class="shrink-0 flex items-center gap-1">
                     ${slotMeta ? renderReorderButtons(habit.id, slotMeta.slot, slotMeta.index, slotMeta.total, safeName) : ''}
                     <button
                         type="button"
                         data-action="edit-habit"
                         data-habit-id="${habit.id}"
-                        class="p-1.5 rounded-lg touch-manipulation text-slate-400 hover:text-brand-500 hover:bg-brand-500/10 transition"
-                        title="Edit Habit">
+                        class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg touch-manipulation text-slate-400 hover:text-brand-500 hover:bg-brand-500/10 transition"
+                        title="Edit Habit"
+                        aria-label="Edit ${safeName}">
                         <i data-lucide="pencil" class="w-4 h-4"></i>
                     </button>
                     <button
@@ -539,8 +556,9 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth, slotMet
                         data-action="archive-habit"
                         data-habit-id="${habit.id}"
                         data-habit-name="${safeName}"
-                        class="p-1.5 rounded-lg touch-manipulation text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
-                        title="Archive Habit">
+                        class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg touch-manipulation text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
+                        title="Archive Habit"
+                        aria-label="Archive ${safeName}">
                         <i data-lucide="archive" class="w-4 h-4"></i>
                     </button>
                 </div>
@@ -595,29 +613,21 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             const bookRangeEl = card.querySelector(`[data-mobile-book-range="${habit.id}"]`);
             if (bookRangeEl) {
                 bookRangeEl.textContent = vm.bookRangeLabel;
-                bookRangeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}`;
-            }
-            const bookProgressEl = card.querySelector(`[data-mobile-book-progress="${habit.id}"]`);
-            if (bookProgressEl) {
-                bookProgressEl.textContent = vm.bookProgressText;
+                bookRangeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md truncate ${getBookBadgeClasses(vm.isFinished)}`;
             }
         }
         if (vm.isScheduled) {
             const scheduledBadgeEl = card.querySelector(`[data-mobile-scheduled-badge="${habit.id}"]`);
             if (scheduledBadgeEl) {
                 scheduledBadgeEl.textContent = vm.scheduledBadgeText;
-                scheduledBadgeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}`;
+                scheduledBadgeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md truncate ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}`;
             }
         }
         if (vm.isMilestone) {
             const milestoneRangeEl = card.querySelector(`[data-mobile-milestone-range="${habit.id}"]`);
             if (milestoneRangeEl) {
                 milestoneRangeEl.textContent = vm.milestoneRangeLabel;
-                milestoneRangeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}`;
-            }
-            const milestoneProgressEl = card.querySelector(`[data-mobile-milestone-progress="${habit.id}"]`);
-            if (milestoneProgressEl) {
-                milestoneProgressEl.textContent = vm.milestoneProgressText;
+                milestoneRangeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md truncate ${getBookBadgeClasses(vm.milestoneFinished)}`;
             }
         }
         if (vm.isCounter) {
@@ -651,7 +661,7 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
 
         const streakPill = card.querySelector(`[data-mobile-streak-pill="${habit.id}"]`);
         if (streakPill) {
-            streakPill.className = `inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`;
+            streakPill.className = `shrink-0 inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`;
             const flameEl = streakPill.querySelector('svg, i');
             if (flameEl) {
                 flameEl.classList.toggle('fill-amber-500', habit.current_streak > 0);
@@ -660,11 +670,6 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             if (streakSpan) {
                 streakSpan.textContent = `${habit.current_streak}${vm.streakSuffix}`;
             }
-        }
-
-        const bestStreakEl = card.querySelector(`[data-mobile-best-streak="${habit.id}"]`);
-        if (bestStreakEl) {
-            bestStreakEl.textContent = `Best: ${habit.best_streak}${vm.streakSuffix}`;
         }
 
         periodDays.forEach((d, dayIdx) => {
@@ -773,29 +778,21 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             const bookRangeEl = row.querySelector(`[data-book-range="${habit.id}"]`);
             if (bookRangeEl) {
                 bookRangeEl.textContent = vm.bookRangeLabel;
-                bookRangeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}`;
-            }
-            const bookProgressEl = row.querySelector(`[data-book-progress="${habit.id}"]`);
-            if (bookProgressEl) {
-                bookProgressEl.textContent = vm.bookProgressText;
+                bookRangeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md truncate ${getBookBadgeClasses(vm.isFinished)}`;
             }
         }
         if (vm.isScheduled) {
             const scheduledBadgeEl = row.querySelector(`[data-scheduled-badge="${habit.id}"]`);
             if (scheduledBadgeEl) {
                 scheduledBadgeEl.textContent = vm.scheduledBadgeText;
-                scheduledBadgeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}`;
+                scheduledBadgeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md truncate ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}`;
             }
         }
         if (vm.isMilestone) {
             const milestoneRangeEl = row.querySelector(`[data-milestone-range="${habit.id}"]`);
             if (milestoneRangeEl) {
                 milestoneRangeEl.textContent = vm.milestoneRangeLabel;
-                milestoneRangeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}`;
-            }
-            const milestoneProgressEl = row.querySelector(`[data-milestone-progress="${habit.id}"]`);
-            if (milestoneProgressEl) {
-                milestoneProgressEl.textContent = vm.milestoneProgressText;
+                milestoneRangeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md truncate ${getBookBadgeClasses(vm.milestoneFinished)}`;
             }
         }
         if (vm.isCounter) {
@@ -838,11 +835,6 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             if (streakSpan) {
                 streakSpan.textContent = `${habit.current_streak}${vm.streakSuffix}`;
             }
-        }
-
-        const bestStreakEl = row.querySelector(`[data-best-streak="${habit.id}"]`);
-        if (bestStreakEl) {
-            bestStreakEl.textContent = `Best: ${habit.best_streak}${vm.streakSuffix}`;
         }
 
         periodDays.forEach(d => {
@@ -942,7 +934,17 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         }
     }
 
-    let headerHTML = `<th class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 w-36 min-w-[8.75rem] max-w-[9.5rem] sm:w-64 sm:min-w-[14rem] sm:max-w-none orbit-sticky-header">Habit &amp; Category</th>`;
+    const tableEl = typeof headerRow.closest === 'function' ? headerRow.closest('table') : null;
+    if (tableEl && tableEl.style) {
+        if (isMonth) {
+            const minMonthWidth = 256 + periodDays.length * 36 + 112 + 96 + 128;
+            tableEl.style.minWidth = `${minMonthWidth}px`;
+        } else {
+            tableEl.style.minWidth = '';
+        }
+    }
+
+    let headerHTML = `<th class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 w-56 min-w-[14rem] max-w-[14rem] lg:w-64 lg:min-w-[16rem] lg:max-w-[16rem] orbit-sticky-header">Habit</th>`;
     periodDays.forEach((d, idx) => {
         const key = periodKeys[idx];
         const isToday = key === todayKey;
@@ -969,8 +971,8 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
     });
     headerHTML += `
         <th class="py-3.5 px-3 text-center w-28 min-w-[7rem]">${isMonth ? 'Monthly Goal' : 'Weekly Goal'}</th>
-        <th class="py-3.5 px-3 text-center w-28 min-w-[6.5rem]">Streak</th>
-        <th class="py-3.5 pr-4 pl-2 text-right w-20"></th>
+        <th class="py-3.5 px-3 text-center w-24 min-w-[6rem]">Streak</th>
+        <th class="py-3.5 pr-4 pl-2 text-right w-32 min-w-[8rem]"></th>
     `;
     headerRow.dataset.periodSig = periodSignature;
     headerRow.dataset.layoutSig = layoutSignature;
@@ -1045,11 +1047,8 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         const rowsHtml = group.habits.map((habit, idx) => {
             const vm = computeHabitViewModel(habit, periodDays, isMonth);
             const safeName = escapeHtml(habit.name);
-            const safeCategory = escapeHtml(habit.category);
             const safeEmoji = escapeHtml(habit.emoji);
-            const safeBookRange = escapeHtml(vm.bookRangeLabel);
-            const safeScheduledBadge = escapeHtml(vm.scheduledBadgeText);
-            const safeMilestoneRange = escapeHtml(vm.milestoneRangeLabel);
+            const cueHtml = renderHabitCueHtml(habit, vm, todayKey, false);
 
             const cellPad = isMonth ? 'py-2.5 px-0.5 text-center' : 'py-2.5 px-1.5 sm:py-3 sm:px-2 text-center';
             const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
@@ -1111,27 +1110,14 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
 
             return `
                 <tr data-habit-id="${habit.id}" data-slot="${group.slot}" class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
-                    <td class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 orbit-sticky-col max-w-[9.5rem] sm:max-w-none">
-                        <div class="flex items-center gap-2 sm:gap-3">
+                    <td class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 w-56 min-w-[14rem] max-w-[14rem] lg:w-64 lg:min-w-[16rem] lg:max-w-[16rem] overflow-hidden orbit-sticky-col">
+                        <div class="flex items-center gap-2.5 sm:gap-3 min-w-0">
                             <div class="w-8 h-8 sm:w-10 sm:h-10 rounded-lg sm:rounded-xl ${vm.palette.soft} flex items-center justify-center text-base sm:text-lg shrink-0">
                                 ${safeEmoji}
                             </div>
-                            <div class="min-w-0">
+                            <div class="flex-1 min-w-0">
                                 <div class="font-semibold text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
-                                <div class="flex flex-wrap items-center gap-1 sm:gap-2 mt-0.5">
-                                    <span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
-                                    ${vm.isBook && safeBookRange ? `<span data-book-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
-                                    ${vm.isScheduled && safeScheduledBadge ? `<span data-scheduled-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${safeScheduledBadge}</span>` : ''}
-                                    ${vm.isMilestone && safeMilestoneRange ? `<span data-milestone-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
-                                    ${vm.isCounter ? `<span data-counter-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation">+</button>` : ''}
-                                    ${vm.isChecklist ? `<span data-checklist-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
-                                    ${vm.isCleanStreak ? `<span data-clean-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>` : ''}
-                                    ${vm.isRating ? `<span data-rating-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>` : ''}
-                                    ${vm.showGCalChip ? `<span data-gcal-chip="${habit.id}" class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400 tabular-nums whitespace-nowrap">📅 ${escapeHtml(vm.gcalReminderTime)}</span>` : ''}
-                                    <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
-                                </div>
-                                ${vm.isBook && vm.bookProgressText ? `<div data-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
-                                ${vm.isMilestone && vm.milestoneProgressText ? `<div data-milestone-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.milestoneProgressText)}</div>` : ''}
+                                ${cueHtml ? `<div class="flex items-center gap-1.5 mt-0.5 min-w-0">${cueHtml}</div>` : ''}
                             </div>
                         </div>
                     </td>
@@ -1153,7 +1139,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                             <span>${habit.current_streak}${vm.streakSuffix}</span>
                         </div>
                     </td>
-                    <td class="py-3.5 pr-4 pl-2 text-right">
+                    <td class="py-3.5 pr-4 pl-2 text-right w-32 min-w-[8rem] whitespace-nowrap">
                         <div class="inline-flex items-center justify-end gap-0.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
                             ${renderReorderButtons(habit.id, group.slot, idx, group.habits.length, safeName)}
                             <button

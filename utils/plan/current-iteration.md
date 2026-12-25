@@ -1,185 +1,112 @@
-# Iteration Contract: Phase 1 / M10.1 — Today Organization (`time_slot` + `sort_order`)
+# Current Iteration Contract: I28.1 — Declutter Check-in Board & Fix `Read` (`book`) Layout
 
-- **Iteration ID**: `iter-2026-12-25-28`
-- **Cache-Buster**: `?v=i27` → `?v=i28`
-- **User-Approved Resolutions**:
-  - `All | Remaining` toggle (`#statusRemainingBtn`, `set-status-filter`, `allDoneEmptyState`) was removed in `3d1631b` (M9/I27); **KEEP it removed**.
-  - Only `categoryFilterBar` remains and must continue filtering across grouped time-slot sections.
-
----
-
-## 1. Database Schema & Idempotent Migration (`backend/database.py`)
-
-Current state:
-- `habits` `CREATE TABLE` at lines 13–27.
-- `HABIT_MIGRATION_COLUMNS` tuple at lines 64–70.
-- `init_db()` runs `PRAGMA table_info(habits)` and executes `ALTER TABLE habits ADD COLUMN ...` at lines 99–111.
-
-Required changes:
-1. Add columns to `SCHEMA_SQL` `CREATE TABLE IF NOT EXISTS habits (...)`:
-   - `time_slot TEXT NOT NULL DEFAULT 'anytime'`
-   - `sort_order INTEGER NOT NULL DEFAULT 0`
-2. Append the same two tuples to `HABIT_MIGRATION_COLUMNS`:
-   - `("time_slot", "TEXT NOT NULL DEFAULT 'anytime'")`
-   - `("sort_order", "INTEGER NOT NULL DEFAULT 0")`
-3. Zero `DROP TABLE`, zero destructive migrations. Existing rows safely default to `'anytime'` and `0`.
+- **Iteration ID**: `iter-2026-12-25-28b`
+- **Cache-Buster**: `?v=i28b` (uniform bump from `?v=i28`)
+- **Scope**: `frontend/` (`matrix.js`, `styles.css`, `index.html`, ES module `?v=i28b` imports) + cache-buster assertions in `tests/test_frontend_interactions.mjs`.
+- **Out of Scope (Zero Changes)**: `backend/`, `mobile/`, SQLite schema/DB.
 
 ---
 
-## 2. Pydantic Models & Validation (`backend/models.py`)
+## 1. Exact Root Cause Analysis
 
-Current state:
-- `HabitType` literal at lines 14–23.
-- `HabitCreate` at lines 357–510.
-- `HabitUpdate` at lines 513–558.
-- `HabitResponse` at lines 561–616.
-- `WidgetHabitItem` at lines 917–932 (**strictly locked at 13 top-level fields**; enforced by `tests/test_gcal.py:356` and `tests/test_api.py:1299,1573,1662`).
+### A. Mobile (`~390px`) — `renderMobileHabitCard` (`frontend/js/ui/matrix.js:483-536`)
+1. The card header (`L485`) is a single horizontal flex row (`flex items-start justify-between gap-2.5`).
+2. The right action cluster (`L510-535`) is `shrink-0` and packs 5 controls side-by-side:
+   - Streak pill (`L511-514`, `~46px`)
+   - `↑` and `↓` buttons (`L515`, `.orbit-reorder-btn` forced to `min-width: 44px; min-height: 44px` on `<768px` in `frontend/styles.css:514-521`, totaling `88px`)
+   - Edit pencil button (`L516-523`, `~28px`)
+   - Archive button (`L524-532`, `~28px`)
+   - Internal gaps (`gap-1.5` × 4 = `24px`)
+   - **Total right cluster width ≈ `214px`**.
+3. Inside `<main class="px-4">` (`358px` card width at `390px` viewport), minus card padding (`p-3.5` = `28px`), emoji box (`36px` + `10px` gap), and outer gap (`10px`), the left text column (`L491-508`) is squeezed down to **`~60px`** wide!
+4. Inside that `~60px` column, `Read` (`book` habit) stacks:
+   - Habit name (`L492`)
+   - Wrapping metadata row (`L493-504`): Category pill (`L494`), `bookRangeLabel` (`p. X–Y`, `L495`), optional GCal chip (`📅 HH:MM`, `L502`), `Best: Xd` (`L503`)
+   - Extra 3rd line: verbose `bookProgressText` (`pages / total p. (pct%)`, `L505`)
+   - Result: `Read` and badges wrap/truncate awkwardly and bloat the card height.
 
-Required changes:
-1. Define type alias:
-   ```python
-   TimeSlot = Literal["morning", "afternoon", "evening", "anytime"]
-   ```
-   Invalid values must fail Pydantic validation with HTTP `422`.
-2. Add fields to:
-   - `HabitCreate`:
-     - `time_slot: TimeSlot = "anytime"`
-     - `sort_order: int = 0`
-   - `HabitUpdate`:
-     - `time_slot: TimeSlot | None = None`
-     - `sort_order: int | None = None`
-   - `HabitResponse`:
-     - `time_slot: TimeSlot = "anytime"`
-     - `sort_order: int = 0`
-3. Add reorder request/response models:
-   ```python
-   class HabitReorderItem(BaseModel):
-       habit_id: int
-       sort_order: int = Field(..., ge=0)
-
-   class HabitReorderRequest(BaseModel):
-       items: list[HabitReorderItem] | None = None
-       habit_ids: list[int] | None = None
-
-       @model_validator(mode="after")
-       def validate_non_empty(self) -> HabitReorderRequest:
-           if self.items is None and self.habit_ids is None:
-               raise ValueError("Provide either 'items' or 'habit_ids'.")
-           if self.items is not None and len(self.items) == 0:
-               raise ValueError("'items' must not be empty.")
-           if self.habit_ids is not None and len(self.habit_ids) == 0:
-               raise ValueError("'habit_ids' must not be empty.")
-           return self
-   ```
-4. **Do NOT modify `WidgetHabitItem`** — keep strictly at 13 top-level fields.
+### B. Desktop (`>=768px`) — `renderMatrix` (`frontend/js/ui/matrix.js:943-973`, `L1090-1166`) & `frontend/index.html:231`
+1. `frontend/index.html:231` renders `<table class="w-full text-left border-separate border-spacing-0 orbit-matrix-table min-w-[540px] sm:min-w-[720px]">` **without `table-fixed`** (browser uses `table-auto`).
+2. The sticky habit column (`L943` header, `L1090` body cell) sets `sm:max-w-none`, allowing its content to push the sticky column wider than `sm:w-64` and shift day columns sideways.
+3. The inner flex container (`L1091`) and text wrapper (`L1095`) lack `flex-1 min-w-0` / `overflow-hidden`, so `Read` (`book` habit) stacking Category (`L1098`) + `bookRangeLabel` (`L1099`) + GCal chip (`L1106`) + `Best: Xd` (`L1107`) + 3rd line `bookProgressText` (`L1109`) widens column 1 in `table-auto` mode.
+4. The desktop Actions column header (`L969`) is `w-20` (`80px`), which is narrower than its 4 inline buttons (`↑`, `↓`, Edit, Archive ≈ `120–128px`).
 
 ---
 
-## 3. Backend Endpoints (`backend/main.py`)
+## 2. Exact Declutter & 2-Line Hierarchy Contract
 
-Current state:
-- `_fetch_habits_with_logs` (lines 274–314) currently orders by `ORDER BY id DESC` (line 297).
-- `_build_habit_response` (lines 317–504) constructs `HabitResponse`.
-- `list_habits` at line 552, `create_habit` at line 585, `update_habit` at line 662, `restore_habit` at line 947, `delete_or_archive_habit` at line 965.
-- `export_backup` at line 1054 (`SELECT * FROM habits ... ORDER BY id ASC` automatically exports new columns; keep deterministic order or `ORDER BY sort_order ASC, id ASC`).
-- `import_backup` at line 1094 explicitly lists `habits` columns in both `INSERT` statements (lines 1152–1203).
-- `get_widget_summary` at line 1911 (sorts by `(completed_today, -current_streak, id)`).
-- `get_reminders` at line 2135.
+### Strip (Redundant on Compact Check-in Board)
+Remove from **both** `renderMobileHabitCard` (`matrix.js`) and desktop row rendering (`renderMatrix`, `matrix.js`):
+- Category pill (`safeCategory`, `L494` / `L1098`) — already in Category Filter Bar.
+- `Best: Xd` text (`data-mobile-best-streak` / `data-best-streak`, `L503` / `L1107`) — already in KPI All-Time Best & Streak Momentum chart.
+- Verbose 3rd-line progress text: `bookProgressText` (`L505` / `L1109`) and `milestoneProgressText` (`L506` / `L1110`).
+- GCal reminder chip (`📅 HH:MM`, `L502` / `L1106`) — already visible in Edit modal and Calendar status bar.
 
-Required changes:
-1. **Ordering**: Update `_fetch_habits_with_logs` line 297 from `ORDER BY id DESC` to:
-   ```sql
-   ORDER BY sort_order ASC, id ASC
-   ```
-2. **`_build_habit_response`**: Read `row["time_slot"]` (fallback `"anytime"` if not in `("morning", "afternoon", "evening", "anytime")`) and `int(row["sort_order"] or 0)` and pass both into `HabitResponse(...)`.
-3. **`create_habit` (`POST /api/habits`)**: Persist `time_slot` and `sort_order` in the `INSERT INTO habits (...)` statement.
-4. **`update_habit` (`PATCH /api/habits/{habit_id}`)**: `model_dump(exclude_unset=True)` already includes `time_slot` and `sort_order` when provided, writing them via dynamic `UPDATE habits SET ...`.
-5. **New Endpoint — `POST /api/habits/reorder`**:
-   - **MUST be registered BEFORE any `/api/habits/{habit_id}` route** (before `PATCH /api/habits/{habit_id}` at line 662) so FastAPI never routes `"reorder"` as a dynamic path param.
-   - Accepts `HabitReorderRequest` (`items: list[{habit_id, sort_order}]` OR `habit_ids: list[int]`, where `habit_ids` assigns `sort_order = index` in sequence).
-   - Runs inside an atomic transaction (`BEGIN` / `COMMIT` / `ROLLBACK` on error).
-   - Rejects unknown or archived `habit_id`s with `404` or `400` and rolls back.
-   - Returns `{"updated": count, "order": [{"id": hid, "sort_order": order}, ...]}` (HTTP `200`).
-6. **`export_backup` / `import_backup`**:
-   - `export_backup`: already uses `SELECT * FROM habits`, so `time_slot` and `sort_order` are included automatically; keep `ORDER BY sort_order ASC, id ASC` (or preserve `sort_order` values).
-   - `import_backup`: include `time_slot` (default `'anytime'`, validated against `("morning", "afternoon", "evening", "anytime")`) and `sort_order` (default `0`, coerced to `int`) in both explicit `INSERT INTO habits` branches (with and without `id`).
-7. **`get_widget_summary` (`GET /api/widget/summary`)**: Keep `WidgetHabitItem` locked at 13 top-level keys. No schema change to widget response.
-8. **`get_reminders` (`GET /api/reminders`)**: No breaking changes; already benefits from `_fetch_habits_with_logs` ordering.
+*(Also remove or guard dead patch lookups for those removed nodes in `patchMobileCardsInPlace` and `patchMatrixInPlace`.)*
 
----
+### Keep (Zero Functional Regression)
+- All interactive buttons & `data-action` hooks:
+  - `↑` (`data-action="move-habit-up"`)
+  - `↓` (`data-action="move-habit-down"`)
+  - Edit (`data-action="edit-habit"`)
+  - Archive (`data-action="archive-habit"`)
+  - Counter quick-increment `+` (`data-action="quick-counter-inc"`) alongside the `5/8` cue
+  - Day check-in pills/buttons (`data-action="toggle-date"` / `data-action="open-action-sheet"`)
+  - Collapsible `Morning / Afternoon / Evening / Anytime` headers (`data-action="toggle-slot-collapse"`)
+- Preserve all structural attributes used by patching & tests: `data-habit-id`, `data-mobile-habit-id`, `data-slot-header`, `data-slot-section`, `data-day-key`, `data-done`, `data-slip`, `data-rating`, `data-partial`, `data-goal-*`, `data-streak-pill`, `data-mobile-streak-pill`.
+- Preserve desktop `Weekly/Monthly Goal` and `Streak` table columns.
 
-## 4. Frontend UI & Interactions
+### Clean 2-Line Hierarchy (Both Mobile & Desktop)
+- **Line 1 (Primary)**: Emoji icon (`shrink-0`) + full habit name (`flex-1 min-w-0`, no squeezed mid-word truncation).
+- **Line 2 (Minimal / Conditional only)**: Strictly **underneath** the title — never as an extra horizontal column — render at most **one** ultra-compact cue if genuinely needed for today's action:
+  - `book`: `bookRangeLabel` (e.g., `p. 41–60` or `Finished`)
+  - `milestone`: `milestoneRangeLabel` (e.g., `L7–8` or `Finished`)
+  - `scheduled`: compact `weekCompleted/weekTarget wk` (e.g., `3/4 wk`)
+  - `counter`: `counterBadgeText` (e.g., `5/8`) + compact `+` button (`quick-counter-inc`)
+  - `checklist`: `checklistBadgeText` (e.g., `2/3`)
+  - `rating`: `ratingBadgeText` (e.g., `4/5` or `–/5`)
+  - `clean_streak`: `cleanBadgeText` (e.g., `12d` / `Clean 12d`)
+  - `positive`: **no Line 2** (clean single-line title!).
 
-### Files to update & cache-buster bump (`?v=i27` → `?v=i28`)
-- `frontend/index.html`:
-  - Line 43: `styles.css?v=i28`
-  - Line 628: `js/main.js?v=i28`
-  - Inside `#habitModal` (`#addHabitForm`, near lines 390–430 alongside Category / Weekly Target): add a **Time of Day** field:
-    ```html
-    <div>
-        <label for="habitTimeSlotInput" class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Time of Day</label>
-        <select id="habitTimeSlotInput" class="orbit-select w-full min-h-[44px] px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-            <option value="morning">Morning</option>
-            <option value="afternoon">Afternoon</option>
-            <option value="evening">Evening</option>
-            <option value="anytime" selected>Anytime</option>
-        </select>
-    </div>
-    ```
-  - Must use `--orbit-*` styling via `.orbit-select`, `text-base sm:text-sm`, and `min-h-[44px]`.
-  - Keep `All | Remaining` toggle removed (do NOT reintroduce `statusRemainingBtn`, `set-status-filter`, or `allDoneEmptyState`).
-- `frontend/js/api.js`:
-  - Add `reorderHabits(payload)` calling `POST /api/habits/reorder` with JSON body (`{ habit_ids }` or `{ items }`).
-- `frontend/js/state.js`:
-  - Add `collapsedSlots: loadCollapsedSlots()` (persisted in `localStorage` under `orbit_collapsed_slots_v1`, e.g., JSON object/array of slot keys) and helper `toggleCollapsedSlot(slot)` (or manage cleanly in `state.js`/`matrix.js`).
-- `frontend/js/ui/modal.js`:
-  - Read `#habitTimeSlotInput` in `openModal(habit)`: set value to `habit.time_slot || 'anytime'` when editing, `'anytime'` when creating, and call `syncCustomSelect(timeSlotInput)`.
-- `frontend/js/ui/matrix.js`:
-  - Group `habits` into canonical ordered sections:
-    1. `morning` — `Morning`
-    2. `afternoon` — `Afternoon`
-    3. `evening` — `Evening`
-    4. `anytime` — `Anytime`
-  - **Hide empty sections** completely (do not render header or container for slots with 0 habits in the current filtered list).
-  - Preserve `categoryFilterBar` filtering across all grouped sections (if a category filter leaves a slot empty, hide that slot).
-  - Each section header is a collapsible toggle (`data-action="toggle-slot-collapse"`, `data-slot="<key>"`, `aria-expanded="true|false"`) showing section label, count badge, and chevron icon. Collapsed state persists in `localStorage`.
-  - Within each section, render lightweight `↑` / `↓` reorder buttons (`data-action="move-habit-up"` / `data-action="move-habit-down"`, `data-habit-id="<id>"`, `data-slot="<key>"`), disabled at the first/last position of that section.
-  - Ensure `patchMatrixInPlace` / `patchMobileCardsInPlace` handles grouped DOM cleanly (either match exact row/card order and fall back to full re-render whenever grouping, collapsed state, or order changes).
-  - Keep desktop (`#habitMatrixBody`) and mobile (`#habitMobileCards`) views in parity.
-  - Keep `data-action="toggle-date"` literal on check-in buttons and keep `overflow-hidden` / `.orbit-time-input` iOS Safari guards intact.
-- `frontend/js/main.js`:
-  - Bump imports at lines 28–29: `./ui/matrix.js?v=i28` and `./ui/modal.js?v=i28`.
-  - In `handleSaveHabit`: read `#habitTimeSlotInput` (default `'anytime'`) and include `time_slot` in `payload`.
-  - Handle `data-action="toggle-slot-collapse"` to toggle collapsed state, persist to `localStorage`, and re-render matrix.
-  - Handle `data-action="move-habit-up"` / `data-action="move-habit-down"`:
-    - Swap habit with adjacent habit in the **same `time_slot`** section.
-    - Compute updated full/global `sort_order` sequence (e.g., `items: [{ habit_id, sort_order }]` or `habit_ids`).
-    - Apply **optimistic UI** update (`state.habits` reordered + `renderDashboard({ backgroundRefresh: true })`).
-    - Call `reorderHabits(...)` (`POST /api/habits/reorder`).
-    - On error, **rollback** `state.habits` to previous order, re-render, and show toast.
-- `frontend/styles.css`:
-  - Add minimal styles for `.orbit-slot-header`, `.orbit-slot-chevron`, and `.orbit-reorder-btn` using existing `--orbit-*` tokens only (no raw `bg-white`, no unstyled controls).
+### Mobile Card Layout (`~390px`)
+- Do **not** let the 5 right-side controls (`streak`, `↑`, `↓`, Edit, Archive) squeeze Line 1 into `~60px`.
+- Give Line 1 full horizontal space (Emoji + full habit name `flex-1 min-w-0` + compact streak pill `shrink-0`).
+- Place the compact secondary row (`Line 2` cue on the left, `↑`, `↓`, Edit, Archive buttons on the right) neatly **below** Line 1 — keeping all tap targets accessible (`min-width`/`min-height` via `.orbit-reorder-btn` adjusted cleanly if needed for 390px row fit while keeping comfortable touch targets, e.g. `min-width: 36px; min-height: 36px` or `40px` if all 4 fit with `gap-1.5` inside `330px`).
+- Keep the mobile progress bar thin and compact above the 7-day pill grid.
 
 ---
 
-## 5. Tests & Verification Gates
+## 3. Desktop Week / Month Table Alignment
+- **`frontend/index.html:231`**: Apply `table-fixed` to `.orbit-matrix-table` (or conditionally add `table-fixed` class on week mode + explicit pixel column widths on month mode so 28–31 day columns never crush below `w-9` and continue scrolling horizontally inside `#matrixScrollContainer`).
+- **`frontend/js/ui/matrix.js`**:
+  - Sticky habit column header (`L943`) & body cell (`L1090`): replace `sm:max-w-none` with a hard cap matching the fixed width (`w-64 min-w-[16rem] max-w-[16rem]` or `w-56` on narrow md breakpoints) + `overflow-hidden`.
+  - Inner row container (`L1091`): `flex items-center gap-2.5 min-w-0`.
+  - Inner text wrapper (`L1095`): `flex-1 min-w-0`.
+  - Actions column header (`L969`): widen from `w-20` to `w-32` (`min-w-[8rem]`) so `↑`, `↓`, Edit, Archive never overflow or shift columns.
+  - Keep `Goal` (`w-28`) and `Streak` (`w-24`) balanced.
+- **`frontend/styles.css`**:
+  - Add clean rules only if needed, strictly reusing existing `--orbit-*` CSS custom properties.
+  - Zero raw `<datalist>`, zero `autocomplete="on"`, zero unstyled `<select>`.
 
-1. **`tests/test_api.py`**:
-   - Idempotent migration test: verify a legacy DB without `time_slot`/`sort_order` migrates cleanly via `init_db()` with defaults `'anytime'` and `0` (no data loss).
-   - Validation test: creating/updating a habit with invalid `time_slot` (e.g., `"midnight"`) returns HTTP `422`.
-   - Round-trip test: `time_slot` and `sort_order` persist in `POST /api/habits`, `GET /api/habits`, `PATCH /api/habits/{id}`.
-   - Reorder test: `POST /api/habits/reorder` works with both `items` and `habit_ids`, returns habits in `sort_order ASC, id ASC` order, and rejects empty/invalid payloads (`422` / `404` with rollback).
-   - Export/import test: `GET /api/export` includes `time_slot` and `sort_order`, and `POST /api/import` restores them faithfully (and defaults legacy backups missing those fields to `'anytime'` / `0`).
-   - Widget lock: existing `WidgetHabitItem` 13-key assertions remain passing without change.
-2. **`tests/test_frontend_interactions.mjs`**:
-   - Bump dynamic import cache-busters at lines 319, 368, 434 from `?v=i27` to `?v=i28`.
-   - Add checks for:
-     - Grouped sections (`Morning`, `Afternoon`, `Evening`, `Anytime`) render non-empty groups and hide empty groups.
-     - Collapsing a section persists in `localStorage` and hides its rows/cards.
-     - `↑` / `↓` reorder action sends `POST /api/habits/reorder`, updates optimistically, and rolls back on failure.
-     - Existing checks (#gcalSyncBtn lifecycle, custom notify select, `.orbit-time-input` iOS Safari guards, `All | Remaining` removal) remain passing.
-3. **Final Verification Commands**:
-   - `.venv/bin/pytest -v`
-   - `node tests/test_frontend_interactions.mjs`
-   - Design system audit & `verify-iteration.sh`
-   - Independent critic diff review before commit.
+---
+
+## 4. Uniform Cache-Buster Bump (`?v=i28` → `?v=i28b`)
+Update **every** local reference uniformly:
+1. `frontend/index.html` (2 refs): `styles.css?v=i28b`, `js/main.js?v=i28b`
+2. `frontend/js/main.js` (11 imports, lines 22–32)
+3. `frontend/js/ui/modal.js` (4 imports, lines 1–4)
+4. `frontend/js/ui/archived_modal.js` (3 imports, lines 1–3)
+5. `frontend/js/ui/matrix.js` (3 imports, lines 1–3)
+6. `tests/test_frontend_interactions.mjs` (lines 332–333, 381, 447, 491–495) — updated to `?v=i28b` so Checks #6 and #9 stay green.
+
+---
+
+## 5. Verification Criteria (for `independent-critic-verifier`)
+1. `node --check` passes on all modified `frontend/js/**/*.js` and `tests/test_frontend_interactions.mjs`.
+2. `node tests/test_frontend_interactions.mjs` passes **9/9** (including Check #9 verifying `styles.css?v=i28b`, `js/main.js?v=i28b`, and all 21 ES module imports at `?v=i28b`).
+3. `.venv/bin/pytest -v` passes with zero regressions (backend/DB untouched).
+4. `design_audit_gate` passes (no banned raw defaults, `bg-white` buttons, `<datalist>`, or `autocomplete="on"`).
+5. Code inspection confirms:
+   - Mobile `renderMobileHabitCard`: Line 1 has full width (`flex-1 min-w-0`) without `↑/↓/Edit/Archive` crowding it; redundant Category, `Best: Xd`, GCal chip, and verbose `bookProgressText`/`milestoneProgressText` are removed; all 4 action buttons + streak pill + day pills + collapsible slot headers remain wired.
+   - Desktop `renderMatrix`: `table-fixed` + capped sticky column (`max-w` set, no `sm:max-w-none`) + `w-32` Actions column so `Read` (`book`) never shifts day cells sideways; conditional Line 2 cue sits strictly underneath the title.
+   - Zero edits to `backend/`, `mobile/`, or SQLite DB.

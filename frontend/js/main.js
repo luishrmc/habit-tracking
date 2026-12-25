@@ -19,17 +19,17 @@ import {
     updateHabit,
     updateRatingLog,
     updateSlipLog
-} from './api.js?v=i28';
-import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i28';
-import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i28';
-import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i28';
-import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i28';
-import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i28';
-import { renderKPIs } from './ui/kpis.js?v=i28';
-import { renderMatrix } from './ui/matrix.js?v=i28';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i28';
-import { initCustomSelects } from './ui/select.js?v=i28';
-import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i28';
+} from './api.js?v=i28b';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i28b';
+import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i28b';
+import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i28b';
+import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i28b';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i28b';
+import { renderKPIs } from './ui/kpis.js?v=i28b';
+import { renderMatrix } from './ui/matrix.js?v=i28b';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i28b';
+import { initCustomSelects } from './ui/select.js?v=i28b';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i28b';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
