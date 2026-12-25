@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-25-18",
-  "goal": "M7.3/I18: Add clean_streak (abstinence/slip tracking) and rating (1-5 scale) habit types to close out M7",
+  "iteration_id": "iter-2026-12-25-19",
+  "goal": "M8.1/I19: Fix /api/stats parity, archived_modal streak_unit, complete /api/export + atomic /api/import, and add WAL-safe scripts/backup-db.sh",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-18",
+      "iteration_id": "iter-2026-12-25-19",
       "status": "completed",
-      "summary": "Drafted ADR-026 (zero new tables/columns, zero new WidgetHabitItem fields), restored strict literal toggle-date check in design_audit_gate.py, and scoped I18 in current-iteration.md."
+      "summary": "Scoped I19 (M8.1) in utils/plan/current-iteration.md covering /api/stats parity, archived_modal streak_unit fix, complete /api/export + transactional /api/import, and WAL-safe scripts/backup-db.sh."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-18",
+      "iteration_id": "iter-2026-12-25-19",
       "status": "completed",
-      "summary": "Added clean_streak and rating (1-5) UI across index.html, api.js, modal.js, matrix.js, and main.js with literal data-action attrs, action-sheet slip/rating flows, in-place patching, and zero widget edits. Verified node --check, design_audit_gate.py, and Scriptable Large widget VM smoke test (12d and 4/5 badges)."
+      "summary": "Updated frontend/js/ui/archived_modal.js to display w for streak_unit === 'weeks' and d otherwise; node --check passed."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-18",
+      "iteration_id": "iter-2026-12-25-19",
       "status": "completed",
-      "summary": "Implemented clean_streak and rating (1-5) habit types in backend/models.py and backend/main.py with zero schema changes and exact 13-key WidgetHabitItem shape; added POST /api/habits/{id}/slip and /rating, unit and API tests; pytest passed (47/47)."
+      "summary": "Fixed GET /api/stats streak and clean_streak parity, completed GET /api/export with schema_version/categories/habit_log_meta, added atomic POST /api/import, created executable WAL-safe scripts/backup-db.sh, and added targeted pytest coverage (50/50 passing)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-18",
+      "iteration_id": "iter-2026-12-25-19",
       "status": "completed",
-      "summary": "APPROVE: Verified zero DB schema changes, exact 13-key WidgetHabitItem, strict literal data-action=\"toggle-date\" gate, frontend invariants, JS syntax, Docker rebuild, live Tailscale probes, and pytest (47/47)."
+      "summary": "APPROVE: Verified /api/stats parity, /api/export completeness, atomic transactional /api/import with FK order and rollback, archived_modal unit suffix, WAL-safe backup-db.sh, and 50/50 pytest."
     }
   }
 }

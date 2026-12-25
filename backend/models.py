@@ -901,3 +901,24 @@ class WidgetSummaryResponse(BaseModel):
     top_streak: int
     top_streak_habit: str
     habits: list[WidgetHabitItem]
+
+
+class ImportBackupRequest(BaseModel):
+    """Request payload for atomically restoring a JSON backup."""
+
+    schema_version: int = 1
+    exported_at: str | None = None
+    categories: list[dict[str, object]]
+    habits: list[dict[str, object]]
+    completions: list[dict[str, object]]
+    habit_log_meta: list[dict[str, object]] = Field(default_factory=list)
+
+
+class ImportBackupResponse(BaseModel):
+    """Summary counts returned after a successful atomic backup restore."""
+
+    schema_version: int
+    categories_imported: int
+    habits_imported: int
+    completions_imported: int
+    habit_log_meta_imported: int

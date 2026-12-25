@@ -357,7 +357,7 @@ def test_archive_restore_and_permanent_delete(client: TestClient) -> None:
 
 
 def test_export_backup_returns_json_attachment(client: TestClient) -> None:
-    """GET /api/export returns habits and completions as a downloadable JSON payload."""
+    """GET /api/export returns schema_version, categories, habits, completions, and habit_log_meta."""
     hid = client.post("/api/habits", json={"name": "Walk"}).json()["id"]
     client.post(
         "/api/logs",
@@ -368,9 +368,19 @@ def test_export_backup_returns_json_attachment(client: TestClient) -> None:
     assert resp.status_code == 200
     assert 'attachment; filename="orbit-habits-backup-' in resp.headers.get("content-disposition", "")
     data = resp.json()
-    assert set(data.keys()) == {"exported_at", "habits", "completions"}
+    assert set(data.keys()) == {
+        "schema_version",
+        "exported_at",
+        "categories",
+        "habits",
+        "completions",
+        "habit_log_meta",
+    }
+    assert data["schema_version"] == 1
+    assert len(data["categories"]) == 3
     assert len(data["habits"]) == 1
     assert len(data["completions"]) == 1
+    assert data["habit_log_meta"] == []
     assert data["habits"][0]["name"] == "Walk"
 
 
@@ -1574,3 +1584,222 @@ def test_widget_summary_clean_streak_and_rating_badges(client: TestClient) -> No
     assert data["today_total"] == 3
     assert data["today_completed"] == 2
     assert data["remaining_count"] == 1
+
+
+def test_export_import_round_trip(client: TestClient) -> None:
+    """Full export -> modify/wipe -> import round-trip preserves categories and all habit_log_meta types."""
+    today = "2026-11-28"
+
+    cat_resp = client.post("/api/categories", json={"name": "Wellness", "label": "Daily Wellness"})
+    assert cat_resp.status_code == 201
+
+    counter_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Hydration",
+            "category": "Wellness",
+            "habit_type": "counter",
+            "daily_target": 8,
+            "step_size": 1,
+            "unit_label": "glasses",
+        },
+    ).json()["id"]
+    checklist_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Evening Routine",
+            "category": "Wellness",
+            "habit_type": "checklist",
+            "checklist_items": ["Floss", "Stretch", "Read"],
+        },
+    ).json()["id"]
+    clean_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "No Soda",
+            "category": "Health",
+            "habit_type": "clean_streak",
+            "start_date": "2026-11-20",
+        },
+    ).json()["id"]
+    rating_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Mood",
+            "category": "Mindset",
+            "habit_type": "rating",
+            "low_label": "Low",
+            "high_label": "High",
+        },
+    ).json()["id"]
+
+    client.post(f"/api/habits/{counter_id}/counter", json={"date": today, "today": today, "value": 8})
+    client.post(
+        f"/api/habits/{checklist_id}/checklist",
+        json={"date": today, "today": today, "checked_indices": [0, 2]},
+    )
+    client.post(
+        f"/api/habits/{clean_id}/slip",
+        json={"date": "2026-11-25", "today": today, "is_slip": True, "note": "Party"},
+    )
+    client.post(f"/api/habits/{rating_id}/rating", json={"date": today, "today": today, "value": 5})
+
+    exported = client.get("/api/export").json()
+    assert exported["schema_version"] == 1
+    assert len(exported["categories"]) == 4
+    assert len(exported["habits"]) == 4
+    assert len(exported["habit_log_meta"]) == 4
+
+    # Wipe DB completely via direct SQL before importing.
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM habit_log_meta")
+        conn.execute("DELETE FROM completions")
+        conn.execute("DELETE FROM habits")
+        conn.execute("DELETE FROM categories")
+        conn.commit()
+    finally:
+        conn.close()
+
+    assert client.get("/api/habits", params={"today": today}).json() == []
+    assert client.get("/api/categories").json() == []
+
+    imp = client.post("/api/import", json=exported)
+    assert imp.status_code == 200
+    assert imp.json() == {
+        "schema_version": 1,
+        "categories_imported": 4,
+        "habits_imported": 4,
+        "completions_imported": 2,
+        "habit_log_meta_imported": 4,
+    }
+
+    cats = client.get("/api/categories").json()
+    assert any(c["name"] == "Wellness" and c["label"] == "Daily Wellness" for c in cats)
+
+    restored = {
+        h["id"]: h for h in client.get("/api/habits", params={"today": today}).json()
+    }
+    assert restored[counter_id]["today_value"] == 8.0
+    assert restored[counter_id]["completed_dates"] == [today]
+    assert restored[checklist_id]["today_checked_indices"] == [0, 2]
+    assert restored[clean_id]["slip_dates"] == ["2026-11-25"]
+    assert restored[clean_id]["slip_notes"] == {"2026-11-25": "Party"}
+    assert restored[rating_id]["today_rating"] == 5
+    assert restored[rating_id]["completed_dates"] == [today]
+
+
+def test_import_atomic_rollback_on_invalid_payload(client: TestClient) -> None:
+    """Invalid POST /api/import payloads fail with 400 and leave existing DB records untouched."""
+    hid = client.post("/api/habits", json={"name": "Keep Me"}).json()["id"]
+    client.post(
+        "/api/logs",
+        json={"habit_id": hid, "completed_date": "2026-11-27", "today": "2026-11-27"},
+    )
+
+    # Unsupported schema_version -> 400.
+    bad_ver = client.post(
+        "/api/import",
+        json={
+            "schema_version": 99,
+            "categories": [],
+            "habits": [],
+            "completions": [],
+            "habit_log_meta": [],
+        },
+    )
+    assert bad_ver.status_code == 400
+
+    # Broken foreign key habit_id -> 400 + atomic rollback.
+    bad_fk = client.post(
+        "/api/import",
+        json={
+            "schema_version": 1,
+            "categories": [{"id": 1, "name": "Health", "label": "Health"}],
+            "habits": [{"id": 1, "name": "Replaced"}],
+            "completions": [{"habit_id": 99999, "completed_date": "2026-11-27"}],
+            "habit_log_meta": [],
+        },
+    )
+    assert bad_fk.status_code == 400
+
+    # Existing record must remain 100% intact.
+    habits = client.get("/api/habits", params={"today": "2026-11-27"}).json()
+    assert len(habits) == 1
+    assert habits[0]["id"] == hid
+    assert habits[0]["name"] == "Keep Me"
+    assert habits[0]["completed_dates"] == ["2026-11-27"]
+
+
+def test_stats_parity_scheduled_and_clean_streak(client: TestClient) -> None:
+    """GET /api/stats matches scheduled weekly streaks and clean_streak daily completion parity."""
+    # Week of Mon 2026-11-23 .. Sun 2026-11-29; today = Fri 2026-11-27.
+    today = "2026-11-27"
+
+    sched_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Gym",
+            "category": "Health",
+            "habit_type": "scheduled",
+            "target_per_week": 2,
+        },
+    ).json()["id"]
+    # Meet target in prev week (2026-11-16..22) and current week (2026-11-23..29).
+    for d in ("2026-11-16", "2026-11-19", "2026-11-23", "2026-11-25"):
+        client.post(
+            "/api/logs",
+            json={"habit_id": sched_id, "completed_date": d, "today": today},
+        )
+
+    clean_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "No Sugar",
+            "category": "Health",
+            "habit_type": "clean_streak",
+            "start_date": "2026-11-23",
+        },
+    ).json()["id"]
+    # Log a slip on Wed 2026-11-25 (clean on Mon, Tue, Thu, Fri).
+    client.post(
+        f"/api/habits/{clean_id}/slip",
+        json={"date": "2026-11-25", "today": today, "is_slip": True, "note": "Cookie"},
+    )
+
+    stats = client.get("/api/stats", params={"today": today, "week_offset": 0}).json()
+    widget = client.get("/api/widget/summary", params={"today": today}).json()
+
+    # Parity on today_completed: scheduled not checked today, clean_streak is clean today -> 1/2.
+    assert stats["today_total"] == widget["today_total"] == 2
+    assert stats["today_completed"] == widget["today_completed"] == 1
+
+    # Daily rates (2026-11-23 Mon .. 2026-11-27 Fri):
+    by_date = {d["date"]: d for d in stats["daily_rates"]}
+    # Mon: sched checked + clean -> 2/2 (100%)
+    assert by_date["2026-11-23"]["completed_count"] == 2
+    # Tue: sched unchecked + clean -> 1/2 (50%)
+    assert by_date["2026-11-24"]["completed_count"] == 1
+    # Wed: sched checked + slip -> 1/2 (50%)
+    assert by_date["2026-11-25"]["completed_count"] == 1
+    # Thu: sched unchecked + clean -> 1/2 (50%)
+    assert by_date["2026-11-26"]["completed_count"] == 1
+    # Fri (today): sched unchecked + clean -> 1/2 (50%)
+    assert by_date["2026-11-27"]["completed_count"] == 1
+    # Sat (future): 0/2
+    assert by_date["2026-11-28"]["completed_count"] == 0
+
+    # Scheduled weekly streak = 2 (prev + current week), clean_streak = 2 (Thu + Fri), best = 2.
+    streaks_by_id = {item["id"]: item for item in stats["habit_streaks"]}
+    assert streaks_by_id[sched_id]["current_streak"] == 2
+    assert streaks_by_id[sched_id]["best_streak"] == 2
+    assert streaks_by_id[clean_id]["current_streak"] == 2
+    assert streaks_by_id[clean_id]["best_streak"] == 2
+    assert stats["top_active_streak"] == 2
+    assert stats["top_best_streak"] == 2

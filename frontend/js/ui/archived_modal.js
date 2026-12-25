@@ -20,6 +20,7 @@ export function renderArchivedList() {
         const safeCategory = escapeHtml(habit.category);
         const safeEmoji = escapeHtml(habit.emoji);
         const archivedDate = habit.archived_at ? habit.archived_at.slice(0, 10) : '';
+        const streakSuffix = habit.streak_unit === 'weeks' ? 'w' : 'd';
 
         return `
             <div class="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-800/40">
@@ -30,7 +31,7 @@ export function renderArchivedList() {
                     <div class="min-w-0">
                         <div class="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
                         <div class="text-[11px] text-slate-400">
-                            ${safeCategory} · Best: ${habit.best_streak}d${archivedDate ? ` · Archived ${archivedDate}` : ''}
+                            ${safeCategory} · Best: ${habit.best_streak}${streakSuffix}${archivedDate ? ` · Archived ${archivedDate}` : ''}
                         </div>
                     </div>
                 </div>

@@ -31,6 +31,8 @@ from backend.models import (
     HabitResponse,
     HabitStreakItem,
     HabitUpdate,
+    ImportBackupRequest,
+    ImportBackupResponse,
     LogToggleRequest,
     LogToggleResponse,
     RatingUpdateRequest,
@@ -824,13 +826,80 @@ def delete_or_archive_habit(
     return {"archived": True, "id": habit_id}
 
 
+SUPPORTED_HABIT_TYPES = (
+    "positive",
+    "book",
+    "scheduled",
+    "milestone",
+    "counter",
+    "checklist",
+    "clean_streak",
+    "rating",
+)
+
+
+def _clean_streak_start_date(row: sqlite3.Row) -> str:
+    """Resolve the effective YYYY-MM-DD start_date for a clean_streak habit row."""
+    cfg = _parse_config_json(row["config_json"])
+    raw_start = cfg.get("start_date")
+    return str(raw_start).strip() if raw_start else str(row["created_at"])[:10]
+
+
+def _compute_row_streaks(
+    row: sqlite3.Row,
+    dates: set[str],
+    slips_map: dict[int, dict[str, str | None]],
+    ref_date: date,
+):
+    """Dispatch streak calculation based on habit_type."""
+    habit_type = row["habit_type"]
+    if habit_type == "scheduled":
+        return calculate_scheduled_streaks(
+            dates,
+            reference_date=ref_date,
+            weekly_target=int(row["target_per_week"]),
+        )
+    if habit_type == "clean_streak":
+        start_date = _clean_streak_start_date(row)
+        slip_date_set = set(slips_map.get(int(row["id"]), {}).keys())
+        return calculate_clean_streaks(start_date, slip_date_set, ref_date)
+    return calculate_streaks(dates, reference_date=ref_date)
+
+
+def _is_completed_on_date(
+    row: sqlite3.Row,
+    day_key: str,
+    today_key: str,
+    all_logs: dict[int, set[str]],
+    slips_map: dict[int, dict[str, str | None]],
+) -> bool:
+    """Return whether a habit counts as completed on day_key (matching widget parity)."""
+    hid = int(row["id"])
+    if row["habit_type"] == "clean_streak":
+        if day_key > today_key:
+            return False
+        start_date = _clean_streak_start_date(row)
+        if day_key < start_date:
+            return False
+        return day_key not in slips_map.get(hid, {})
+    return day_key in all_logs.get(hid, set())
+
+
 @app.get("/api/export")
 def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
-    """Export all supported habits and completion logs as a downloadable JSON backup."""
+    """Export categories, habits, completions, and habit_log_meta as a JSON backup."""
+    placeholders = ",".join("?" for _ in SUPPORTED_HABIT_TYPES)
+    categories = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, name, label, created_at FROM categories ORDER BY id ASC"
+        ).fetchall()
+    ]
     habits = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM habits WHERE habit_type IN ('positive', 'book', 'scheduled', 'milestone', 'counter', 'checklist', 'clean_streak', 'rating') ORDER BY id ASC"
+            f"SELECT * FROM habits WHERE habit_type IN ({placeholders}) ORDER BY id ASC",
+            SUPPORTED_HABIT_TYPES,
         ).fetchall()
     ]
     completions = [
@@ -839,16 +908,202 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
             "SELECT id, habit_id, completed_date, created_at FROM completions ORDER BY completed_date ASC, habit_id ASC"
         ).fetchall()
     ]
+    habit_log_meta = [
+        dict(row)
+        for row in conn.execute(
+            "SELECT id, habit_id, log_date, value, meta_json, updated_at FROM habit_log_meta ORDER BY log_date ASC, habit_id ASC"
+        ).fetchall()
+    ]
     now = datetime.now()
     payload = {
+        "schema_version": 1,
         "exported_at": now.isoformat(timespec="seconds"),
+        "categories": categories,
         "habits": habits,
         "completions": completions,
+        "habit_log_meta": habit_log_meta,
     }
     filename = f"orbit-habits-backup-{now.date().isoformat()}.json"
     return JSONResponse(
         content=payload,
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+@app.post("/api/import", response_model=ImportBackupResponse)
+def import_backup(
+    payload: ImportBackupRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> ImportBackupResponse:
+    """Atomically replace categories, habits, completions, and habit_log_meta from a JSON backup."""
+    if payload.schema_version != 1:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported schema_version: {payload.schema_version}. Expected 1.",
+        )
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    try:
+        conn.execute("PRAGMA foreign_keys = ON;")
+        conn.execute("BEGIN")
+
+        # Clear child-to-parent to satisfy foreign keys.
+        conn.execute("DELETE FROM habit_log_meta")
+        conn.execute("DELETE FROM completions")
+        conn.execute("DELETE FROM habits")
+        conn.execute("DELETE FROM categories")
+
+        # Insert parent-to-child.
+        for cat in payload.categories:
+            name = cat.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Category missing valid 'name'.")
+            label = cat.get("label")
+            label_str = str(label).strip() if label is not None and str(label).strip() else name.strip()
+            created_at = str(cat.get("created_at") or now_iso)
+            cat_id = cat.get("id")
+            if cat_id is not None:
+                conn.execute(
+                    "INSERT INTO categories (id, name, label, created_at) VALUES (?, ?, ?, ?)",
+                    (int(cat_id), name.strip(), label_str, created_at),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO categories (name, label, created_at) VALUES (?, ?, ?)",
+                    (name.strip(), label_str, created_at),
+                )
+
+        for habit in payload.habits:
+            name = habit.get("name")
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Habit missing valid 'name'.")
+            habit_type = str(habit.get("habit_type") or "positive")
+            if habit_type not in SUPPORTED_HABIT_TYPES:
+                raise ValueError(f"Unsupported habit_type: {habit_type}")
+            habit_id = habit.get("id")
+            category = str(habit.get("category") or "Health")
+            emoji = str(habit.get("emoji") or "🎯")
+            color = str(habit.get("color") or "indigo")
+            target_per_week = int(habit.get("target_per_week") if habit.get("target_per_week") is not None else 7)
+            total_pages = int(habit["total_pages"]) if habit.get("total_pages") is not None else None
+            pages_per_day = int(habit["pages_per_day"]) if habit.get("pages_per_day") is not None else None
+            starting_page = int(habit.get("starting_page") if habit.get("starting_page") is not None else 1)
+            config_json = habit.get("config_json")
+            config_json_str = str(config_json) if config_json is not None else None
+            created_at = str(habit.get("created_at") or now_iso)
+            archived_at = str(habit["archived_at"]) if habit.get("archived_at") is not None else None
+            if habit_id is not None:
+                conn.execute(
+                    """
+                    INSERT INTO habits (
+                        id, name, category, emoji, color, target_per_week,
+                        habit_type, total_pages, pages_per_day, starting_page,
+                        config_json, created_at, archived_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        int(habit_id),
+                        name.strip(),
+                        category,
+                        emoji,
+                        color,
+                        target_per_week,
+                        habit_type,
+                        total_pages,
+                        pages_per_day,
+                        starting_page,
+                        config_json_str,
+                        created_at,
+                        archived_at,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO habits (
+                        name, category, emoji, color, target_per_week,
+                        habit_type, total_pages, pages_per_day, starting_page,
+                        config_json, created_at, archived_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        name.strip(),
+                        category,
+                        emoji,
+                        color,
+                        target_per_week,
+                        habit_type,
+                        total_pages,
+                        pages_per_day,
+                        starting_page,
+                        config_json_str,
+                        created_at,
+                        archived_at,
+                    ),
+                )
+
+        for comp in payload.completions:
+            habit_id = comp.get("habit_id")
+            completed_date = comp.get("completed_date")
+            if habit_id is None or not isinstance(completed_date, str):
+                raise ValueError("Completion missing 'habit_id' or 'completed_date'.")
+            parse_local_date(completed_date)
+            created_at = str(comp.get("created_at") or now_iso)
+            comp_id = comp.get("id")
+            if comp_id is not None:
+                conn.execute(
+                    "INSERT INTO completions (id, habit_id, completed_date, created_at) VALUES (?, ?, ?, ?)",
+                    (int(comp_id), int(habit_id), completed_date, created_at),
+                )
+            else:
+                conn.execute(
+                    "INSERT INTO completions (habit_id, completed_date, created_at) VALUES (?, ?, ?)",
+                    (int(habit_id), completed_date, created_at),
+                )
+
+        for meta in payload.habit_log_meta:
+            habit_id = meta.get("habit_id")
+            log_date = meta.get("log_date")
+            if habit_id is None or not isinstance(log_date, str):
+                raise ValueError("habit_log_meta row missing 'habit_id' or 'log_date'.")
+            parse_local_date(log_date)
+            value = float(meta["value"]) if meta.get("value") is not None else None
+            meta_json = meta.get("meta_json")
+            meta_json_str = str(meta_json) if meta_json is not None else None
+            updated_at = str(meta.get("updated_at") or now_iso)
+            meta_id = meta.get("id")
+            if meta_id is not None:
+                conn.execute(
+                    """
+                    INSERT INTO habit_log_meta (id, habit_id, log_date, value, meta_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    (int(meta_id), int(habit_id), log_date, value, meta_json_str, updated_at),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO habit_log_meta (habit_id, log_date, value, meta_json, updated_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    (int(habit_id), log_date, value, meta_json_str, updated_at),
+                )
+
+        conn.commit()
+    except (sqlite3.Error, ValueError, TypeError, KeyError) as exc:
+        if conn.in_transaction:
+            conn.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Import failed and was rolled back: {exc}",
+        ) from exc
+
+    return ImportBackupResponse(
+        schema_version=payload.schema_version,
+        categories_imported=len(payload.categories),
+        habits_imported=len(payload.habits),
+        completions_imported=len(payload.completions),
+        habit_log_meta_imported=len(payload.habit_log_meta),
     )
 
 
@@ -1275,6 +1530,7 @@ def get_stats(
     days_in_period = len(period_days)
 
     all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
+    slips_map = _fetch_slip_meta_by_habit(conn, [int(row["id"]) for row in all_habits])
 
     if category and category != "All":
         chart_habits = [h for h in all_habits if h["category"] == category]
@@ -1282,7 +1538,9 @@ def get_stats(
         chart_habits = all_habits
 
     today_total = len(all_habits)
-    today_completed = sum(1 for h in all_habits if today_key in all_logs.get(h["id"], set()))
+    today_completed = sum(
+        1 for h in all_habits if _is_completed_on_date(h, today_key, today_key, all_logs, slips_map)
+    )
     today_pct = round((today_completed / today_total) * 100) if today_total > 0 else 0
 
     weekly_checks = 0
@@ -1300,9 +1558,11 @@ def get_stats(
             else row["target_per_week"]
         )
         weekly_target_total += target
-        weekly_checks += sum(1 for k in period_keys if k in dates)
+        weekly_checks += sum(
+            1 for k in period_keys if _is_completed_on_date(row, k, today_key, all_logs, slips_map)
+        )
 
-        streaks = calculate_streaks(dates, reference_date=ref_date)
+        streaks = _compute_row_streaks(row, dates, slips_map, ref_date)
         if streaks.current > top_active_streak:
             top_active_streak = streaks.current
             top_active_habit = f"{row['emoji']} {row['name']}"
@@ -1326,7 +1586,9 @@ def get_stats(
         day_key = day_obj.isoformat()
         is_future = day_key > today_key
         is_today = day_key == today_key
-        completed_count = sum(1 for h in chart_habits if day_key in all_logs.get(h["id"], set()))
+        completed_count = sum(
+            1 for h in chart_habits if _is_completed_on_date(h, day_key, today_key, all_logs, slips_map)
+        )
         rate = round((completed_count / chart_total) * 100) if chart_total > 0 else 0
 
         if rate == 100 and chart_total > 0 and not is_future:
@@ -1351,7 +1613,7 @@ def get_stats(
 
     habit_streaks: list[HabitStreakItem] = []
     for row in chart_habits:
-        streaks = calculate_streaks(all_logs.get(row["id"], set()), reference_date=ref_date)
+        streaks = _compute_row_streaks(row, all_logs.get(row["id"], set()), slips_map, ref_date)
         habit_streaks.append(
             HabitStreakItem(
                 id=row["id"],
