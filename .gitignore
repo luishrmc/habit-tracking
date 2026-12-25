@@ -19,6 +19,10 @@ __pycache__/
 .idea/
 .DS_Store
 
+# Google Calendar OAuth secrets
+*credentials*.json
+*token*.json
+
 # Agent harness runtime artifacts
 out/
 

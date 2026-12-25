@@ -1,10 +1,9 @@
 # Project Status (`habit-tracking`)
 
 ## Current Phase
-- **Active Milestone**: `M8 — Data Integrity, Triage, Reminders & Widget Polish (Complete & Live on Tailscale HTTPS)`
-- **Last Completed**: `I21 (iter-2026-12-25-21) — Added top_streak_unit (day-equivalent ranking) to WidgetSummaryResponse, kept WidgetHabitItem at 13 keys, honored top_streak_unit in habit-widget.js, added args.widgetParameter single-habit Small widget, rebuilt Docker, and verified live Tailscale HTTPS probes`
+- **Active Milestone**: `M9 — One-Way Google Calendar Sync (Habit Orbit → Google Calendar)`
+- **Last Completed**: `I22 (iter-2026-12-25-22) — One-way Google Calendar sync backend (calendar.app.created, secondary "Habit Orbit" calendar, fail-soft config_json integration), Desktop OAuth script, setup guide, mocked tests (59/59), Docker rebuild, and live HTTPS probes (configured: true, connected: false)`
 
 ## Next Actions
-1. Run the iPhone 12 M8 check list (`All | Remaining` toggle, `GET /api/reminders` Time-of-Day Shortcut, re-paste `mobile/scriptable/habit-widget.js` with optional `widgetParameter`).
-2. Decide whether to commit the pending `Gemini 4 Hydrogen → Helium` harness rename (`GEMINI.md`, `.agents/`).
-3. Plan the next milestone (`M9`).
+1. Run `scripts/setup-gcal-auth.py` locally to authorize the `"Habit Orbit"` secondary calendar and create `~/.local/share/habit-tracking/gcal_token.json` (`0600`).
+2. Approve starting **I23 (M9.2)** — Mobile-First Calendar Sync UI (modal fields + status & `Sync Now` control).

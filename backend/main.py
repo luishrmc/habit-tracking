@@ -16,6 +16,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from backend import gcal_sync
 from backend.database import get_db, init_db
 from backend.models import (
     CategoryCreate,
@@ -27,6 +28,8 @@ from backend.models import (
     CounterUpdateRequest,
     CounterUpdateResponse,
     DailyRate,
+    GCalStatusResponse,
+    GCalSyncResponse,
     HabitCreate,
     HabitResponse,
     HabitStreakItem,
@@ -111,6 +114,101 @@ def _parse_config_json(raw: str | None) -> dict[str, object]:
         return parsed if isinstance(parsed, dict) else {}
     except (ValueError, TypeError):
         return {}
+
+
+CALENDAR_CONFIG_KEYS = (
+    "sync_to_calendar",
+    "reminder_time",
+    "duration_minutes",
+    "reminder_minutes_before",
+    "gcal_event_id",
+)
+
+
+def _extract_calendar_config(cfg: dict[str, object]) -> dict[str, object]:
+    """Extract normalized Google Calendar settings from a parsed config_json dict."""
+    raw_sync = cfg.get("sync_to_calendar")
+    raw_time = cfg.get("reminder_time")
+    raw_duration = cfg.get("duration_minutes")
+    raw_before = cfg.get("reminder_minutes_before")
+    raw_event_id = cfg.get("gcal_event_id")
+
+    reminder_time = str(raw_time).strip() if isinstance(raw_time, str) and raw_time.strip() else None
+    gcal_event_id = (
+        str(raw_event_id).strip()
+        if isinstance(raw_event_id, str) and raw_event_id.strip()
+        else None
+    )
+    try:
+        duration_minutes = int(raw_duration) if raw_duration is not None else 30
+    except (ValueError, TypeError):
+        duration_minutes = 30
+    try:
+        reminder_minutes_before = int(raw_before) if raw_before is not None else 0
+    except (ValueError, TypeError):
+        reminder_minutes_before = 0
+
+    return {
+        "sync_to_calendar": bool(raw_sync),
+        "reminder_time": reminder_time,
+        "duration_minutes": duration_minutes,
+        "reminder_minutes_before": reminder_minutes_before,
+        "gcal_event_id": gcal_event_id,
+    }
+
+
+def _merge_calendar_config(
+    base_cfg: dict[str, object],
+    cal_values: dict[str, object],
+) -> dict[str, object]:
+    """Merge calendar settings into config_json while preserving unrelated keys."""
+    merged = dict(base_cfg)
+    for key in CALENDAR_CONFIG_KEYS:
+        if key in cal_values:
+            val = cal_values[key]
+            if val is None and key in ("reminder_time", "gcal_event_id"):
+                merged.pop(key, None)
+            else:
+                merged[key] = val
+    return merged
+
+
+def _serialize_config_json(cfg: dict[str, object]) -> str | None:
+    """Serialize a config dict to JSON, returning None when empty."""
+    return json.dumps(cfg) if cfg else None
+
+
+def _build_gcal_habit_row(row: sqlite3.Row) -> dict[str, object]:
+    """Build the dict expected by backend.gcal_sync from a SQLite habit row."""
+    cal_cfg = _extract_calendar_config(_parse_config_json(row["config_json"]))
+    return {
+        "id": int(row["id"]),
+        "name": str(row["name"]),
+        "emoji": str(row["emoji"]),
+        "habit_type": str(row["habit_type"]),
+        **cal_cfg,
+    }
+
+
+def _set_habit_gcal_event_id(
+    conn: sqlite3.Connection,
+    habit_id: int,
+    event_id: str | None,
+) -> None:
+    """Update only gcal_event_id inside a habit's config_json without clobbering other keys."""
+    row = conn.execute("SELECT config_json FROM habits WHERE id = ?", (habit_id,)).fetchone()
+    if row is None:
+        return
+    cfg = _parse_config_json(row["config_json"])
+    if event_id:
+        cfg["gcal_event_id"] = event_id
+    else:
+        cfg.pop("gcal_event_id", None)
+    conn.execute(
+        "UPDATE habits SET config_json = ? WHERE id = ?",
+        (_serialize_config_json(cfg), habit_id),
+    )
+    conn.commit()
 
 
 def _fetch_log_meta_by_habit(
@@ -381,6 +479,8 @@ def _build_habit_response(
         daily_ratings = {d: v for d, v in ratings_int.items() if d in period_keys}
         display_badge = format_rating_badge(today_rating)
 
+    cal_cfg = _extract_calendar_config(_parse_config_json(row["config_json"]))
+
     return HabitResponse(
         id=row["id"],
         name=row["name"],
@@ -425,6 +525,11 @@ def _build_habit_response(
         slip_notes=slip_notes,
         today_rating=today_rating,
         daily_ratings=daily_ratings,
+        sync_to_calendar=bool(cal_cfg["sync_to_calendar"]),
+        reminder_time=cal_cfg["reminder_time"],  # type: ignore[arg-type]
+        duration_minutes=int(cal_cfg["duration_minutes"]),  # type: ignore[arg-type]
+        reminder_minutes_before=int(cal_cfg["reminder_minutes_before"]),  # type: ignore[arg-type]
+        gcal_event_id=cal_cfg["gcal_event_id"],  # type: ignore[arg-type]
         display_badge=display_badge,
         created_at=row["created_at"],
         archived_at=row["archived_at"],
@@ -537,38 +642,49 @@ def create_habit(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HabitResponse:
     """Create a new positive, book, scheduled, milestone, counter, or checklist habit."""
-    today_key, _ = _parse_today_param(today)
+    today_key, ref_date = _parse_today_param(today)
     now_iso = datetime.now().isoformat(timespec="seconds")
     if payload.habit_type == "milestone":
-        config_json: str | None = json.dumps(
-            {
-                "unit_label": payload.unit_label or "Lesson",
-                "total_units": payload.total_units,
-                "daily_goal_units": payload.daily_goal_units,
-                "start_unit": payload.start_unit if payload.start_unit is not None else 1,
-            }
-        )
+        cfg_dict: dict[str, object] = {
+            "unit_label": payload.unit_label or "Lesson",
+            "total_units": payload.total_units,
+            "daily_goal_units": payload.daily_goal_units,
+            "start_unit": payload.start_unit if payload.start_unit is not None else 1,
+        }
     elif payload.habit_type == "counter":
-        config_json = json.dumps(
-            {
-                "daily_target": float(payload.daily_target),
-                "step_size": float(payload.step_size if payload.step_size is not None else 1.0),
-                "unit_label": payload.unit_label or "times",
-            }
-        )
+        cfg_dict = {
+            "daily_target": float(payload.daily_target),
+            "step_size": float(payload.step_size if payload.step_size is not None else 1.0),
+            "unit_label": payload.unit_label or "times",
+        }
     elif payload.habit_type == "checklist":
-        config_json = json.dumps({"items": payload.checklist_items or []})
+        cfg_dict = {"items": payload.checklist_items or []}
     elif payload.habit_type == "clean_streak":
-        config_json = json.dumps({"start_date": payload.start_date or today_key})
+        cfg_dict = {"start_date": payload.start_date or today_key}
     elif payload.habit_type == "rating":
-        config_json = json.dumps(
-            {
-                "low_label": (payload.low_label or "Low").strip(),
-                "high_label": (payload.high_label or "High").strip(),
-            }
-        )
+        cfg_dict = {
+            "low_label": (payload.low_label or "Low").strip(),
+            "high_label": (payload.high_label or "High").strip(),
+        }
     else:
-        config_json = None
+        cfg_dict = {}
+
+    if (
+        payload.sync_to_calendar
+        or payload.reminder_time is not None
+        or payload.duration_minutes != 30
+        or payload.reminder_minutes_before != 0
+    ):
+        cfg_dict = _merge_calendar_config(
+            cfg_dict,
+            {
+                "sync_to_calendar": payload.sync_to_calendar,
+                "reminder_time": payload.reminder_time,
+                "duration_minutes": payload.duration_minutes,
+                "reminder_minutes_before": payload.reminder_minutes_before,
+            },
+        )
+    config_json = _serialize_config_json(cfg_dict)
     cursor = conn.execute(
         """
         INSERT INTO habits (
@@ -593,6 +709,12 @@ def create_habit(
     )
     habit_id = int(cursor.lastrowid)
     conn.commit()
+    if payload.sync_to_calendar and payload.reminder_time:
+        new_row = conn.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
+        if new_row is not None:
+            event_id = gcal_sync.sync_habit_event(_build_gcal_habit_row(new_row), reference_date=ref_date)
+            if event_id:
+                _set_habit_gcal_event_id(conn, habit_id, event_id)
     return _fetch_single_habit_response(conn, habit_id, today=today)
 
 
@@ -613,6 +735,15 @@ def update_habit(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
 
     updates = payload.model_dump(exclude_unset=True)
+    existing_cfg = _parse_config_json(row["config_json"])
+    old_cal_cfg = _extract_calendar_config(existing_cfg)
+    cal_field_keys = (
+        "sync_to_calendar",
+        "reminder_time",
+        "duration_minutes",
+        "reminder_minutes_before",
+    )
+    cal_updates = {k: updates.pop(k) for k in cal_field_keys if k in updates}
     milestone_keys = ("unit_label", "total_units", "daily_goal_units", "start_unit")
     milestone_updates = {k: updates.pop(k) for k in milestone_keys if k in updates}
     counter_keys = ("daily_target", "step_size")
@@ -769,6 +900,14 @@ def update_habit(
             updates["pages_per_day"] = None
             updates["starting_page"] = 1
 
+    if "config_json" in updates or cal_updates:
+        base_cfg = _parse_config_json(updates.get("config_json")) if "config_json" in updates else dict(existing_cfg)
+        preserved_cal = {
+            k: existing_cfg[k] for k in CALENDAR_CONFIG_KEYS if k in existing_cfg
+        }
+        merged_cfg = _merge_calendar_config(base_cfg, {**preserved_cal, **cal_updates})
+        updates["config_json"] = _serialize_config_json(merged_cfg)
+
     if updates:
         assignments = ", ".join(f"{col} = ?" for col in updates)
         conn.execute(
@@ -776,6 +915,29 @@ def update_habit(
             [*updates.values(), habit_id],
         )
         conn.commit()
+
+    updated_row = conn.execute("SELECT * FROM habits WHERE id = ?", (habit_id,)).fetchone()
+    if updated_row is not None:
+        _, ref_date = _parse_today_param(today)
+        new_cal_cfg = _extract_calendar_config(_parse_config_json(updated_row["config_json"]))
+        old_event_id = old_cal_cfg["gcal_event_id"]
+        wants_sync = bool(new_cal_cfg["sync_to_calendar"]) and bool(new_cal_cfg["reminder_time"])
+
+        if not wants_sync and old_event_id:
+            gcal_sync.delete_habit_event(str(old_event_id))
+            _set_habit_gcal_event_id(conn, habit_id, None)
+        elif wants_sync and (
+            cal_updates
+            or "name" in updates
+            or "emoji" in updates
+            or "habit_type" in updates
+        ):
+            event_id = gcal_sync.sync_habit_event(
+                _build_gcal_habit_row(updated_row),
+                reference_date=ref_date,
+            )
+            if event_id and event_id != old_event_id:
+                _set_habit_gcal_event_id(conn, habit_id, event_id)
 
     return _fetch_single_habit_response(conn, habit_id, today=today, week_offset=week_offset)
 
@@ -808,19 +970,28 @@ def delete_or_archive_habit(
 ) -> dict[str, object]:
     """Soft-archive an active habit, or permanently delete it when permanent=true."""
     row = conn.execute(
-        "SELECT id, archived_at FROM habits WHERE id = ?",
+        "SELECT id, archived_at, config_json FROM habits WHERE id = ?",
         (habit_id,),
     ).fetchone()
     if row is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
 
+    cal_cfg = _extract_calendar_config(_parse_config_json(row["config_json"]))
+    old_event_id = cal_cfg["gcal_event_id"]
+
     if permanent:
+        if old_event_id:
+            gcal_sync.delete_habit_event(str(old_event_id))
         conn.execute("DELETE FROM habits WHERE id = ?", (habit_id,))
         conn.commit()
         return {"deleted": True, "id": habit_id}
 
     if row["archived_at"] is not None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+
+    if old_event_id:
+        gcal_sync.delete_habit_event(str(old_event_id))
+        _set_habit_gcal_event_id(conn, habit_id, None)
 
     now_iso = datetime.now().isoformat(timespec="seconds")
     conn.execute("UPDATE habits SET archived_at = ? WHERE id = ?", (now_iso, habit_id))
@@ -2072,6 +2243,50 @@ def get_reminders(
         remaining_count=remaining_count,
         due_habits=due_habits,
         message=message,
+    )
+
+
+@app.get("/api/gcal/status", response_model=GCalStatusResponse)
+def get_gcal_status(
+    response: Response,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> GCalStatusResponse:
+    """Return Google Calendar integration status without caching."""
+    rows = conn.execute(
+        "SELECT config_json FROM habits WHERE archived_at IS NULL"
+    ).fetchall()
+    synced_count = sum(
+        1
+        for row in rows
+        if _extract_calendar_config(_parse_config_json(row["config_json"]))["gcal_event_id"]
+    )
+    status_data = gcal_sync.get_status(synced_count=synced_count)
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+    return GCalStatusResponse(**status_data)  # type: ignore[arg-type]
+
+
+@app.post("/api/gcal/sync", response_model=GCalSyncResponse)
+def trigger_gcal_sync(
+    today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> GCalSyncResponse:
+    """Trigger manual one-way reconciliation across active habits."""
+    _, ref_date = _parse_today_param(today)
+    all_habits, _ = _fetch_habits_with_logs(conn, category=None)
+    habit_rows = [_build_gcal_habit_row(row) for row in all_habits]
+    result = gcal_sync.reconcile_all_habits(habit_rows, reference_date=ref_date)
+    updated_event_ids = result.get("updated_event_ids", {})
+    if isinstance(updated_event_ids, dict):
+        for hid, new_event_id in updated_event_ids.items():
+            _set_habit_gcal_event_id(conn, int(hid), new_event_id)
+    return GCalSyncResponse(
+        created=int(result["created"]),
+        updated=int(result["updated"]),
+        deleted=int(result["deleted"]),
+        errors=int(result["errors"]),
+        last_error=result["last_error"],
     )
 
 

@@ -1,26 +1,21 @@
 {
-  "iteration_id": "iter-2026-12-25-21",
-  "goal": "M8.3/I21: Add top_streak_unit to WidgetSummaryResponse, honor it in habit-widget.js, and support args.widgetParameter single-habit Small widget",
+  "iteration_id": "iter-2026-12-25-22",
+  "goal": "M9.1/I22: One-way Google Calendar sync backend, Desktop OAuth setup script, docs, and mocked tests",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-21",
+      "iteration_id": "iter-2026-12-25-22",
       "status": "completed",
-      "summary": "Scoped I21 (M8.3) in utils/plan/current-iteration.md covering top_streak_unit on WidgetSummaryResponse (13-key WidgetHabitItem unchanged), day-equivalent streak ranking, habit-widget.js footer fix, and args.widgetParameter single-habit Small widget."
-    },
-    "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-21",
-      "status": "completed",
-      "summary": "Updated mobile/scriptable/habit-widget.js to honor top_streak_unit and added args.widgetParameter single-habit Small widget with fallback; syntax check and Node VM smoke tests passed."
+      "summary": "Scoped I22 (M9.1) in utils/plan/current-iteration.md, recorded I23 in milestones.md, added Google client deps to requirements.txt, and excluded *credentials*.json/*token*.json in .gitignore."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-21",
+      "iteration_id": "iter-2026-12-25-22",
       "status": "completed",
-      "summary": "Added top_streak_unit with day-equivalent ranking to WidgetSummaryResponse (keeping 13-key WidgetHabitItem), updated empty-DB test, added 2w vs 10d comparison test; pytest passed (53/53)."
+      "summary": "Implemented fail-soft backend/gcal_sync.py (calendar.app.created, secondary Habit Orbit calendar, lazy imports, 0o600 token), config_json fields in models.py/main.py, GET /api/gcal/status (no-store), POST /api/gcal/sync, scripts/setup-gcal-auth.py, docs/google-calendar-setup.md, and mocked tests/test_gcal.py (59/59 pytest)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-21",
+      "iteration_id": "iter-2026-12-25-22",
       "status": "completed",
-      "summary": "APPROVE: Verified top_streak_unit day-equivalent ranking, locked 13-key WidgetHabitItem, JSC-safe widgetParameter Small view, Docker rebuild, live HTTPS probes, and 53/53 pytest."
+      "summary": "APPROVE: Verified secret hygiene, 0o600 token mode, minimal calendar.app.created scope, fail-soft handling, strict HH:MM/bounds validation, no-store headers, 13-key WidgetHabitItem, zero frontend/mobile edits, live Docker rebuild + HTTPS probes, and 59/59 pytest."
     }
   }
 }

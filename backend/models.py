@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import calendar
+import re
 from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
@@ -20,6 +21,22 @@ HabitType = Literal[
     "clean_streak",
     "rating",
 ]
+
+REMINDER_TIME_RE = re.compile(r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+
+
+def validate_reminder_time(value: str | None) -> str | None:
+    """Validate optional 24-hour HH:MM reminder time (00:00..23:59)."""
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    if not REMINDER_TIME_RE.match(cleaned):
+        raise ValueError(
+            f"Invalid reminder_time '{value}'; expected 24-hour HH:MM (00:00..23:59)."
+        )
+    return cleaned
 
 
 @dataclass(frozen=True)
@@ -360,6 +377,16 @@ class HabitCreate(BaseModel):
     start_date: str | None = Field(default=None, max_length=10)
     low_label: str | None = Field(default=None, min_length=1, max_length=20)
     high_label: str | None = Field(default=None, min_length=1, max_length=20)
+    sync_to_calendar: bool = False
+    reminder_time: str | None = Field(default=None, max_length=5)
+    duration_minutes: int = Field(default=30, ge=5, le=240)
+    reminder_minutes_before: int = Field(default=0, ge=0, le=120)
+
+    @field_validator("reminder_time")
+    @classmethod
+    def check_reminder_time(cls, value: str | None) -> str | None:
+        """Validate optional reminder_time as strict 24-hour HH:MM."""
+        return validate_reminder_time(value)
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -525,6 +552,16 @@ class HabitUpdate(BaseModel):
     start_date: str | None = Field(default=None, max_length=10)
     low_label: str | None = Field(default=None, min_length=1, max_length=20)
     high_label: str | None = Field(default=None, min_length=1, max_length=20)
+    sync_to_calendar: bool | None = None
+    reminder_time: str | None = Field(default=None, max_length=5)
+    duration_minutes: int | None = Field(default=None, ge=5, le=240)
+    reminder_minutes_before: int | None = Field(default=None, ge=0, le=120)
+
+    @field_validator("reminder_time")
+    @classmethod
+    def check_reminder_time_optional(cls, value: str | None) -> str | None:
+        """Validate optional reminder_time as strict 24-hour HH:MM."""
+        return validate_reminder_time(value)
 
     @field_validator("name", "category", "emoji", "color", "unit_label", "low_label", "high_label")
     @classmethod
@@ -594,6 +631,11 @@ class HabitResponse(BaseModel):
     slip_notes: dict[str, str] | None = None
     today_rating: int | None = None
     daily_ratings: dict[str, int] | None = None
+    sync_to_calendar: bool = False
+    reminder_time: str | None = None
+    duration_minutes: int = 30
+    reminder_minutes_before: int = 0
+    gcal_event_id: str | None = None
     display_badge: str | None = None
     created_at: str
     archived_at: str | None = None
@@ -942,3 +984,23 @@ class ImportBackupResponse(BaseModel):
     habits_imported: int
     completions_imported: int
     habit_log_meta_imported: int
+
+
+class GCalStatusResponse(BaseModel):
+    """Status snapshot for the optional one-way Google Calendar sync."""
+
+    configured: bool
+    connected: bool
+    calendar_id: str | None = None
+    synced_count: int = 0
+    last_error: str | None = None
+
+
+class GCalSyncResponse(BaseModel):
+    """Summary returned after a manual one-way Google Calendar reconciliation."""
+
+    created: int = 0
+    updated: int = 0
+    deleted: int = 0
+    errors: int = 0
+    last_error: str | None = None

@@ -192,3 +192,11 @@
   - **I19**: Dispatch `_compute_row_streaks` and `_is_completed_on_date` in `GET /api/stats`; include `schema_version`, `categories`, and `habit_log_meta` in `GET /api/export` paired with atomic transaction-wrapped `POST /api/import` (`PRAGMA foreign_keys = ON`, child-to-parent delete, parent-to-child insert); add WAL-safe `scripts/backup-db.sh` (`sqlite3 .backup`).
   - **I20**: Keep reminders tailnet-native via read-only `GET /api/reminders` (`Cache-Control: no-store`, excludes `clean_streak` and completed items) polled by a *Time of Day* iOS Shortcut (no VAPID/Web Push/OAuth). Add client-only `All | Remaining` `.orbit-segmented` filter toggle.
   - **I21**: Add `top_streak_unit: Literal["d", "w"] = "d"` to `WidgetSummaryResponse` ranking by day-equivalent (`* 7` for weeks) while keeping `WidgetHabitItem` locked at 13 top-level keys; support optional `args.widgetParameter` (ID or case-insensitive name) for a single-habit Small Scriptable widget with fallback.
+
+## ADR-028: One-Way Google Calendar Sync (`calendar.app.created` Secondary Calendar)
+- **Context**: Native iOS Calendar widgets and push notifications are more reliable than Web Push over tailnet-only HTTPS, but public OAuth callbacks and primary-calendar read/write access violate Orbit's privacy and loopback-only principles.
+- **Decision**:
+  - Use a `Desktop app` OAuth 2.0 client (`scripts/setup-gcal-auth.py`, `InstalledAppFlow.run_local_server(port=0)`) with minimal scope `https://www.googleapis.com/auth/calendar.app.created` to create and manage **only** a dedicated `"Habit Orbit"` secondary calendar.
+  - Store `gcal_credentials.json` and `gcal_token.json` (`0600`) inside `${DATA_DIR}` outside Git (`.gitignore` excludes `*credentials*.json` and `*token*.json`).
+  - Persist optional calendar fields (`sync_to_calendar`, `reminder_time`, `duration_minutes`, `reminder_minutes_before`, `gcal_event_id`) inside existing `habits.config_json` with zero SQLite schema migrations.
+  - Lazy-import Google API packages inside `backend/gcal_sync.py` and keep all sync operations strictly fail-soft so unconfigured, revoked, or offline states never block local habit CRUD or return HTTP `500`.
