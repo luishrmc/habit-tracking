@@ -926,6 +926,46 @@ def create_category(
     return CategoryResponse(**dict(row))
 
 
+@app.delete("/api/categories/{category_id}")
+def delete_category(
+    category_id: int,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict[str, int | str]:
+    """Delete a category, safely reassigning its habits to another remaining category."""
+    cat_row = conn.execute(
+        "SELECT id, name FROM categories WHERE id = ?",
+        (category_id,),
+    ).fetchone()
+    if not cat_row:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Category not found.",
+        )
+
+    fallback = conn.execute(
+        "SELECT id, name FROM categories WHERE id != ? ORDER BY id ASC LIMIT 1",
+        (category_id,),
+    ).fetchone()
+    if not fallback:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot delete the last remaining category.",
+        )
+
+    reassigned = conn.execute(
+        "UPDATE habits SET category = ? WHERE LOWER(category) = LOWER(?)",
+        (fallback["name"], cat_row["name"]),
+    ).rowcount
+    conn.execute("DELETE FROM categories WHERE id = ?", (category_id,))
+    conn.commit()
+    return {
+        "deleted_id": int(cat_row["id"]),
+        "name": str(cat_row["name"]),
+        "reassigned_to": str(fallback["name"]),
+        "reassigned_count": int(reassigned),
+    }
+
+
 @app.get("/api/usage/tracked-domains", response_model=list[TrackedDomainHabit])
 def get_tracked_domains(
     today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),

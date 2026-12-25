@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-24-13",
-  "goal": "M6/I13: Fix Rate/Streaks/Time graph tabs (deterministic CSS + double-rAF resize), fix iOS Safari sticky table bug, and add phone-native Week/Month habit cards",
+  "iteration_id": "iter-2026-12-25-14",
+  "goal": "M6/I14: Fix Rate tab stacking bug, mobile Edit Habit modal scroll/height, iOS Safari input auto-zoom, add Category deletion (backend + UI), and mobile modal audit",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-24-13",
+      "iteration_id": "iter-2026-12-25-14",
       "status": "completed",
-      "summary": "Diagnosed both iPhone 12 bugs: Tailwind CDN hidden/flex class race + 0x0 hidden chart init for graph tabs, and overflow-hidden + border-collapse breaking iOS Safari sticky cells. Scoped deterministic [data-chart-pane] CSS, border-separate sticky fix, and phone-native Week/Month cards in utils/plan/current-iteration.md."
+      "summary": "Diagnosed all 4 live iPhone 12 bugs (Tailwind CDN .flex overriding [data-chart-pane], missing dvh/scrollable flex-col modal shell, <16px inputs causing iOS auto-zoom, missing DELETE /api/categories/{id} route & UI). Scoped fullstack I14 plan."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-24-13",
+      "iteration_id": "iter-2026-12-25-14",
       "status": "completed",
-      "summary": "Replaced dynamic Tailwind chart pane toggles with deterministic [data-chart-pane] CSS rules and double-rAF chart resize, switched the desktop matrix table to border-separate with -webkit-sticky columns (removing outer overflow-hidden), and added phone-native #habitMobileCards (7-pill Week row and Monday-aligned 7-column Month calendar) with in-place patching and full parity. All syntax and DOM-mock smoke checks passed."
+      "summary": "Fixed Rate/Streaks/Time pane stacking (removed bare flex on #rateChartPane and raised [data-chart-pane] CSS specificity with mobile !important rules), added iOS Safari <640px 16px anti-zoom rule without user-scalable=no, upgraded #habitModal/#archivedModal/#categoryModal to dvh flex-col scrollable shells with safe-area footers and body scroll lock + backdrop/Escape close, and added Categories management modal with deleteCategory() API/UI wiring."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-24-13",
-      "status": "pending",
-      "summary": ""
+      "iteration_id": "iter-2026-12-25-14",
+      "status": "completed",
+      "summary": "Added DELETE /api/categories/{category_id} in backend/main.py (404 missing, 400 last category, reassigns active and archived habits cleanly via case-insensitive match) and test_delete_category_reassigns_habits_and_blocks_last in tests/test_api.py. Verified with pytest -k categor (3 passed)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-24-13",
+      "iteration_id": "iter-2026-12-25-14",
       "status": "completed",
-      "summary": "APPROVED. Verified git diff (frontend-only changes plus pre-existing .agents/GEMINI.md model profile update), deterministic [data-chart-pane] CSS rules, double-rAF chart resize, border-separate + -webkit-sticky matrix fix without outer overflow-hidden, #habitMobileCards Week/Month cards and in-place patching parity, zero forbidden patterns, node --check pass, docker compose rebuild, and live Tailscale endpoint serving I13 (HTTP/2 200, habitMobileCards=1, data-chart-pane=8)."
+      "summary": "APPROVE: Verified git diff for Bugs 1-4 and all invariants, node --check OK, pytest -v 41/41 passed, docker compose up -d --build succeeded, and live Tailscale HTTPS probes confirmed / (200), GET /api/widget/summary (valid JSON), categoryManageList (1), and mobile 16px anti-zoom rule (1). Note: unused `atLimit` var at frontend/js/main.js:47 (non-blocking). Pre-existing Gemini 4 Helium harness edits untouched."
     }
   }
 }

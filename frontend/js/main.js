@@ -3,6 +3,7 @@ import {
     completeAllToday,
     createCategory,
     createHabit,
+    deleteCategory,
     fetchArchivedHabits,
     fetchCategories,
     fetchHabits,
@@ -59,10 +60,10 @@ function renderCategoryFilterBar() {
     }).join('');
 
     const addCatBtn = `
-        <button type="button" data-action="open-category-modal" ${atLimit ? 'disabled' : ''}
-            title="${atLimit ? 'Maximum of 5 categories reached' : 'Add custom category'}"
-            class="px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap border border-dashed ${atLimit ? 'border-slate-200 dark:border-slate-800 text-slate-400 opacity-50 cursor-not-allowed' : 'border-brand-400/60 text-brand-600 dark:text-brand-400 hover:bg-brand-500/10'}">
-            + Category (${catList.length}/5)
+        <button type="button" data-action="open-category-modal"
+            title="Manage categories (${catList.length}/5)"
+            class="px-3 py-1.5 rounded-xl text-xs font-semibold transition whitespace-nowrap border border-dashed border-brand-400/60 text-brand-600 dark:text-brand-400 hover:bg-brand-500/10">
+            Categories (${catList.length}/5)
         </button>
     `;
     const html = pillsHtml + addCatBtn;
@@ -461,15 +462,65 @@ function handleExportJson() {
     showToast('Downloading JSON backup...', 'indigo');
 }
 
+function renderCategoryManageList() {
+    const listEl = document.getElementById('categoryManageList');
+    const hintEl = document.getElementById('categoryLimitHint');
+    const inputEl = document.getElementById('newCategoryNameInput');
+    const submitBtn = document.getElementById('addCategorySubmitBtn');
+    const categories = state.categories || [];
+    const atLimit = categories.length >= 5;
+    const isOnlyOne = categories.length <= 1;
+
+    if (listEl) {
+        listEl.innerHTML = categories.map(cat => {
+            const count = (state.habits || []).filter(
+                h => (h.category || '').toLowerCase() === (cat.name || '').toLowerCase()
+            ).length;
+            const countLabel = `${count} ${count === 1 ? 'habit' : 'habits'}`;
+            const safeName = escapeHtml(cat.name);
+            const safeLabel = escapeHtml(cat.label || cat.name);
+            return `
+                <div class="flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                    <div class="min-w-0">
+                        <div class="text-sm font-semibold text-slate-800 dark:text-slate-100 truncate">${safeLabel}</div>
+                        <div class="text-[11px] text-slate-500 dark:text-slate-400">${countLabel}</div>
+                    </div>
+                    <button type="button" data-action="delete-category"
+                        data-category-id="${cat.id}" data-category-name="${safeName}"
+                        ${isOnlyOne ? 'disabled title="Cannot delete last category"' : `title="Delete ${safeLabel}"`}
+                        class="p-2 rounded-lg touch-manipulation text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition disabled:opacity-35 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-slate-400">
+                        <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            `;
+        }).join('');
+        if (typeof window.lucide !== 'undefined') {
+            window.lucide.createIcons();
+        }
+    }
+
+    if (inputEl) inputEl.disabled = atLimit;
+    if (submitBtn) submitBtn.disabled = atLimit;
+    if (hintEl) {
+        hintEl.textContent = atLimit
+            ? 'Limit reached (5/5). Delete a category to add a new one.'
+            : `${categories.length}/5 categories used.`;
+    }
+}
+
 function openCategoryModal() {
     const modal = document.getElementById('categoryModal');
     const input = document.getElementById('newCategoryNameInput');
     if (!modal) return;
+    renderCategoryManageList();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+    document.body.classList.add('overflow-hidden');
     if (input) {
         input.value = '';
-        setTimeout(() => input.focus(), 50);
+        if (!input.disabled) {
+            setTimeout(() => input.focus(), 50);
+        }
     }
 }
 
@@ -478,6 +529,36 @@ function closeCategoryModal() {
     if (!modal) return;
     modal.classList.add('hidden');
     modal.classList.remove('flex');
+    const anyOtherOpen = ['habitModal', 'archivedModal'].some(id => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains('hidden');
+    });
+    if (!anyOtherOpen) {
+        document.body.classList.remove('overflow-hidden');
+    }
+}
+
+async function handleDeleteCategory(categoryId, categoryName) {
+    if (!window.confirm(`Delete category "${categoryName}"? Habits in it will be safely moved to another category.`)) {
+        return;
+    }
+    try {
+        const result = await deleteCategory(categoryId);
+        if (state.categoryFilter.toLowerCase() === categoryName.toLowerCase()) {
+            state.categoryFilter = 'All';
+        }
+        await refreshDashboard();
+        renderCategoryManageList();
+        renderCategorySelect();
+        const movedCount = result.reassigned_count || 0;
+        if (movedCount > 0) {
+            showToast(`Deleted "${categoryName}" — moved ${movedCount} habit${movedCount === 1 ? '' : 's'} to "${result.reassigned_to}".`, 'emerald');
+        } else {
+            showToast(`Deleted category "${categoryName}".`, 'emerald');
+        }
+    } catch (error) {
+        showToast(error.message || 'Could not delete category', 'amber');
+    }
 }
 
 async function handleCreateCategory(name) {
@@ -488,6 +569,7 @@ async function handleCreateCategory(name) {
         state.categories = await fetchCategories();
         renderCategoryFilterBar();
         renderCategorySelect();
+        renderCategoryManageList();
         const catSelect = document.getElementById('habitCategoryInput');
         if (catSelect) catSelect.value = created.name;
         showToast(`Added category "${created.label}"`, 'emerald');
@@ -587,6 +669,8 @@ function bindEvents() {
             openCategoryModal();
         } else if (action === 'close-category-modal') {
             closeCategoryModal();
+        } else if (action === 'delete-category') {
+            handleDeleteCategory(Number(target.dataset.categoryId), target.dataset.categoryName || 'Category');
         } else if (action === 'toggle-inline-category') {
             const group = document.getElementById('inlineCategoryGroup');
             if (group) group.classList.toggle('hidden');
@@ -704,6 +788,18 @@ function bindEvents() {
             closeArchivedModal();
             closeCategoryModal();
         }
+    });
+
+    ['habitModal', 'archivedModal', 'categoryModal'].forEach(id => {
+        const modalEl = document.getElementById(id);
+        if (!modalEl) return;
+        modalEl.addEventListener('click', event => {
+            if (event.target === modalEl) {
+                if (id === 'habitModal') closeModal();
+                else if (id === 'archivedModal') closeArchivedModal();
+                else if (id === 'categoryModal') closeCategoryModal();
+            }
+        });
     });
 }
 

@@ -102,6 +102,12 @@ export function createCategory(name, label = null) {
     });
 }
 
+export function deleteCategory(categoryId) {
+    return apiFetch(`/api/categories/${categoryId}`, {
+        method: 'DELETE'
+    });
+}
+
 export function fetchTimeEvolution(habitId, today, period, weekOffset, monthOffset) {
     const params = new URLSearchParams({
         habit_id: String(habitId),

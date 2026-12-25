@@ -561,33 +561,50 @@ body.orbit-pip {
     border-bottom: none;
 }
 
-[data-chart-pane] {
+section [data-chart-pane] {
     display: none;
 }
 
-[data-chart-pane][data-visible="true"] {
-    display: flex;
-}
+@media (max-width: 1023px) {
+    section [data-chart-pane][data-visible="false"] {
+        display: none !important;
+    }
 
-[data-chart-pane="time"][data-visible="true"] {
-    display: block;
-}
+    section [data-chart-pane="rate"][data-visible="true"],
+    section [data-chart-pane="streaks"][data-visible="true"] {
+        display: flex !important;
+    }
 
-[data-chart-pane="time"][data-has-data="false"] {
-    display: none !important;
+    section [data-chart-pane="time"][data-visible="true"][data-has-data="true"] {
+        display: block !important;
+    }
+
+    section [data-chart-pane="time"][data-has-data="false"] {
+        display: none !important;
+    }
 }
 
 @media (min-width: 1024px) {
-    [data-chart-pane="rate"],
-    [data-chart-pane="streaks"] {
-        display: flex;
+    section [data-chart-pane="rate"],
+    section [data-chart-pane="streaks"] {
+        display: flex !important;
     }
 
-    [data-chart-pane="time"][data-has-data="true"] {
-        display: block;
+    section [data-chart-pane="time"][data-has-data="true"] {
+        display: block !important;
     }
 
-    [data-chart-pane="time"][data-has-data="false"] {
+    section [data-chart-pane="time"][data-has-data="false"] {
         display: none !important;
+    }
+}
+
+/* Prevent iOS Safari auto-zoom when focusing inputs/selects (<16px) */
+@media (max-width: 639px) {
+    input,
+    select,
+    textarea,
+    .orbit-dropdown-trigger {
+        font-size: 16px !important;
     }
 }

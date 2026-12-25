@@ -1,32 +1,56 @@
-# Iteration Plan: `iter-2026-12-24-13` (M6 / I13 — Graph Tabs Fix + Phone-Native Week/Month Check-In)
+# Iteration Plan: `iter-2026-12-25-14` (M6 / I14 — Post-Test Mobile Fixes, Category Delete & Full Modal Audit)
 
-## Root Causes Diagnosed (Live iPhone 12 Post-I12 `f98fb3d`)
-1. **Bug 1 (`Rate | Streaks | Time` graph tabs not switching properly):**
-   - `applyChartPaneVisibility()` toggled Tailwind CDN utility classes (`hidden`, `flex`, `lg:flex`, `lg:block`) dynamically. Under Tailwind Play CDN (`MutationObserver` JIT), dynamic `flex`/`hidden` class order can race or override each other (`display: flex` overriding `display: none` or lagging a frame), AND `streakChartInstance` / `timeEvoChartInstance` are created while their pane is `display: none` (`0×0` px), so a single `requestAnimationFrame` resize can fire before layout settles.
-   - **Fix:** Replace dynamic Tailwind `hidden`/`flex`/`lg:flex` toggling with deterministic static CSS rules in `frontend/styles.css` keyed on `[data-chart-pane]` + `data-visible="true|false"` + `data-has-data="true|false"` (zero Tailwind CDN race!). In `main.js`, update `data-visible` / `data-has-data` / `aria-selected` / `.is-active`, and in `charts.js` run a double-`requestAnimationFrame` resize (re-rendering cleanly if canvas width/height was `0`).
-2. **Bug 2 (Habit & Category column scrolled off-screen on iOS Safari + Month view unusable on phone):**
-   - The matrix `<section>` had `overflow-hidden` AND `<table>` used `border-collapse: collapse` without `-webkit-sticky`. On **iOS Safari (WebKit)**, `position: sticky; left: 0` on `<th>`/`<td>` inside `border-collapse: collapse` tables fails to stick during horizontal scroll.
-   - **Fix (Desktop/Tablet table):** Change matrix table to `border-collapse: separate; border-spacing: 0`, remove `overflow-hidden` from the matrix `<section>` (use rounded corners cleanly on the header/table wrapper instead), add `position: -webkit-sticky; position: sticky` on `.orbit-sticky-header`/`.orbit-sticky-col`, and keep `border-bottom` row dividers cleanly.
-   - **Fix (Phone-native `<md` layout, zero horizontal scrolling):** Add `#habitMobileCards` (`md:hidden`) rendered alongside the desktop table (`hidden md:block`):
-     - **Week view (phone):** Compact card per habit with emoji, name, category chip, `Limit`/`Focus` pill, streak pill (`🔥 Nd`), goal progress bar, and always-visible Edit/Archive buttons on top — plus a single **non-scrolling 7-column row of thumb-friendly day pills (`M T W T F S S`)** directly underneath (with day number, solid accent + check when done, today ring, disabled future days, exact same `data-action="toggle-date"` optimistic toggle + rollback + duration cell parity).
-     - **Month view (phone):** Same compact card header on top, followed by a **compact 7-column Monday-aligned calendar grid** of the month's days (zero horizontal overflow at ~390px, crisp tap targets, today ring, future days dimmed).
-     - Keep `patchMatrixInPlace` updating **both** desktop table rows (`#habitMatrixBody tr[data-habit-id]`) AND mobile cards (`#habitMobileCards [data-mobile-habit-id]`) in place so optimistic toggles and 10s background refreshes stay 100% instant and synchronized!
+## Root Causes Diagnosed (Live iPhone 12 Safari/PWA Post-I13 `f1a77e6`)
+1. **Bug 1 (`Rate | Streaks | Time` tabs stack `#rateChartPane` on top):**
+   - `#rateChartPane` in `frontend/index.html` still had Tailwind class `flex` alongside `data-chart-pane="rate"`. Because **Tailwind Play CDN injects its `<style>` sheet after `styles.css`**, `.flex` (`display: flex`) overrode `[data-chart-pane] { display: none; }` at equal `(0,1,0)` specificity! `#streaksChartPane` and `#timeEvolutionPane` did not have `.flex`, so they switched below the permanently visible `#rateChartPane`.
+2. **Bug 2 (Edit / New Habit modal too small & stuck on iPhone 12):**
+   - `#habitModal` inner card lacked `max-h-[calc(100dvh-2rem)]`, `flex flex-col`, and a scrollable body (`flex-1 min-h-0 overflow-y-auto overscroll-contain`), causing the tall form to clip off-screen with the iOS keyboard open and no reachable `Save`/`Cancel` footer. Background body scrolling was also unlocked.
+3. **Bug 3 (iOS Safari auto-zoom on New Category & other inputs):**
+   - `#newCategoryNameInput`, `#inlineCategoryInput`, and all habit/modal inputs/selects used `text-xs` (12px) or `text-sm` (14px). On iOS Safari, focusing any control with computed `font-size < 16px` triggers automatic zoom-in.
+4. **Bug 4 (No way to delete a category):**
+   - `backend/main.py` had `GET /api/categories` and `POST /api/categories`, with no `DELETE /api/categories/{category_id}` route or UI control.
 
-## Scoped Changes (`ui-design-architect`)
-1. **`frontend/styles.css`** — Deterministic `[data-chart-pane]` visibility rules (mobile vs `@media (min-width: 1024px)`), `-webkit-sticky` + opaque backgrounds on sticky table cells, border-separate row border handling.
-2. **`frontend/index.html`** — Add `data-chart-pane="rate|streaks|time"` + `data-visible` / `data-has-data` attributes on `#rateChartPane`, `#streaksChartPane`, `#timeEvolutionPane` (remove conflicting `hidden`/`lg:flex`/`lg:block` toggle classes on panes; keep `flex flex-col justify-between` on rate/streaks cards); wrap `#matrixScrollContainer` in `hidden md:block`, add `<div id="habitMobileCards" class="md:hidden divide-y divide-slate-200/60 dark:divide-slate-800/70"></div>`, remove `overflow-hidden` on matrix `<section>`, switch table to `border-separate border-spacing-0`.
-3. **`frontend/js/ui/matrix.js`** — Render `#habitMobileCards` (Week 7-pill row & Month 7-column aligned calendar grid) with full parity (`positive`, `limit`, `focus_timer`, Edit/Archive, optimistic `data-action="toggle-date"`, `touch-manipulation`, zero `isLimit && beforeCreated` / non-future `cursor-not-allowed` / `data-lucide="x"`). Patch mobile cards in place inside `patchMatrixInPlace()`. Hide `#habitMobileCards` cleanly when `habits.length === 0`.
-4. **`frontend/js/charts.js`** — Double-`requestAnimationFrame` in `resizeChartPane(pane)` with non-zero canvas check so charts always render crisp on every tab switch.
-5. **`frontend/js/main.js`** — Simplify `applyChartPaneVisibility()` to set `dataset.visible` and `dataset.hasData` deterministically (no dynamic Tailwind `hidden`/`flex` class swapping!), update tab `aria-selected`/`data-active`/`.is-active`, and call `resizeChartPane(activeChartPane)`. Note: also remove the `if (activeChartPane !== nextPane)` edge case? Keeping it ensures clicking active tab still stays crisp, or allow calling `applyChartPaneVisibility()` even on re-tap so resize can recover if ever needed.
+## Scoped Changes
+### A. Backend & Tests (`fullstack-engineer`)
+1. **`backend/main.py`**:
+   - Add `DELETE /api/categories/{category_id}`:
+     - `404` if category does not exist.
+     - `400` if it is the last remaining category (`"Cannot delete the last remaining category."`).
+     - Safely reassign all habits (active and archived) whose `LOWER(category) = LOWER(cat_name)` to the first remaining category (`ORDER BY id ASC`).
+     - Return `{"deleted_id": int, "name": str, "reassigned_to": str, "reassigned_count": int}`.
+2. **`tests/test_api.py`**:
+   - Add `test_delete_category_reassigns_habits_and_blocks_last` testing:
+     - deleting a category with active & archived habits reassigns them cleanly (zero deleted habits).
+     - deleting nonexistent category returns `404`.
+     - attempting to delete the last remaining category returns `400`.
 
-## Out of Scope
-- Zero `backend/`, `tests/`, or `mobile/` edits required.
+### B. Frontend (`ui-design-architect`)
+1. **`frontend/styles.css`**:
+   - Fix `[data-chart-pane]` specificity with `section [data-chart-pane][data-visible="false"] { display: none !important; }` (under `@media (max-width: 1023px)` so desktop `@media (min-width: 1024px)` side-by-side layout stays cleanly controlled).
+   - Add mobile anti-zoom rule (`@media (max-width: 639px) { input, select, textarea, .orbit-dropdown-trigger { font-size: 16px !important; } }`) — **no** `user-scalable=no` hack.
+2. **`frontend/index.html`**:
+   - Remove bare `flex` from `#rateChartPane` (`data-chart-pane="rate"` handles `display: flex`).
+   - Upgrade `#habitModal`, `#archivedModal`, and `#categoryModal` to mobile-safe `flex flex-col max-h-[calc(100dvh-2rem)] sm:max-h-[90vh]` shells with non-scrolling header (`shrink-0`), scrollable body (`flex-1 min-h-0 overflow-y-auto overscroll-contain`), and sticky footer (`shrink-0 pb-[max(0.75rem,env(safe-area-inset-bottom))]`).
+   - Upgrade `#categoryModal` to **"Categories"** management modal containing `#categoryManageList` (list with delete buttons) above the `#addCategoryForm` create form.
+   - Ensure `#habitModal`, `#archivedModal`, `#categoryModal` all use `z-50` cleanly above `#pomodoroPlayer` (`z-40`).
+   - Make modal close `×` buttons thumb-friendly (`p-2 touch-manipulation`).
+3. **`frontend/js/api.js`**:
+   - Add `deleteCategory(categoryId)` calling `DELETE /api/categories/${categoryId}`.
+4. **`frontend/js/ui/modal.js` & `frontend/js/ui/archived_modal.js`**:
+   - Lock/unlock `document.body.classList.toggle('overflow-hidden', anyOpen)` cleanly via a shared helper or consistent open/close calls so background scroll never stays stuck.
+5. **`frontend/js/main.js`**:
+   - Wire `renderCategoryManageList()` inside `openCategoryModal()` and after category create/delete.
+   - Wire `handleDeleteCategory(categoryId, categoryName)` with `confirm()` explicitly stating habits will be safely moved (never deleted).
+   - Reset `state.categoryFilter = 'All'` if the currently filtered category is deleted, then call `refreshDashboard()`.
+   - Update `+ Category (N/5)` pill label to `Categories (N/5)` (always clickable even at 5/5 so users can open the modal to **delete** categories when full!).
+   - Close modals on Escape key and backdrop tap reliably, restoring body scroll.
 
 ## Verification Gates
-- `node --check frontend/js/ui/matrix.js && node --check frontend/js/charts.js && node --check frontend/js/main.js`
-- Inline Node DOM-mock smoke test verifying:
-  - Clicking `Rate → Streaks → Rate → Time` updates `dataset.visible`, `aria-selected`, `.is-active`, and invokes `resizeChartPane()`.
-  - `renderMatrix()` populates `#habitMobileCards` for both Week (7 day pills per card) and Month (Monday-aligned 7-column calendar grid, zero missing/extra days), handles positive/limit/focus_timer, and clears on empty list.
+- `node --check` on every modified JS file (`api.js`, `modal.js`, `archived_modal.js`, `main.js`).
+- Inline Node/DOM smoke check asserting:
+  - `#rateChartPane` does NOT have Tailwind bare `flex` class overriding `[data-chart-pane]`.
+  - `[data-chart-pane]` rules enforce strictly 1 visible pane on `<1024px` (`rate`, `streaks`, `time`).
+  - Anti-zoom `@media (max-width: 639px)` rule sets `font-size: 16px` on inputs/selects/textareas and no `user-scalable=no` exists.
 - `bash .gemini/hooks/verify-iteration.sh` (exit `0`).
-- `docker compose up -d --build` + `curl -sI https://g15.tail41ba90.ts.net:8000/`.
+- `docker compose up -d --build` + live HTTPS probes (`/` and `/api/widget/summary`).
 - Independent `critic-agent` adversarial review before committing.

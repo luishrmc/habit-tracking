@@ -412,6 +412,48 @@ def test_custom_categories_max_five_limit(client: TestClient) -> None:
     assert "Maximum of 5" in sixth.json()["detail"]
 
 
+def test_delete_category_reassigns_habits_and_blocks_last(client: TestClient) -> None:
+    """Deleting a category reassigns active and archived habits and blocks deleting the last one."""
+    created = client.post("/api/categories", json={"name": "Finance"})
+    assert created.status_code == 201
+    finance_id = created.json()["id"]
+
+    active_id = client.post(
+        "/api/habits", json={"name": "Track Budget", "category": "Finance"}
+    ).json()["id"]
+    archived_id = client.post(
+        "/api/habits", json={"name": "Old Tax Note", "category": "Finance"}
+    ).json()["id"]
+    assert client.delete(f"/api/habits/{archived_id}").status_code == 200
+
+    del_resp = client.delete(f"/api/categories/{finance_id}")
+    assert del_resp.status_code == 200
+    payload = del_resp.json()
+    assert payload["deleted_id"] == finance_id
+    assert payload["name"] == "Finance"
+    assert payload["reassigned_count"] == 2
+    reassigned_to = payload["reassigned_to"]
+    assert reassigned_to != "Finance"
+
+    all_habits = client.get("/api/habits", params={"include_archived": True}).json()
+    by_id = {h["id"]: h for h in all_habits}
+    assert set(by_id.keys()) == {active_id, archived_id}
+    assert by_id[active_id]["category"] == reassigned_to
+    assert by_id[archived_id]["category"] == reassigned_to
+    assert by_id[archived_id]["archived_at"] is not None
+
+    assert client.delete("/api/categories/999999").status_code == 404
+
+    remaining = client.get("/api/categories").json()
+    for cat in remaining[:-1]:
+        assert client.delete(f"/api/categories/{cat['id']}").status_code == 200
+
+    last_cat = remaining[-1]
+    last_resp = client.delete(f"/api/categories/{last_cat['id']}")
+    assert last_resp.status_code == 400
+    assert "last remaining" in last_resp.json()["detail"].lower()
+
+
 def test_focus_timer_strict_completion_and_hours_unit(client: TestClient) -> None:
     """Focus timer habits stay incomplete on partial progress and complete at 100%."""
     bad = client.post("/api/habits", json={"name": "No Target", "habit_type": "focus_timer"})

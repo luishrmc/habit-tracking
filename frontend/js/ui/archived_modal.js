@@ -58,6 +58,7 @@ export function openArchivedModal() {
     const modal = document.getElementById('archivedModal');
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+    document.body.classList.add('overflow-hidden');
     renderArchivedList();
 }
 
@@ -65,4 +66,11 @@ export function closeArchivedModal() {
     const modal = document.getElementById('archivedModal');
     modal.classList.add('hidden');
     modal.classList.remove('flex');
+    const anyOtherOpen = ['habitModal', 'categoryModal'].some(id => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains('hidden');
+    });
+    if (!anyOtherOpen) {
+        document.body.classList.remove('overflow-hidden');
+    }
 }

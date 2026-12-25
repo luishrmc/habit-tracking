@@ -252,6 +252,7 @@ export function openModal(habit = null) {
     syncHabitTypeFields();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
+    document.body.classList.add('overflow-hidden');
     renderModalPickers();
     setTimeout(() => nameInput.focus(), 50);
 }
@@ -261,6 +262,13 @@ export function closeModal() {
     const modal = document.getElementById('habitModal');
     modal.classList.add('hidden');
     modal.classList.remove('flex');
+    const anyOtherOpen = ['archivedModal', 'categoryModal'].some(id => {
+        const el = document.getElementById(id);
+        return el && !el.classList.contains('hidden');
+    });
+    if (!anyOtherOpen) {
+        document.body.classList.remove('overflow-hidden');
+    }
     state.editingHabitId = null;
     document.getElementById('addHabitForm').reset();
 }
