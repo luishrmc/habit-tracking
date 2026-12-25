@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 
 // Minimal DOM mock for testing real Orbit ES modules without external deps.
 class MockClassList {
@@ -161,7 +162,6 @@ const headerRow = ensureElement('matrixHeaderRow', 'tr');
 const matrixBody = ensureElement('habitMatrixBody', 'tbody');
 const mobileCards = ensureElement('habitMobileCards', 'div');
 const emptyState = ensureElement('emptyHabitsState', 'div', 'hidden');
-const allDoneState = ensureElement('allDoneEmptyState', 'div', 'hidden');
 ensureElement('habitCountBadge', 'span');
 ensureElement('matrixTitle', 'span');
 ensureElement('currentDateDisplay', 'p');
@@ -169,12 +169,6 @@ ensureElement('weekRangeLabel', 'span');
 ensureElement('nextWeekBtn', 'button');
 ensureElement('resetWeekBtn', 'button', 'hidden');
 ensureElement('categoryFilterBar', 'div');
-const statusAllBtn = ensureElement('statusAllBtn', 'button');
-statusAllBtn.dataset.action = 'set-status-filter';
-statusAllBtn.dataset.status = 'all';
-const statusRemainingBtn = ensureElement('statusRemainingBtn', 'button');
-statusRemainingBtn.dataset.action = 'set-status-filter';
-statusRemainingBtn.dataset.status = 'remaining';
 ensureElement('viewWeekBtn', 'button');
 ensureElement('viewMonthBtn', 'button');
 ensureElement('gcalStatusBar', 'section');
@@ -322,7 +316,7 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { isHabitCompletedToday, renderMatrix } = await import('../frontend/js/ui/matrix.js');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i27');
 const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js');
 
 const todayKey = toDateKey(getTodayNoon());
@@ -358,57 +352,28 @@ const incompleteHabit = {
     sync_to_calendar: false
 };
 
-// Sanity check exported helper
-assert.equal(isHabitCompletedToday(completedHabit, todayKey), true);
-assert.equal(isHabitCompletedToday(incompleteHabit, todayKey), false);
+// 1. All habits render in both desktop and mobile views; empty state handles zero habits
+renderMatrix([completedHabit, incompleteHabit], weekDays, todayKey, 'week');
+assert.deepEqual(getDesktopRowIds(), [1, 2], 'desktop should show all habits');
+assert.deepEqual(getMobileCardIds(), [1, 2], 'mobile should show all habits');
+assert.equal(emptyState.classList.contains('hidden'), true);
 
-// 1. Both habits rendered when statusFilter === 'all'
-renderMatrix([completedHabit, incompleteHabit], weekDays, todayKey, 'week', { statusFilter: 'all' });
-assert.deepEqual(getDesktopRowIds(), [1, 2], 'desktop should show both habits for all');
-assert.deepEqual(getMobileCardIds(), [1, 2], 'mobile should show both habits for all');
-assert.equal(allDoneState.classList.contains('hidden'), true);
+renderMatrix([], weekDays, todayKey, 'week');
+assert.deepEqual(getDesktopRowIds(), [], 'desktop should be empty with zero habits');
+assert.deepEqual(getMobileCardIds(), [], 'mobile should be empty with zero habits');
+assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState should be visible');
 
-// 2. Switching to 'remaining' hides completed habit in BOTH desktop and mobile
-renderMatrix([completedHabit, incompleteHabit], weekDays, todayKey, 'week', {
-    patchInPlace: true,
-    statusFilter: 'remaining'
-});
-assert.deepEqual(getDesktopRowIds(), [2], 'desktop should show only incomplete habit for remaining');
-assert.deepEqual(getMobileCardIds(), [2], 'mobile should show only incomplete habit for remaining');
-assert.equal(allDoneState.classList.contains('hidden'), true);
-
-// 3. Switching back to 'all' brings both habits back
-renderMatrix([completedHabit, incompleteHabit], weekDays, todayKey, 'week', {
-    patchInPlace: true,
-    statusFilter: 'all'
-});
-assert.deepEqual(getDesktopRowIds(), [1, 2], 'desktop should restore both habits for all');
-assert.deepEqual(getMobileCardIds(), [1, 2], 'mobile should restore both habits for all');
-
-// 4. All habits completed + 'remaining' empties both containers and reveals #allDoneEmptyState
-const bothDone = [
-    completedHabit,
-    { ...incompleteHabit, completed_dates: [todayKey] }
-];
-renderMatrix(bothDone, weekDays, todayKey, 'week', { statusFilter: 'remaining' });
-assert.deepEqual(getDesktopRowIds(), [], 'desktop should be empty when all done');
-assert.deepEqual(getMobileCardIds(), [], 'mobile should be empty when all done');
-assert.equal(allDoneState.classList.contains('hidden'), false, '#allDoneEmptyState should be visible');
-assert.equal(emptyState.classList.contains('hidden'), true, '#emptyHabitsState should stay hidden');
-
-// 5. Simulate #gcalSyncBtn click lifecycle via real main.js
+// 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i26');
+await import('../frontend/js/main.js?v=i27');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
 await flushMicrotasks();
 
-// Verify live remaining count rendered on #statusRemainingBtn
-assert.equal(statusRemainingBtn.textContent, 'Remaining (1)');
 assert.equal(gcalSyncBtn.disabled, false);
 
-// 5a. In-flight state + 0/0/0/0 with 0 habits enabled for Calendar
+// 2a. In-flight state + 0/0/0/0 with 0 habits enabled for Calendar
 let resolveSync;
 syncHandler = () => new Promise(resolve => { resolveSync = resolve; });
 document.dispatchClick(gcalSyncBtn);
@@ -423,20 +388,20 @@ assert.equal(gcalSyncBtnLabel.textContent, 'Sync Now');
 assert.equal(gcalSyncIcon.classList.contains('animate-spin'), false);
 assert.equal(lastToastText(), 'All synced — 0 habits enabled for Calendar');
 
-// 5b. 0/0/0/0 with >=1 habit enabled for Calendar
+// 2b. 0/0/0/0 with >=1 habit enabled for Calendar
 mockHabits = [completedHabit, { ...incompleteHabit, sync_to_calendar: true }];
 syncHandler = async () => ({ created: 0, updated: 0, deleted: 0, errors: 0 });
 document.dispatchClick(gcalSyncBtn);
 await flushMicrotasks();
 assert.equal(lastToastText(), 'Calendar already up to date');
 
-// 5c. Non-zero sync response
+// 2c. Non-zero sync response
 syncHandler = async () => ({ created: 2, updated: 1, deleted: 0, errors: 0 });
 document.dispatchClick(gcalSyncBtn);
 await flushMicrotasks();
 assert.equal(lastToastText(), 'Synced: 2 created, 1 updated, 0 deleted');
 
-// 5d. Rejection re-enables button, logs error, and shows toast
+// 2d. Rejection re-enables button, logs error, and shows toast
 const origConsoleError = console.error;
 const loggedErrors = [];
 console.error = (...args) => loggedErrors.push(args);
@@ -451,72 +416,7 @@ assert.equal(gcalSyncIcon.classList.contains('animate-spin'), false);
 assert.equal(lastToastText(), 'Token expired');
 assert.equal(loggedErrors.length, 1, 'should log [Orbit GCal Sync] error');
 
-// 6. Checking off 1 of 4 habits updates Remaining (4) -> Remaining (3) -> Remaining (4)
-const fourHabits = [1, 2, 3, 4].map(id => ({
-    id,
-    name: `Habit ${id}`,
-    category: 'Health',
-    emoji: '💧',
-    color: 'indigo',
-    habit_type: 'positive',
-    target_per_week: 7,
-    completed_dates: [],
-    current_streak: 0,
-    best_streak: 0,
-    streak_unit: 'days',
-    sync_to_calendar: false
-}));
-mockHabits = fourHabits;
-toggleHandler = async ({ habit_id, completed_date }) => {
-    const target = mockHabits.find(h => h.id === habit_id);
-    const has = target.completed_dates.includes(completed_date);
-    target.completed_dates = has
-        ? target.completed_dates.filter(d => d !== completed_date)
-        : [...target.completed_dates, completed_date];
-    return { completed: !has };
-};
-
-// Trigger a fresh dashboard load by switching filter back to 'all' (forces refreshDashboard)
-const filterAllCatBtn = new MockElement('button');
-filterAllCatBtn.dataset.action = 'filter-category';
-filterAllCatBtn.dataset.cat = 'All';
-document.dispatchClick(filterAllCatBtn);
-await flushMicrotasks();
-assert.equal(statusRemainingBtn.textContent, 'Remaining (4)', 'should start at Remaining (4)');
-
-const toggleBtn1 = new MockElement('button');
-toggleBtn1.dataset.action = 'toggle-date';
-toggleBtn1.dataset.habitId = '1';
-toggleBtn1.dataset.date = todayKey;
-document.dispatchClick(toggleBtn1);
-assert.equal(statusRemainingBtn.textContent, 'Remaining (3)', 'optimistic check-off should show Remaining (3)');
-await flushMicrotasks();
-assert.equal(statusRemainingBtn.textContent, 'Remaining (3)', 'refreshed check-off should stay Remaining (3)');
-
-document.dispatchClick(toggleBtn1);
-assert.equal(statusRemainingBtn.textContent, 'Remaining (4)', 'optimistic uncheck should revert to Remaining (4)');
-await flushMicrotasks();
-assert.equal(statusRemainingBtn.textContent, 'Remaining (4)', 'refreshed uncheck should stay Remaining (4)');
-
-// 7. Checking off the last remaining habit while 'Remaining' filter is active reveals #allDoneEmptyState
-mockHabits = [{ ...fourHabits[0], completed_dates: [] }];
-document.dispatchClick(filterAllCatBtn);
-await flushMicrotasks();
-document.dispatchClick(statusRemainingBtn);
-await flushMicrotasks();
-assert.deepEqual(getDesktopRowIds(), [1], 'desktop should show the single remaining habit');
-assert.deepEqual(getMobileCardIds(), [1], 'mobile should show the single remaining habit');
-assert.equal(allDoneState.classList.contains('hidden'), true);
-
-document.dispatchClick(toggleBtn1);
-assert.deepEqual(getDesktopRowIds(), [], 'desktop should empty immediately on last remaining check-off');
-assert.deepEqual(getMobileCardIds(), [], 'mobile should empty immediately on last remaining check-off');
-assert.equal(allDoneState.classList.contains('hidden'), false, '#allDoneEmptyState should appear immediately');
-await flushMicrotasks();
-assert.equal(statusRemainingBtn.textContent, 'Remaining (0)');
-assert.equal(allDoneState.classList.contains('hidden'), false, '#allDoneEmptyState should remain visible after refresh');
-
-// 8. Notify before <select>: preset value (15) and non-preset custom value (20)
+// 3. Notify before <select>: preset value (15) and non-preset custom value (20)
 const notifySelect = ensureElement('habitNotifyBeforeInput', 'select');
 for (const val of ['0', '5', '10', '15', '30', '45', '60', '120']) {
     const opt = new MockElement('option');
@@ -531,7 +431,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i26');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i27');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -552,6 +452,29 @@ assert.equal(notifySelect.value, '0');
 assert.equal(notifySelect.querySelectorAll('option[data-custom-notify="true"]').length, 0, 'preset should clean up previous custom option');
 assert.equal(getGCalFormPayload().reminder_minutes_before, 0);
 
+// 4. Static CSS & HTML checks for iOS Reminder Time overflow fix
+const stylesCss = readFileSync(new URL('../frontend/styles.css', import.meta.url), 'utf8');
+const timeRuleMatch = stylesCss.match(/\.orbit-time-input\s*\{([^}]*)\}/);
+assert.ok(timeRuleMatch, '.orbit-time-input rule should exist in styles.css');
+const timeRule = timeRuleMatch[1];
+assert.match(timeRule, /-webkit-appearance\s*:\s*none/, '.orbit-time-input should set -webkit-appearance: none');
+assert.match(timeRule, /(?:^|[\s;])appearance\s*:\s*none/, '.orbit-time-input should set appearance: none');
+assert.match(timeRule, /max-width\s*:\s*100%/, '.orbit-time-input should set max-width: 100%');
+assert.match(timeRule, /min-width\s*:\s*0/, '.orbit-time-input should set min-width: 0');
+assert.match(timeRule, /box-sizing\s*:\s*border-box/, '.orbit-time-input should set box-sizing: border-box');
+
+const indexHtml = readFileSync(new URL('../frontend/index.html', import.meta.url), 'utf8');
+const gcalFieldsMatch = indexHtml.match(/<div\s+class="([^"]*)"\s*>\s*<label\s+for="habitSyncCalendarToggle"[\s\S]*?id="habitGCalFields"/);
+assert.ok(gcalFieldsMatch, 'GCal card container wrapping #habitGCalFields should exist');
+assert.match(gcalFieldsMatch[1], /\boverflow-hidden\b/, '#habitGCalFields parent should contain overflow-hidden');
+
+// 5. All | Remaining filter cleanly removed from index.html and main.js
+const mainJs = readFileSync(new URL('../frontend/js/main.js', import.meta.url), 'utf8');
+for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptyState']) {
+    assert.equal(indexHtml.includes(token), false, `${token} should be absent from frontend/index.html`);
+    assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
+}
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 8 frontend interaction checks succeeded.');
+console.log('PASS: all 5 frontend interaction & static checks succeeded.');

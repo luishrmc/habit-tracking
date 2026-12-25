@@ -1,21 +1,21 @@
 {
-  "iteration_id": "iter-2026-12-25-26",
-  "goal": "M9.3/I26: Fix live Remaining (N) updates, polish Reminder Time dark UI, upgrade Notify before to native .orbit-select wheel, bump ?v=i26 cache-buster, and extend DOM click tests",
+  "iteration_id": "iter-2026-12-25-27",
+  "goal": "M9.4/I27: Fix iOS Safari Reminder Time overflow and remove All | Remaining toggle per user request",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-26",
+      "iteration_id": "iter-2026-12-25-27",
       "status": "completed",
-      "summary": "Scoped I26 (M9.3 Polish) in utils/plan/current-iteration.md covering Remaining (N) live updates, .orbit-time-input dark layout, Notify before .orbit-select preset wheel with custom value preservation, ?v=i26 cache-bust, and extended Node DOM tests."
+      "summary": "Scoped I27 to fix iOS Safari intrinsic width overflow on input[type=time] and completely remove the All | Remaining toggle."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-26",
+      "iteration_id": "iter-2026-12-25-27",
       "status": "completed",
-      "summary": "Added .orbit-time-input dark CSS, full-width Reminder Time row, .orbit-select Notify before dropdown with custom value preservation, ?v=i26 cache-busters, and 8/8 passing Node DOM-mock behavioral tests."
+      "summary": "Added -webkit-appearance: none + box-sizing/max-width/overflow-hidden guards for .orbit-time-input, removed All | Remaining toggle completely, bumped ?v=i27, and updated tests/test_frontend_interactions.mjs (5/5 passing)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-26",
+      "iteration_id": "iter-2026-12-25-27",
       "status": "completed",
-      "summary": "APPROVE: Verified .orbit-time-input dark scheme, sm:col-span-2 Reminder Time layout, .orbit-select Notify before presets + custom option preservation, ?v=i26 cache-bust, live Docker rebuild + HTTPS probes, and 8/8 Node behavioral checks."
+      "summary": "APPROVE: Verified iOS Safari overflow CSS/HTML guards, zero leftover All/Remaining refs across frontend/, ?v=i27 cache-busters, literal data-action='toggle-date', live Docker rebuild + HTTPS probe, and 5/5 Node checks."
     }
   }
 }

@@ -105,10 +105,22 @@
 }
 
 .orbit-time-input {
-    color-scheme: light;
+    -webkit-appearance: none;
+    appearance: none;
+    display: block;
+    box-sizing: border-box;
     width: 100%;
+    max-width: 100%;
     min-width: 0;
     min-height: 44px;
+    line-height: 1.5;
+    text-align: left;
+    color-scheme: light;
+}
+
+.orbit-time-input::-webkit-date-and-time-value {
+    text-align: left;
+    min-height: 1.5em;
 }
 
 .dark .orbit-time-input {
