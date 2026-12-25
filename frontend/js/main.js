@@ -6,10 +6,12 @@ import {
     deleteCategory,
     fetchArchivedHabits,
     fetchCategories,
+    fetchGCalStatus,
     fetchHabits,
     fetchStats,
     permanentlyDeleteHabit,
     restoreHabit,
+    syncGCalNow,
     toggleLog,
     updateChecklistLog,
     updateCounterLog,
@@ -24,7 +26,7 @@ import { initTheme, state, toggleTheme } from './state.js';
 import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
 import { renderKPIs } from './ui/kpis.js';
 import { renderMatrix } from './ui/matrix.js';
-import { closeModal, openModal, renderCategorySelect, renderModalPickers, syncHabitTypeFields } from './ui/modal.js';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js';
 import { initCustomSelects } from './ui/select.js';
 import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js';
 
@@ -428,6 +430,13 @@ async function handleSaveHabit(event) {
         payload.high_label = (highLabelInput ? highLabelInput.value : '').trim() || 'High';
     }
 
+    const gcalPayload = getGCalFormPayload();
+    if (gcalPayload.error) {
+        showToast(gcalPayload.error, 'amber');
+        return;
+    }
+    Object.assign(payload, gcalPayload);
+
     try {
         if (state.editingHabitId !== null) {
             const todayKey = toDateKey(getTodayNoon());
@@ -443,6 +452,85 @@ async function handleSaveHabit(event) {
         }
     } catch (error) {
         showToast(error.message, 'amber');
+    }
+}
+
+function renderGCalStatus() {
+    const bar = document.getElementById('gcalStatusBar');
+    const dot = document.getElementById('gcalStatusDot');
+    const label = document.getElementById('gcalStatusLabel');
+    const hint = document.getElementById('gcalStatusHint');
+    const btn = document.getElementById('gcalSyncBtn');
+    const btnLabel = document.getElementById('gcalSyncBtnLabel');
+    if (!dot || !label || !btn) return;
+
+    const status = state.gcalStatus;
+    const isConfigured = Boolean(status && status.configured);
+    const isConnected = Boolean(status && status.connected);
+    const syncedCount = status && typeof status.synced_count === 'number' ? status.synced_count : 0;
+    const lastError = status && status.last_error ? String(status.last_error).trim() : '';
+
+    if (isConnected) {
+        dot.className = 'w-2 h-2 rounded-full bg-emerald-500 shrink-0';
+        label.textContent = syncedCount > 0 ? `Calendar Connected (${syncedCount})` : 'Calendar Connected';
+    } else if (isConfigured) {
+        dot.className = 'w-2 h-2 rounded-full bg-amber-500 shrink-0';
+        label.textContent = 'Calendar Needs Setup';
+    } else {
+        dot.className = 'w-2 h-2 rounded-full bg-slate-400 shrink-0';
+        label.textContent = 'Calendar Off';
+    }
+
+    if (hint) {
+        if (lastError) {
+            hint.textContent = lastError;
+            hint.classList.remove('hidden');
+        } else if (isConfigured && !isConnected) {
+            hint.textContent = 'Run scripts/setup-gcal-auth.py';
+            hint.classList.remove('hidden');
+        } else {
+            hint.textContent = '';
+            hint.classList.add('hidden');
+        }
+    }
+
+    if (bar) {
+        bar.title = lastError || (isConfigured && !isConnected ? 'Run scripts/setup-gcal-auth.py' : '');
+    }
+
+    btn.disabled = !isConnected || state.gcalSyncing;
+    if (btnLabel) {
+        btnLabel.textContent = state.gcalSyncing ? 'Syncing...' : 'Sync Now';
+    }
+}
+
+async function refreshGCalStatus() {
+    try {
+        state.gcalStatus = await fetchGCalStatus();
+    } catch (_error) {
+        // Fail-soft: never block dashboard load if calendar status is unavailable
+    }
+    renderGCalStatus();
+}
+
+async function handleSyncGCalNow() {
+    if (!state.gcalStatus?.connected || state.gcalSyncing) return;
+    state.gcalSyncing = true;
+    renderGCalStatus();
+    try {
+        const res = await syncGCalNow();
+        await Promise.all([refreshGCalStatus(), refreshDashboard({ backgroundRefresh: true })]);
+        const summary = `Synced: ${res.created || 0} created, ${res.updated || 0} updated, ${res.deleted || 0} deleted`;
+        if (res.errors && res.errors > 0) {
+            showToast(`${summary} (${res.errors} error${res.errors === 1 ? '' : 's'})`, 'amber');
+        } else {
+            showToast(summary, 'emerald');
+        }
+    } catch (error) {
+        showToast(error.message || 'Google Calendar sync failed', 'amber');
+    } finally {
+        state.gcalSyncing = false;
+        renderGCalStatus();
     }
 }
 
@@ -952,6 +1040,8 @@ function bindEvents() {
             handlePermanentDelete(Number(target.dataset.habitId), target.dataset.habitName || 'Habit');
         } else if (action === 'export-json') {
             handleExportJson();
+        } else if (action === 'sync-gcal') {
+            handleSyncGCalNow();
         } else if (action === 'set-view-mode') {
             const nextMode = target.dataset.mode === 'month' ? 'month' : 'week';
             if (state.viewMode !== nextMode) {
@@ -1059,6 +1149,11 @@ function bindEvents() {
         typeSelect.addEventListener('change', syncHabitTypeFields);
     }
 
+    const syncCalendarToggle = document.getElementById('habitSyncCalendarToggle');
+    if (syncCalendarToggle) {
+        syncCalendarToggle.addEventListener('change', syncHabitGCalFields);
+    }
+
     const matrixScrollContainer = document.getElementById('matrixScrollContainer');
     if (matrixScrollContainer) {
         matrixScrollContainer.addEventListener(
@@ -1129,6 +1224,7 @@ window.addEventListener('DOMContentLoaded', () => {
     renderCategoryFilterBar();
     bindEvents();
     refreshDashboard();
+    refreshGCalStatus();
 
     setInterval(() => {
         if (document.visibilityState === 'visible') {

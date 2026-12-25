@@ -156,3 +156,11 @@ export function deleteCategory(categoryId) {
         method: 'DELETE'
     });
 }
+
+export function fetchGCalStatus() {
+    return apiFetch('/api/gcal/status');
+}
+
+export function syncGCalNow() {
+    return apiFetch('/api/gcal/sync', { method: 'POST' });
+}

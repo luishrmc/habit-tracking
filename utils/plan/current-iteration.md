@@ -1,38 +1,33 @@
-# Current Iteration: I22 (M9.1) — One-Way Google Calendar Sync Backend
+# Current Iteration: I23 (M9.2) — Mobile-First Calendar Sync UI
 
-- **Iteration ID:** `iter-2026-12-25-22`
+- **Iteration ID:** `iter-2026-12-25-23`
 - **Milestone:** `M9 — One-Way Google Calendar Sync (Habit Orbit → Google Calendar)`
-- **Base HEAD:** `c56fe6a`
+- **Base HEAD:** `414d91f`
 
-## Scope
-1. **Dependencies & Git Hygiene:**
-   - Add `google-api-python-client`, `google-auth`, `google-auth-oauthlib` to `requirements.txt`.
-   - Exclude `*credentials*.json` and `*token*.json` in `.gitignore`.
-2. **One-Time Local OAuth Script (`scripts/setup-gcal-auth.py`) & Docs (`docs/google-calendar-setup.md`):**
-   - Read `${DATA_DIR}/gcal_credentials.json` (fallback `~/.local/share/habit-tracking/gcal_credentials.json`).
-   - Use `InstalledAppFlow.from_client_secrets_file(...).run_local_server(port=0)` with minimal scope `https://www.googleapis.com/auth/calendar.app.created` (or document fallback to `calendar` if needed).
-   - Persist refresh token to `${DATA_DIR}/gcal_token.json` with mode `0600`.
-   - Find or create the dedicated `"Habit Orbit"` secondary calendar and store its `calendar_id` inside `gcal_token.json` (or companion metadata) so `backend/gcal_sync.py` never touches the user's primary calendar.
-   - Document Google Cloud Console setup (`Desktop app` client, **In production** consent screen, running the script, Raspberry Pi migration).
-3. **Sync Module (`backend/gcal_sync.py`) + Config (`backend/models.py`, `backend/main.py`):**
-   - Reuse `habits.config_json` for optional fields:
-     - `sync_to_calendar: bool = False`
-     - `reminder_time: Optional[str] = None` (`HH:MM` 24h, validated — reject `25:00` with `422`)
-     - `duration_minutes: int = 30` (`5..240`)
-     - `reminder_minutes_before: int = 0` (`0..120`)
-     - `gcal_event_id: Optional[str] = None` (internal)
-   - One-way fail-soft sync inside `"Habit Orbit"` secondary calendar only:
-     - Create/update recurring event (`RRULE:FREQ=DAILY` or weekly for `scheduled` habits) with popup reminder override and `America/Sao_Paulo` (env `TZ`) timezone.
-     - Disable sync / Archive / Delete habit → best-effort event deletion.
-     - Check-in / Undo today → best-effort fail-soft sync without blocking check-ins or causing 500s.
-   - Endpoints:
-     - `GET /api/gcal/status` (`Cache-Control: no-store`) → `{configured, connected, calendar_id, synced_count, last_error}`.
-     - `POST /api/gcal/sync` → manual one-way reconciliation returning `{created, updated, deleted, errors, last_error}`.
-4. **Mocked Tests (`tests/test_gcal.py`):**
-   - Zero real network calls.
-   - Test `HH:MM` validation (`25:00` → `422`), unconfigured fail-soft behavior, create/update/delete event mapping, `America/Sao_Paulo` timezone formatting, `GET /api/gcal/status` (`configured: true/false`, `connected: true/false`, `no-store`), and `POST /api/gcal/sync`.
+## Scope (Frontend Only — Zero `backend/` or `mobile/` Edits)
+1. **API Client (`frontend/js/api.js`):**
+   - Add `fetchGCalStatus()` (`GET /api/gcal/status`) and `syncGCalNow()` (`POST /api/gcal/sync`) using relative `/api/...` URLs.
+2. **Habit Create/Edit Modal (`frontend/index.html`, `frontend/js/ui/modal.js`):**
+   - Add a clean, compact **Google Calendar** section inside the scrollable `100dvh` modal:
+     - Toggle: `Sync to Google Calendar` (`#habitSyncCalendarToggle`, `sync_to_calendar`)
+     - Reveal-on-toggle fields container (`#habitGCalFields`):
+       - `Reminder Time` (`#habitReminderTimeInput`, `type="time"`, `autocomplete="off"`, `text-base sm:text-sm`)
+       - `Duration (min)` (`#habitDurationInput`, `type="number"`, `min="5" max="240"`, default `30`, `autocomplete="off"`, `text-base sm:text-sm`)
+       - `Notify before (min)` (`#habitNotifyBeforeInput`, `type="number"`, `min="0" max="120"`, default `0`, `autocomplete="off"`, `text-base sm:text-sm`)
+   - Populate cleanly on Edit, reset cleanly on Create, validate `reminder_time` when toggle is ON, and include the 4 fields in the `POST /api/habits` / `PATCH /api/habits/{id}` payload.
+3. **Calendar Status & Manual `Sync Now` Control (`frontend/index.html`, `frontend/js/main.js`, `frontend/js/state.js`):**
+   - Add a compact, low-clutter Google Calendar status strip/pill (`#gcalStatusBar` with `#gcalStatusDot`, `#gcalStatusLabel`, `#gcalSyncBtn`) reusing `--orbit-*` dark surface/border/accent tokens.
+   - Show crisp states from `GET /api/gcal/status`:
+     - `connected: true` → `Calendar Connected` (emerald dot, `Sync Now` enabled)
+     - `configured: true, connected: false` → `Calendar Needs Setup` (amber dot, `Sync Now` disabled, subtle title/hint `Run scripts/setup-gcal-auth.py`)
+     - `configured: false` → `Calendar Off` / `Not Configured` (muted dot, `Sync Now` disabled)
+     - `last_error` → subtle warning badge/tooltip
+   - Clicking `Sync Now` calls `POST /api/gcal/sync`, shows loading state, refreshes status + habits, and pops a concise toast (`Created / Updated / Deleted / Errors`).
+4. **Visual Hint on Habit Cards/Rows (`frontend/js/ui/matrix.js`):**
+   - Show a subtle compact time chip (e.g., `📅 07:30`) on habits with `sync_to_calendar: true` and `reminder_time` set in both desktop rows and mobile cards without crowding ~390px screens.
+5. **Invariants:**
+   - `--orbit-*` dark tokens, no white button backgrounds, no `<datalist>`, `autocomplete="off"` on all `<input>`, `>= 16px` mobile inputs (`text-base sm:text-sm`), relative `/api/...` URLs, local `YYYY-MM-DD` dates only (never `toISOString()`), literal `data-action="toggle-date"`, zero changes to `backend/` or `mobile/`.
 
 ## Out of Scope (Do NOT Touch)
-- **I23 (M9.2) UI:** Do NOT edit `frontend/` or `mobile/` in this iteration.
 - Unstaged `Gemini 4 Hydrogen → Helium` rename in `GEMINI.md`, `.agents/manifest.json`, and `.agents/agents/*.md`.
-- `WidgetHabitItem` remains locked at **13 top-level keys**.
+- `backend/`, `tests/`, `mobile/`.

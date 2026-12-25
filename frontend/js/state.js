@@ -12,7 +12,9 @@ export const state = {
     statusFilter: 'all',
     editingHabitId: null,
     selectedEmoji: '💧',
-    selectedColor: 'indigo'
+    selectedColor: 'indigo',
+    gcalStatus: null,
+    gcalSyncing: false
 };
 
 export function initTheme() {

@@ -1,21 +1,21 @@
 {
-  "iteration_id": "iter-2026-12-25-22",
-  "goal": "M9.1/I22: One-way Google Calendar sync backend, Desktop OAuth setup script, docs, and mocked tests",
+  "iteration_id": "iter-2026-12-25-23",
+  "goal": "M9.2/I23: Mobile-first Google Calendar sync UI in Create/Edit modal, compact status + Sync Now control, and subtle time chip on synced habits",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-22",
+      "iteration_id": "iter-2026-12-25-23",
       "status": "completed",
-      "summary": "Scoped I22 (M9.1) in utils/plan/current-iteration.md, recorded I23 in milestones.md, added Google client deps to requirements.txt, and excluded *credentials*.json/*token*.json in .gitignore."
+      "summary": "Scoped I23 (M9.2) frontend-only Google Calendar sync UI in utils/plan/current-iteration.md with collapsible modal fields, compact status/Sync Now control, and subtle habit time chip."
     },
-    "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-22",
+    "ui-design-architect": {
+      "iteration_id": "iter-2026-12-25-23",
       "status": "completed",
-      "summary": "Implemented fail-soft backend/gcal_sync.py (calendar.app.created, secondary Habit Orbit calendar, lazy imports, 0o600 token), config_json fields in models.py/main.py, GET /api/gcal/status (no-store), POST /api/gcal/sync, scripts/setup-gcal-auth.py, docs/google-calendar-setup.md, and mocked tests/test_gcal.py (59/59 pytest)."
+      "summary": "Implemented Google Calendar modal section, #gcalStatusBar with Sync Now, and 📅 HH:MM chips across api.js, state.js, index.html, modal.js, main.js, and matrix.js; node --check and design_audit_gate.py passed."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-22",
+      "iteration_id": "iter-2026-12-25-23",
       "status": "completed",
-      "summary": "APPROVE: Verified secret hygiene, 0o600 token mode, minimal calendar.app.created scope, fail-soft handling, strict HH:MM/bounds validation, no-store headers, 13-key WidgetHabitItem, zero frontend/mobile edits, live Docker rebuild + HTTPS probes, and 59/59 pytest."
+      "summary": "APPROVE: Verified reveal-on-toggle modal fields, 16px anti-zoom & autocomplete=off, compact #gcalStatusBar & fail-soft Sync Now, escaped 📅 HH:MM chips, literal data-action='toggle-date', zero backend/mobile edits, live Docker rebuild & HTTPS probes."
     }
   }
 }

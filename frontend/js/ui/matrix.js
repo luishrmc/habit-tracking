@@ -214,6 +214,9 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         : 'text-slate-600 dark:text-slate-300';
     const goalFillClass = periodCompletedCount >= target ? 'bg-emerald-500' : palette.bg;
 
+    const showGCalChip = Boolean(habit.sync_to_calendar && habit.reminder_time);
+    const gcalReminderTime = showGCalChip ? String(habit.reminder_time) : '';
+
     return {
         palette,
         completedSet,
@@ -257,7 +260,9 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         todayRating,
         ratingHasToday,
         ratingBadgeText,
-        usesActionSheet
+        usesActionSheet,
+        showGCalChip,
+        gcalReminderTime
     };
 }
 
@@ -452,6 +457,7 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
                             ${vm.isChecklist ? `<span data-mobile-checklist-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
                             ${vm.isCleanStreak ? `<span data-mobile-clean-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>` : ''}
                             ${vm.isRating ? `<span data-mobile-rating-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>` : ''}
+                            ${vm.showGCalChip ? `<span data-mobile-gcal-chip="${habit.id}" class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400 tabular-nums whitespace-nowrap">📅 ${escapeHtml(vm.gcalReminderTime)}</span>` : ''}
                             <span data-mobile-best-streak="${habit.id}" class="text-[10px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
                         </div>
                         ${vm.isBook && vm.bookProgressText ? `<div data-mobile-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
@@ -1027,6 +1033,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                                 ${vm.isChecklist ? `<span data-checklist-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
                                 ${vm.isCleanStreak ? `<span data-clean-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>` : ''}
                                 ${vm.isRating ? `<span data-rating-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>` : ''}
+                                ${vm.showGCalChip ? `<span data-gcal-chip="${habit.id}" class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400 tabular-nums whitespace-nowrap">📅 ${escapeHtml(vm.gcalReminderTime)}</span>` : ''}
                                 <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
                             </div>
                             ${vm.isBook && vm.bookProgressText ? `<div data-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}

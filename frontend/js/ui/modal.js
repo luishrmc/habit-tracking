@@ -222,6 +222,43 @@ export function syncHabitTypeFields() {
     }
 }
 
+export function syncHabitGCalFields() {
+    const toggle = document.getElementById('habitSyncCalendarToggle');
+    const fields = document.getElementById('habitGCalFields');
+    if (!toggle || !fields) return;
+    fields.classList.toggle('hidden', !toggle.checked);
+}
+
+export function getGCalFormPayload() {
+    const toggle = document.getElementById('habitSyncCalendarToggle');
+    const reminderTimeInput = document.getElementById('habitReminderTimeInput');
+    const durationInput = document.getElementById('habitDurationInput');
+    const notifyBeforeInput = document.getElementById('habitNotifyBeforeInput');
+
+    const syncToCalendar = Boolean(toggle && toggle.checked);
+    const rawTime = reminderTimeInput ? reminderTimeInput.value.trim() : '';
+    const parsedDuration = parseInt(durationInput ? durationInput.value : '30', 10);
+    const parsedNotify = parseInt(notifyBeforeInput ? notifyBeforeInput.value : '0', 10);
+
+    const durationMinutes = Number.isFinite(parsedDuration)
+        ? Math.min(240, Math.max(5, parsedDuration))
+        : 30;
+    const reminderMinutesBefore = Number.isFinite(parsedNotify)
+        ? Math.min(120, Math.max(0, parsedNotify))
+        : 0;
+
+    if (syncToCalendar && !/^\d{2}:\d{2}$/.test(rawTime)) {
+        return { error: 'Please pick a reminder time (HH:MM) to sync with Google Calendar.' };
+    }
+
+    return {
+        sync_to_calendar: syncToCalendar,
+        reminder_time: rawTime || null,
+        duration_minutes: durationMinutes,
+        reminder_minutes_before: reminderMinutesBefore
+    };
+}
+
 export function openModal(habit = null) {
     const modal = document.getElementById('habitModal');
     const titleEl = document.getElementById('habitModalTitle');
@@ -244,6 +281,10 @@ export function openModal(habit = null) {
     const startDateInput = document.getElementById('habitStartDateInput');
     const lowLabelInput = document.getElementById('habitLowLabelInput');
     const highLabelInput = document.getElementById('habitHighLabelInput');
+    const syncCalendarToggle = document.getElementById('habitSyncCalendarToggle');
+    const reminderTimeInput = document.getElementById('habitReminderTimeInput');
+    const durationInput = document.getElementById('habitDurationInput');
+    const notifyBeforeInput = document.getElementById('habitNotifyBeforeInput');
     const inlineGroup = document.getElementById('inlineCategoryGroup');
 
     if (inlineGroup) inlineGroup.classList.add('hidden');
@@ -293,6 +334,10 @@ export function openModal(habit = null) {
         if (startDateInput) startDateInput.value = habit.start_date || '';
         if (lowLabelInput) lowLabelInput.value = habit.low_label || 'Low';
         if (highLabelInput) highLabelInput.value = habit.high_label || 'High';
+        if (syncCalendarToggle) syncCalendarToggle.checked = Boolean(habit.sync_to_calendar);
+        if (reminderTimeInput) reminderTimeInput.value = habit.reminder_time || '';
+        if (durationInput) durationInput.value = String(habit.duration_minutes ?? 30);
+        if (notifyBeforeInput) notifyBeforeInput.value = String(habit.reminder_minutes_before ?? 0);
     } else {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
@@ -315,11 +360,16 @@ export function openModal(habit = null) {
         if (startDateInput) startDateInput.value = '';
         if (lowLabelInput) lowLabelInput.value = 'Low';
         if (highLabelInput) highLabelInput.value = 'High';
+        if (syncCalendarToggle) syncCalendarToggle.checked = false;
+        if (reminderTimeInput) reminderTimeInput.value = '';
+        if (durationInput) durationInput.value = '30';
+        if (notifyBeforeInput) notifyBeforeInput.value = '0';
     }
 
     initHabitTitleAutocomplete();
     hideHabitTitleSuggestions();
     syncHabitTypeFields();
+    syncHabitGCalFields();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
     document.body.classList.add('overflow-hidden');
