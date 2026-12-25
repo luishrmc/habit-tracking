@@ -1,6 +1,5 @@
 let weeklyChartInstance = null;
 let streakChartInstance = null;
-let timeEvoChartInstance = null;
 
 function getChartThemeColors() {
     const isDark = document.documentElement.classList.contains('dark');
@@ -188,100 +187,6 @@ export function renderStreakComparisonChart(stats, { animate = true } = {}) {
     }
 }
 
-export function renderTimeEvolutionChart(evolution, { animate = true } = {}) {
-    if (!evolution || typeof window.Chart === 'undefined') return;
-    const canvas = document.getElementById('timeEvolutionChart');
-    if (!canvas) return;
-    const theme = getChartThemeColors();
-    const isFocus = evolution.habit_type === 'focus_timer';
-    const isHours = evolution.limit_unit === 'hours';
-    const unitSuffix = isHours ? 'h' : 'm';
-    const divisor = isHours ? 60 : 1;
-
-    const labels = evolution.points.map(p => p.day_label);
-    const values = evolution.points.map(p => (p.is_future ? 0 : Number((p.minutes_spent / divisor).toFixed(2))));
-    const thresholdMinutes = evolution.target_minutes_per_day ?? evolution.max_minutes_per_day ?? 0;
-    const thresholdSeries = evolution.points.map(p => {
-        const pointThreshold = typeof p.target_minutes === 'number' ? p.target_minutes : thresholdMinutes;
-        return Number((pointThreshold / divisor).toFixed(2));
-    });
-    const thresholdLabel = isFocus ? 'Daily Target' : 'Daily Limit';
-    const colors = evolution.points.map(p => {
-        if (p.is_future) return 'rgba(148, 163, 184, 0.2)';
-        if (isFocus) return p.met_target ? '#10b981' : '#6366f1';
-        return p.exceeded ? '#f43f5e' : '#10b981';
-    });
-
-    if (!timeEvoChartInstance) {
-        timeEvoChartInstance = new window.Chart(canvas, {
-            data: {
-                labels,
-                datasets: [
-                    {
-                        type: 'bar',
-                        label: 'Time Spent',
-                        data: values,
-                        backgroundColor: colors,
-                        borderRadius: evolution.period === 'month' ? 4 : 8,
-                        maxBarThickness: evolution.period === 'month' ? 14 : 38
-                    },
-                    {
-                        type: 'line',
-                        label: thresholdLabel,
-                        data: thresholdSeries,
-                        stepped: 'before',
-                        borderColor: '#f59e0b',
-                        borderDash: [6, 4],
-                        borderWidth: 2,
-                        pointRadius: 0,
-                        fill: false
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: true, labels: { color: theme.tick, boxWidth: 12 } },
-                    tooltip: {
-                        callbacks: {
-                            label: ctx => ` ${ctx.dataset.label}: ${ctx.parsed.y}${unitSuffix}`
-                        }
-                    }
-                },
-                scales: {
-                    y: {
-                        beginAtZero: true,
-                        ticks: { color: theme.tick, callback: v => `${v}${unitSuffix}` },
-                        grid: { color: theme.grid }
-                    },
-                    x: {
-                        ticks: { color: theme.tick },
-                        grid: { display: false }
-                    }
-                }
-            }
-        });
-    } else {
-        timeEvoChartInstance.data.labels = labels;
-        timeEvoChartInstance.data.datasets[0].data = values;
-        timeEvoChartInstance.data.datasets[0].backgroundColor = colors;
-        timeEvoChartInstance.data.datasets[0].borderRadius = evolution.period === 'month' ? 4 : 8;
-        timeEvoChartInstance.data.datasets[0].maxBarThickness = evolution.period === 'month' ? 14 : 38;
-        timeEvoChartInstance.data.datasets[1].label = thresholdLabel;
-        timeEvoChartInstance.data.datasets[1].data = thresholdSeries;
-        timeEvoChartInstance.data.datasets[1].stepped = 'before';
-        timeEvoChartInstance.options.plugins.legend.labels.color = theme.tick;
-        timeEvoChartInstance.options.plugins.tooltip.callbacks.label = ctx =>
-            ` ${ctx.dataset.label}: ${ctx.parsed.y}${unitSuffix}`;
-        timeEvoChartInstance.options.scales.y.ticks.color = theme.tick;
-        timeEvoChartInstance.options.scales.y.ticks.callback = v => `${v}${unitSuffix}`;
-        timeEvoChartInstance.options.scales.y.grid.color = theme.grid;
-        timeEvoChartInstance.options.scales.x.ticks.color = theme.tick;
-        timeEvoChartInstance.update(animate ? undefined : 'none');
-    }
-}
-
 export function resizeChartPane(pane) {
     if (typeof window.Chart === 'undefined') return;
     const runResize = () => {
@@ -289,9 +194,7 @@ export function resizeChartPane(pane) {
             ? weeklyChartInstance
             : pane === 'streaks'
                 ? streakChartInstance
-                : pane === 'time'
-                    ? timeEvoChartInstance
-                    : null;
+                : null;
         if (!chart) return;
         chart.resize();
         chart.update('none');

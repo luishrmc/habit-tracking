@@ -145,3 +145,12 @@
   - Delete `extension/` and remove `chrome-extension://` from `DEFAULT_CORS_ORIGIN_REGEX` in `backend/main.py`, `.env.example`, and `.gemini/hooks/verify-iteration.sh`.
   - Expose read-only `GET /api/widget/summary` (`today`, `limit` 1..10 default 6) returning flat `WidgetSummaryResponse` JSON (`date`, `today_completed`, `today_total`, `today_pct`, `remaining_count`, `top_streak`, `top_streak_habit`, `habits` sorted incomplete-first, `-current_streak`, `id ASC`).
   - Keep the harness lean (reuse `remote-mobile-deploy` skill and enforce payload shape in `tests/test_api.py` rather than adding a new hook or skill).
+
+
+## ADR-023: Remove Time/Pomodoro Features & Add `book` Reading Habit Type
+- **Context**: Time-tracking (`limit`, `focus_timer`, `domain_usage`, `focus_logs`, Time Evolution chart) and the Pomodoro floating timer do not fit Orbit's mobile-first iPhone 12 workflow.
+- **Decision**:
+  - Restrict `habit_type` to `Literal["positive", "book"]` (HTTP `422` for removed types).
+  - Remove all Pomodoro routes/UI (`frontend/js/pomodoro.js`, `frontend/js/mini_window.js`, `#pomodoroPlayer`), `Time` graph pane (`Rate | Streaks` only), and `limit`/`focus_timer` code paths across backend, frontend, widget, and tests.
+  - Leave legacy SQLite tables/columns safely ignored on existing databases (zero destructive wipe); add `total_pages`, `pages_per_day`, and `starting_page` via idempotent `ALTER TABLE` migrations.
+  - Compute `book` daily target range deterministically from `starting_page`, `pages_per_day`, `total_pages`, and `completions` (`p. X–Y`, final-page cap, `Finished`, clean uncheck rollback) and surface `book_range_label` in `GET /api/widget/summary` and `mobile/scriptable/habit-widget.js`.

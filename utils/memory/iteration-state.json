@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-25-14",
-  "goal": "M6/I14: Fix Rate tab stacking bug, mobile Edit Habit modal scroll/height, iOS Safari input auto-zoom, add Category deletion (backend + UI), and mobile modal audit",
+  "iteration_id": "iter-2026-12-25-15",
+  "goal": "M6/I15: Remove focus_timer/limit/Pomodoro features and add deterministic book reading habit type across backend, frontend, widget, and tests",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-14",
+      "iteration_id": "iter-2026-12-25-15",
       "status": "completed",
-      "summary": "Diagnosed all 4 live iPhone 12 bugs (Tailwind CDN .flex overriding [data-chart-pane], missing dvh/scrollable flex-col modal shell, <16px inputs causing iOS auto-zoom, missing DELETE /api/categories/{id} route & UI). Scoped fullstack I14 plan."
+      "summary": "Surveyed full Time/Pomodoro footprint, drafted ADR-023 and deterministic book page-range math contract in utils/plan/current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-14",
+      "iteration_id": "iter-2026-12-25-15",
       "status": "completed",
-      "summary": "Fixed Rate/Streaks/Time pane stacking (removed bare flex on #rateChartPane and raised [data-chart-pane] CSS specificity with mobile !important rules), added iOS Safari <640px 16px anti-zoom rule without user-scalable=no, upgraded #habitModal/#archivedModal/#categoryModal to dvh flex-col scrollable shells with safe-area footers and body scroll lock + backdrop/Escape close, and added Categories management modal with deleteCategory() API/UI wiring."
+      "summary": "Deleted pomodoro.js and mini_window.js; removed all Time/Pomodoro UI, CSS, API, state, and chart code; added book habit modal inputs, unified matrix/mobile card badges & in-place patching (p. X–Y / Finished + pages progress), and Scriptable widget book subtitles. All node --check, 0-leftover grep, and widget smoke tests passed."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-14",
+      "iteration_id": "iter-2026-12-25-15",
       "status": "completed",
-      "summary": "Added DELETE /api/categories/{category_id} in backend/main.py (404 missing, 400 last category, reassigns active and archived habits cleanly via case-insensitive match) and test_delete_category_reassigns_habits_and_blocks_last in tests/test_api.py. Verified with pytest -k categor (3 passed)."
+      "summary": "Removed limit/focus_timer/Pomodoro/domain_usage/focus_logs/habit_target_history from backend/ and tests/, added book habit schema migration (total_pages, pages_per_day, starting_page), deterministic compute_book_progress math, widget book fields, and book/removal tests. 34/34 pytest passed."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-14",
+      "iteration_id": "iter-2026-12-25-15",
       "status": "completed",
-      "summary": "APPROVE: Verified git diff for Bugs 1-4 and all invariants, node --check OK, pytest -v 41/41 passed, docker compose up -d --build succeeded, and live Tailscale HTTPS probes confirmed / (200), GET /api/widget/summary (valid JSON), categoryManageList (1), and mobile 16px anti-zoom rule (1). Note: unused `atLimit` var at frontend/js/main.js:47 (non-blocking). Pre-existing Gemini 4 Helium harness edits untouched."
+      "summary": "APPROVE: 0 leftover grep matches; deleted pomodoro.js/mini_window.js confirmed; data-safe migration & legacy filtering verified; compute_book_progress edge cases verified; frontend Rate|Streaks tabs, #bookFieldsGroup 16px mobile-safe inputs, unified toggle-date & in-place book patching verified; Scriptable widget JSC safety verified; all node --check, docker compose rebuild, live Tailscale HTTPS probes, and 34/34 pytest passed."
     }
   }
 }

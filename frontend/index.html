@@ -239,7 +239,6 @@
                 <div class="orbit-segmented w-full sm:w-auto" role="tablist" aria-label="Charts view">
                     <button id="chartTabRate" type="button" role="tab" aria-selected="true" data-action="set-chart-pane" data-pane="rate" data-active="true" class="orbit-segmented-btn is-active flex-1 sm:flex-none text-center">Rate</button>
                     <button id="chartTabStreaks" type="button" role="tab" aria-selected="false" data-action="set-chart-pane" data-pane="streaks" data-active="false" class="orbit-segmented-btn flex-1 sm:flex-none text-center">Streaks</button>
-                    <button id="chartTabTime" type="button" role="tab" aria-selected="false" data-action="set-chart-pane" data-pane="time" data-active="false" class="orbit-segmented-btn flex-1 sm:flex-none text-center hidden">Time</button>
                 </div>
             </div>
             <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
@@ -303,26 +302,6 @@
                     </p>
                 </div>
             </div>
-
-            <!-- Time Tracking Evolution Analytics Pane -->
-            <div id="timeEvolutionPane" data-chart-pane="time" data-visible="false" data-has-data="false" class="lg:col-span-12 bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 p-5 shadow-sm">
-                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
-                    <div>
-                        <h3 class="font-bold text-base">Time Tracking Evolution</h3>
-                        <p class="text-xs text-slate-500 dark:text-slate-400">Daily time vs. target</p>
-                    </div>
-                    <div class="flex flex-wrap items-center gap-2">
-                        <select id="timeEvolutionHabitSelect" class="orbit-select px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500"></select>
-                        <div class="orbit-segmented">
-                            <button id="timeEvoWeekBtn" type="button" data-action="set-time-evo-period" data-period="week" data-active="true" class="orbit-segmented-btn is-active">Weekly</button>
-                            <button id="timeEvoMonthBtn" type="button" data-action="set-time-evo-period" data-period="month" data-active="false" class="orbit-segmented-btn">Monthly</button>
-                        </div>
-                    </div>
-                </div>
-                <div class="chart-container h-60">
-                    <canvas id="timeEvolutionChart"></canvas>
-                </div>
-            </div>
             </div>
         </section>
     </main>
@@ -354,43 +333,29 @@
                     <label class="block text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1.5">Habit Type</label>
                     <select id="habitTypeInput" class="orbit-select w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         <option value="positive" selected>Daily Goal</option>
-                        <option value="focus_timer">Focus Timer</option>
-                        <option value="limit">Time Limit</option>
+                        <option value="book">Book Reading</option>
                     </select>
                 </div>
 
-                <div id="durationFieldsGroup" class="hidden space-y-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
-                    <div class="grid grid-cols-2 gap-3">
+                <div id="bookFieldsGroup" class="hidden space-y-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                    <div class="grid grid-cols-3 gap-2.5">
                         <div>
-                            <label id="durationValueLabel" class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Daily Limit</label>
-                            <input id="habitMaxMinutesInput" type="number" step="any" min="0.1" max="1440" value="30" autocomplete="off"
-                                class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Total Pages</label>
+                            <input id="habitTotalPagesInput" type="number" min="1" max="50000" value="300" autocomplete="off"
+                                class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         </div>
                         <div>
-                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Unit</label>
-                            <select id="habitLimitUnitInput" class="orbit-select w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                                <option value="minutes" selected>Minutes</option>
-                                <option value="hours">Hours</option>
-                            </select>
-                        </div>
-                    </div>
-                    <div id="trackedDomainsGroup" class="hidden">
-                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Tracked Domains</label>
-                        <input id="habitDomainsInput" type="text" autocomplete="off" spellcheck="false" placeholder="youtube.com, x.com"
-                            class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
-                    </div>
-                    <div id="pomodoroConfigGroup" class="hidden grid grid-cols-2 gap-3">
-                        <div>
-                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Focus Block (min)</label>
-                            <input id="habitFocusMinInput" type="number" min="1" max="180" value="25" autocomplete="off"
-                                class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Pages / Day</label>
+                            <input id="habitPagesPerDayInput" type="number" min="1" max="10000" value="20" autocomplete="off"
+                                class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         </div>
                         <div>
-                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Break Block (min)</label>
-                            <input id="habitBreakMinInput" type="number" min="1" max="60" value="5" autocomplete="off"
-                                class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Start Page</label>
+                            <input id="habitStartingPageInput" type="number" min="1" max="50000" value="1" autocomplete="off"
+                                class="no-spinner w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
                         </div>
                     </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">Daily page range updates automatically as you check off reading days.</p>
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">
@@ -470,89 +435,6 @@
     </div>
 
     <div id="toastContainer" class="fixed top-20 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
-
-    <!-- Floating Pomodoro Mini-Player -->
-    <aside id="pomodoroPlayer" class="fixed bottom-[max(1.25rem,env(safe-area-inset-bottom))] right-4 sm:right-5 z-40 hidden">
-        <div id="pomodoroExpanded" class="w-[min(18rem,calc(100vw-2rem))] sm:w-80 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-4 space-y-3">
-            <div id="pomodoroBrandStrip" data-drag-handle="mini-window" class="flex items-center justify-between pb-2 border-b border-slate-200/70 dark:border-slate-800/80" title="Drag to move Focus Timer">
-                <span class="text-[11px] font-bold tracking-wider uppercase text-slate-600 dark:text-slate-300 flex items-center gap-2">
-                    <span class="w-5 h-5 rounded-md overflow-hidden flex items-center justify-center shadow-sm" aria-hidden="true">
-                        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none" class="w-5 h-5">
-                            <rect width="32" height="32" rx="8" fill="#0f172a"/>
-                            <path d="M25.2 12.6A9.8 9.8 0 1 1 20.5 7.3" stroke="#6366f1" stroke-width="2.4" stroke-linecap="round"/>
-                            <circle cx="23.5" cy="8.5" r="2.2" fill="#10b981"/>
-                            <path d="M11.5 16.3L14.7 19.5L20.8 13.2" stroke="#10b981" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-                        </svg>
-                    </span>
-                    Habit Orbit
-                </span>
-                <span class="text-[10px] font-medium text-slate-400">Focus Timer</span>
-            </div>
-            <div id="pomodoroAlertBanner" class="hidden rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 space-y-2" role="status" aria-live="polite">
-                <p id="pomodoroAlertText" class="text-xs font-semibold text-emerald-700 dark:text-emerald-300"></p>
-                <div class="flex items-center gap-2">
-                    <button id="pomodoroAlertActionBtn" type="button" data-action="toggle-pomodoro-run" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-semibold transition">
-                        Start Break
-                    </button>
-                    <button type="button" data-action="dismiss-pomodoro-alert" class="px-2.5 py-1 rounded-lg bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/80 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-[11px] font-semibold transition">
-                        Dismiss
-                    </button>
-                </div>
-            </div>
-            <div class="flex items-center justify-between gap-2">
-                <div class="flex items-center gap-2">
-                    <span id="pomodoroPhaseBadge" class="text-[11px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-brand-500/15 text-brand-500">Focus</span>
-                    <button id="pomodoroSoundBtn" type="button" data-action="toggle-pomodoro-sound" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200" title="Toggle Chime">
-                        <i data-lucide="volume-2" class="w-3.5 h-3.5"></i>
-                    </button>
-                </div>
-                <div class="flex items-center gap-1">
-                    <button id="pomodoroPopoutBtn" type="button" data-action="open-mini-window" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800" title="Float / Dock Mini-Window">
-                        <i data-lucide="external-link" class="w-3.5 h-3.5"></i>
-                    </button>
-                    <button id="pomodoroMinimizeBtn" type="button" data-action="toggle-pomodoro-collapse" class="p-1 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800" title="Minimize">
-                        <i data-lucide="minimize-2" class="w-4 h-4"></i>
-                    </button>
-                </div>
-            </div>
-
-            <select id="pomodoroHabitSelect" class="orbit-select w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-brand-500"></select>
-
-            <div class="flex items-baseline justify-between">
-                <div id="pomodoroClock" class="text-3xl font-extrabold tabular-nums tracking-tight">25:00</div>
-                <span id="pomodoroDailyLabel" class="text-xs font-medium text-slate-500 dark:text-slate-400">0m / 30m</span>
-            </div>
-
-            <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                <div id="pomodoroProgressBar" class="h-full bg-brand-500 bar-transition rounded-full" style="width: 0%"></div>
-            </div>
-
-            <div class="flex items-center gap-2 pt-1">
-                <button id="pomodoroStartPauseBtn" type="button" data-action="toggle-pomodoro-run" class="flex-1 py-2.5 sm:py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition touch-manipulation flex items-center justify-center gap-1.5">
-                    Start
-                </button>
-                <button type="button" data-action="reset-pomodoro" class="py-2.5 sm:py-2 px-3 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-semibold transition touch-manipulation">
-                    Reset
-                </button>
-            </div>
-            <button id="pomodoroOpenFullBtn" type="button" data-action="open-full-dashboard" class="hidden w-full py-2 px-3 rounded-xl border border-slate-200 dark:border-slate-700 hover:border-brand-400 text-xs font-semibold text-slate-600 dark:text-slate-300 transition">
-                Open Full Dashboard
-            </button>
-        </div>
-
-        <div id="pomodoroEmptyMini" class="hidden w-72 bg-white/95 dark:bg-slate-900/95 border border-slate-200/80 dark:border-slate-800 rounded-2xl shadow-2xl p-5 text-center space-y-3">
-            <p class="text-xs text-slate-500 dark:text-slate-400">No Focus Timer habits found yet.</p>
-            <button type="button" data-action="open-full-dashboard" class="w-full py-2 px-3 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-semibold transition">
-                Open Full Dashboard
-            </button>
-        </div>
-
-        <button id="pomodoroCollapsed" type="button" data-action="toggle-pomodoro-collapse" class="hidden items-center gap-2 px-3.5 py-2.5 rounded-full bg-slate-100/95 dark:bg-slate-900/95 backdrop-blur-md border border-slate-200/80 dark:border-slate-800 shadow-xl hover:scale-105 transition touch-manipulation">
-            <span id="pomodoroPillDot" class="w-2.5 h-2.5 rounded-full bg-brand-500"></span>
-            <span class="text-xs font-bold">Focus</span>
-            <span id="pomodoroPillClock" class="text-xs font-extrabold tabular-nums">25:00</span>
-        </button>
-    </aside>
 
     <!-- Custom Category Modal -->
     <div id="categoryModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm overflow-hidden">

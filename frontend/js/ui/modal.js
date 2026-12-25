@@ -175,19 +175,14 @@ export function renderModalPickers() {
 
 export function syncHabitTypeFields() {
     const typeSelect = document.getElementById('habitTypeInput');
-    const durationGroup = document.getElementById('durationFieldsGroup');
-    const domainsGroup = document.getElementById('trackedDomainsGroup');
-    const pomodoroGroup = document.getElementById('pomodoroConfigGroup');
-    const durationLabel = document.getElementById('durationValueLabel');
-    if (!typeSelect || !durationGroup) return;
+    const bookGroup = document.getElementById('bookFieldsGroup');
+    if (!typeSelect || !bookGroup) return;
 
-    const mode = typeSelect.value;
-    const isDuration = mode === 'limit' || mode === 'focus_timer';
-    durationGroup.classList.toggle('hidden', !isDuration);
-    if (domainsGroup) domainsGroup.classList.toggle('hidden', mode !== 'limit');
-    if (pomodoroGroup) pomodoroGroup.classList.toggle('hidden', mode !== 'focus_timer');
-    if (durationLabel) {
-        durationLabel.textContent = mode === 'focus_timer' ? 'Daily Target' : 'Daily Limit';
+    const isBook = typeSelect.value === 'book';
+    bookGroup.classList.toggle('hidden', !isBook);
+    if (isBook && state.editingHabitId === null && state.selectedEmoji === '💧') {
+        state.selectedEmoji = '📖';
+        renderModalPickers();
     }
 }
 
@@ -199,11 +194,9 @@ export function openModal(habit = null) {
     const categoryInput = document.getElementById('habitCategoryInput');
     const targetInput = document.getElementById('habitTargetInput');
     const typeInput = document.getElementById('habitTypeInput');
-    const maxMinutesInput = document.getElementById('habitMaxMinutesInput');
-    const unitInput = document.getElementById('habitLimitUnitInput');
-    const domainsInput = document.getElementById('habitDomainsInput');
-    const focusMinInput = document.getElementById('habitFocusMinInput');
-    const breakMinInput = document.getElementById('habitBreakMinInput');
+    const totalPagesInput = document.getElementById('habitTotalPagesInput');
+    const pagesPerDayInput = document.getElementById('habitPagesPerDayInput');
+    const startingPageInput = document.getElementById('habitStartingPageInput');
     const inlineGroup = document.getElementById('inlineCategoryGroup');
 
     if (inlineGroup) inlineGroup.classList.add('hidden');
@@ -211,27 +204,17 @@ export function openModal(habit = null) {
 
     if (habit) {
         state.editingHabitId = habit.id;
-        state.selectedEmoji = habit.emoji || '💧';
+        state.selectedEmoji = habit.emoji || (habit.habit_type === 'book' ? '📖' : '💧');
         state.selectedColor = habit.color || 'indigo';
         titleEl.textContent = 'Edit Habit';
         submitBtn.textContent = 'Update Habit';
         nameInput.value = habit.name;
         categoryInput.value = habit.category;
         targetInput.value = String(habit.target_per_week || 7);
-        const unit = habit.limit_unit || 'minutes';
-        const rawMinutes = habit.habit_type === 'focus_timer'
-            ? (habit.target_minutes_per_day || 30)
-            : (habit.max_minutes_per_day || 30);
-        if (typeInput) typeInput.value = habit.habit_type || 'positive';
-        if (unitInput) unitInput.value = unit;
-        if (maxMinutesInput) {
-            maxMinutesInput.value = unit === 'hours'
-                ? String(Number((rawMinutes / 60).toFixed(2)))
-                : String(rawMinutes);
-        }
-        if (domainsInput) domainsInput.value = (habit.tracked_domains || []).join(', ');
-        if (focusMinInput) focusMinInput.value = String(habit.pomodoro_focus_minutes || 25);
-        if (breakMinInput) breakMinInput.value = String(habit.pomodoro_break_minutes || 5);
+        if (typeInput) typeInput.value = habit.habit_type === 'book' ? 'book' : 'positive';
+        if (totalPagesInput) totalPagesInput.value = String(habit.total_pages || 300);
+        if (pagesPerDayInput) pagesPerDayInput.value = String(habit.pages_per_day || 20);
+        if (startingPageInput) startingPageInput.value = String(habit.starting_page || 1);
     } else {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
@@ -240,11 +223,9 @@ export function openModal(habit = null) {
         submitBtn.textContent = 'Save Habit';
         document.getElementById('addHabitForm').reset();
         if (typeInput) typeInput.value = 'positive';
-        if (unitInput) unitInput.value = 'minutes';
-        if (maxMinutesInput) maxMinutesInput.value = '30';
-        if (domainsInput) domainsInput.value = '';
-        if (focusMinInput) focusMinInput.value = '25';
-        if (breakMinInput) breakMinInput.value = '5';
+        if (totalPagesInput) totalPagesInput.value = '300';
+        if (pagesPerDayInput) pagesPerDayInput.value = '20';
+        if (startingPageInput) startingPageInput.value = '1';
     }
 
     initHabitTitleAutocomplete();

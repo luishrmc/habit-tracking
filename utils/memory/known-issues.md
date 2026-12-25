@@ -8,10 +8,8 @@
 - **Symptom**: `README.md` mentions `.gemini/skills/` and `.gemini/hooks/`, whereas Antigravity CLI natively discovers `.agents/`.
 - **Mitigation**: All harness files live in `.agents/` per ADR-005. Update `README.md` when doing documentation polish.
 
-## KI-003: Document Picture-in-Picture Cross-Window Event & DOM Scope
-- **Symptom**: Moving `#pomodoroExpanded` into `pipWin.document` caused `Start`/`Pause`, `Reset`, and sound buttons to stop responding, `renderPomodoroUI()` lookups on `document` to return `null`, and outer navy padding + redundant pop-out/collapse icons to appear in the PiP window.
-- **Root Cause**: `frontend/js/main.js` bound `[data-action]` click delegation only to main `document`, `frontend/js/ui/select.js` closed menus only on main `document`, and `frontend/js/pomodoro.js` queried `document.getElementById(...)` instead of the active PiP `document`.
-- **Mitigation**: `renderPomodoroUI(rootDoc)` now targets `activePipWindow.document` when popped out, `bindPipDocumentEvents(pipDoc)` binds `[data-action]` and `bindCustomSelectDocument(pipDoc)` on the PiP document, `syncDashboardFocusRow()` updates the main Weekly Check-in Board live on every tick, and `.orbit-pip` + flush `PIP_EXPANDED_CLASS` remove outer dead space and hide redundant header icons while popped out.
+## KI-003: Document Picture-in-Picture Cross-Window Event & DOM Scope (Retired in ADR-023)
+- **Status**: Resolved / obsolete as of `ADR-023` (I15). Pomodoro, `focus_timer`, `limit`, and Document PiP were removed completely in favor of `positive` + `book` habits.
 
 
 ## KI-004: Duplicate `design-system-audit` Skill (`.agents/` vs `.gemini/`)

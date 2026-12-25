@@ -8,27 +8,14 @@ import {
     fetchCategories,
     fetchHabits,
     fetchStats,
-    fetchTimeEvolution,
     permanentlyDeleteHabit,
     restoreHabit,
     toggleLog,
     updateHabit
 } from './api.js';
-import { renderStreakComparisonChart, renderTimeEvolutionChart, renderWeeklyBarChart, resizeChartPane } from './charts.js';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js';
 import { CATEGORIES } from './config.js';
 import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js';
-import {
-    dismissPomodoroAlert,
-    initPomodoro,
-    isMiniViewMode,
-    openPomodoroPopout,
-    resetPomodoro,
-    selectPomodoroHabit,
-    togglePomodoroCollapse,
-    togglePomodoroRun,
-    togglePomodoroSound,
-    updatePomodoroHabits
-} from './pomodoro.js';
 import { initTheme, state, toggleTheme } from './state.js';
 import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js';
 import { renderKPIs } from './ui/kpis.js';
@@ -44,7 +31,6 @@ function renderCategoryFilterBar() {
         ? state.categories.map(c => ({ id: c.name, label: c.label }))
         : CATEGORIES;
     const pills = [{ id: 'All', label: 'All Habits' }, ...catList];
-    const atLimit = catList.length >= 5;
 
     const pillsHtml = pills.map(cat => {
         const isActive = cat.id === state.categoryFilter;
@@ -119,7 +105,7 @@ function renderDashboard({ backgroundRefresh = false } = {}) {
         renderWeeklyBarChart(state.stats, state.viewMode, chartOpts);
         renderStreakComparisonChart(state.stats, chartOpts);
     }
-    renderTimeEvolutionSection({ backgroundRefresh });
+    applyChartPaneVisibility();
     const matrixResult = renderMatrix(state.habits, periodDays, todayKey, state.viewMode, {
         patchInPlace: backgroundRefresh
     });
@@ -133,25 +119,12 @@ let activeChartPane = 'rate';
 function applyChartPaneVisibility() {
     const ratePane = document.getElementById('rateChartPane');
     const streaksPane = document.getElementById('streaksChartPane');
-    const timePane = document.getElementById('timeEvolutionPane');
     const tabRate = document.getElementById('chartTabRate');
     const tabStreaks = document.getElementById('chartTabStreaks');
-    const tabTime = document.getElementById('chartTabTime');
-
-    const hasTimeHabits = state.habits.some(h => h.habit_type === 'limit' || h.habit_type === 'focus_timer');
-
-    if (tabTime) {
-        tabTime.classList.toggle('hidden', !hasTimeHabits);
-    }
-
-    if (!hasTimeHabits && activeChartPane === 'time') {
-        activeChartPane = 'rate';
-    }
 
     [
         { el: tabRate, pane: 'rate' },
-        { el: tabStreaks, pane: 'streaks' },
-        { el: tabTime, pane: 'time' }
+        { el: tabStreaks, pane: 'streaks' }
     ].forEach(({ el, pane }) => {
         if (!el) return;
         const isActive = activeChartPane === pane;
@@ -166,54 +139,8 @@ function applyChartPaneVisibility() {
     if (streaksPane) {
         streaksPane.dataset.visible = activeChartPane === 'streaks' ? 'true' : 'false';
     }
-    if (timePane) {
-        timePane.dataset.hasData = hasTimeHabits ? 'true' : 'false';
-        timePane.dataset.visible = hasTimeHabits && activeChartPane === 'time' ? 'true' : 'false';
-    }
 
     resizeChartPane(activeChartPane);
-}
-
-function renderTimeEvolutionSection({ backgroundRefresh = false } = {}) {
-    const pane = document.getElementById('timeEvolutionPane');
-    const select = document.getElementById('timeEvolutionHabitSelect');
-    const weekBtn = document.getElementById('timeEvoWeekBtn');
-    const monthBtn = document.getElementById('timeEvoMonthBtn');
-    if (!pane || !select) return;
-
-    const timeHabits = state.habits.filter(h => h.habit_type === 'limit' || h.habit_type === 'focus_timer');
-    if (timeHabits.length === 0) {
-        applyChartPaneVisibility();
-        return;
-    }
-
-    if (!timeHabits.some(h => h.id === state.timeEvoHabitId)) {
-        state.timeEvoHabitId = timeHabits[0].id;
-    }
-
-    const optionsHtml = timeHabits.map(h => {
-        const typeLabel = h.habit_type === 'limit' ? 'Limit' : 'Focus';
-        return `<option value="${h.id}" ${h.id === state.timeEvoHabitId ? 'selected' : ''}>${escapeHtml(h.emoji)} ${escapeHtml(h.name)} (${typeLabel})</option>`;
-    }).join('');
-    if (select.dataset.renderedOptions !== optionsHtml) {
-        select.dataset.renderedOptions = optionsHtml;
-        select.innerHTML = optionsHtml;
-    }
-
-    if (weekBtn && monthBtn) {
-        const isWeek = state.timeEvoPeriod === 'week';
-        const isMonth = state.timeEvoPeriod === 'month';
-        weekBtn.dataset.active = isWeek ? 'true' : 'false';
-        monthBtn.dataset.active = isMonth ? 'true' : 'false';
-        weekBtn.classList.toggle('is-active', isWeek);
-        monthBtn.classList.toggle('is-active', isMonth);
-    }
-
-    applyChartPaneVisibility();
-
-    if (state.timeEvolution) {
-        renderTimeEvolutionChart(state.timeEvolution, { animate: !backgroundRefresh });
-    }
 }
 
 async function refreshDashboard({ backgroundRefresh = false } = {}) {
@@ -228,25 +155,7 @@ async function refreshDashboard({ backgroundRefresh = false } = {}) {
         state.stats = stats;
         state.categories = categories;
         renderCategoryFilterBar();
-
-        const timeHabits = habits.filter(h => h.habit_type === 'limit' || h.habit_type === 'focus_timer');
-        if (timeHabits.length > 0) {
-            const targetId = timeHabits.some(h => h.id === state.timeEvoHabitId)
-                ? state.timeEvoHabitId
-                : timeHabits[0].id;
-            state.timeEvoHabitId = targetId;
-            state.timeEvolution = await fetchTimeEvolution(
-                targetId,
-                todayKey,
-                state.timeEvoPeriod,
-                state.weekOffset,
-                state.monthOffset
-            );
-        } else {
-            state.timeEvolution = null;
-        }
         renderDashboard({ backgroundRefresh });
-        updatePomodoroHabits(habits);
     } catch (error) {
         showToast(error.message || 'Failed to load dashboard data', 'amber');
     }
@@ -265,7 +174,7 @@ async function handleToggleDate(habitId, dateKey) {
     if (pendingToggles.has(key)) return;
 
     const habit = state.habits.find(h => h.id === habitId);
-    const canOptimistic = habit && habit.habit_type === 'positive';
+    const canOptimistic = habit && (habit.habit_type === 'positive' || habit.habit_type === 'book');
     let prevCompleted = null;
     let prevStats = null;
 
@@ -395,11 +304,9 @@ async function handleSaveHabit(event) {
     const categoryInput = document.getElementById('habitCategoryInput');
     const targetInput = document.getElementById('habitTargetInput');
     const typeInput = document.getElementById('habitTypeInput');
-    const maxMinutesInput = document.getElementById('habitMaxMinutesInput');
-    const unitInput = document.getElementById('habitLimitUnitInput');
-    const domainsInput = document.getElementById('habitDomainsInput');
-    const focusMinInput = document.getElementById('habitFocusMinInput');
-    const breakMinInput = document.getElementById('habitBreakMinInput');
+    const totalPagesInput = document.getElementById('habitTotalPagesInput');
+    const pagesPerDayInput = document.getElementById('habitPagesPerDayInput');
+    const startingPageInput = document.getElementById('habitStartingPageInput');
     const name = nameInput.value.trim();
     if (!name) return;
 
@@ -412,31 +319,25 @@ async function handleSaveHabit(event) {
         target_per_week: parseInt(targetInput.value, 10) || 7,
         habit_type: habitType
     };
-    if (habitType === 'limit' || habitType === 'focus_timer') {
-        const limitUnit = unitInput ? unitInput.value : 'minutes';
-        const rawVal = parseFloat(maxMinutesInput ? maxMinutesInput.value : '30') || 30;
-        const minutesVal = limitUnit === 'hours' ? Math.round(rawVal * 60) : Math.round(rawVal);
-        if (minutesVal < 1 || minutesVal > 1440) {
-            showToast('Duration must be between 1 minute and 24 hours.', 'amber');
+    if (habitType === 'book') {
+        const totalPages = parseInt(totalPagesInput ? totalPagesInput.value : '', 10);
+        const pagesPerDay = parseInt(pagesPerDayInput ? pagesPerDayInput.value : '', 10);
+        const startingPage = parseInt(startingPageInput ? startingPageInput.value : '1', 10) || 1;
+        if (!Number.isFinite(totalPages) || totalPages < 1) {
+            showToast('Total pages must be at least 1.', 'amber');
             return;
         }
-        payload.limit_unit = limitUnit;
-        if (habitType === 'limit') {
-            const domains = (domainsInput ? domainsInput.value : '')
-                .split(',')
-                .map(d => d.trim())
-                .filter(Boolean);
-            if (domains.length === 0) {
-                showToast('Enter at least one domain (e.g., youtube.com).', 'amber');
-                return;
-            }
-            payload.max_minutes_per_day = minutesVal;
-            payload.tracked_domains = domains;
-        } else {
-            payload.target_minutes_per_day = minutesVal;
-            payload.pomodoro_focus_minutes = parseInt(focusMinInput ? focusMinInput.value : '25', 10) || 25;
-            payload.pomodoro_break_minutes = parseInt(breakMinInput ? breakMinInput.value : '5', 10) || 5;
+        if (!Number.isFinite(pagesPerDay) || pagesPerDay < 1) {
+            showToast('Pages per day must be at least 1.', 'amber');
+            return;
         }
+        if (startingPage < 1 || startingPage > totalPages) {
+            showToast('Starting page must be between 1 and total pages.', 'amber');
+            return;
+        }
+        payload.total_pages = totalPages;
+        payload.pages_per_day = pagesPerDay;
+        payload.starting_page = startingPage;
     }
 
     try {
@@ -655,15 +556,9 @@ function bindEvents() {
             renderModalPickers();
         } else if (action === 'set-chart-pane') {
             const nextPane = target.dataset.pane;
-            if (['rate', 'streaks', 'time'].includes(nextPane)) {
+            if (['rate', 'streaks'].includes(nextPane)) {
                 activeChartPane = nextPane;
                 applyChartPaneVisibility();
-            }
-        } else if (action === 'set-time-evo-period') {
-            const nextPeriod = target.dataset.period === 'month' ? 'month' : 'week';
-            if (state.timeEvoPeriod !== nextPeriod) {
-                state.timeEvoPeriod = nextPeriod;
-                refreshDashboard();
             }
         } else if (action === 'open-category-modal') {
             openCategoryModal();
@@ -674,20 +569,6 @@ function bindEvents() {
         } else if (action === 'toggle-inline-category') {
             const group = document.getElementById('inlineCategoryGroup');
             if (group) group.classList.toggle('hidden');
-        } else if (action === 'toggle-pomodoro-run') {
-            togglePomodoroRun();
-        } else if (action === 'reset-pomodoro') {
-            resetPomodoro();
-        } else if (action === 'toggle-pomodoro-collapse') {
-            togglePomodoroCollapse();
-        } else if (action === 'toggle-pomodoro-sound') {
-            togglePomodoroSound();
-        } else if (action === 'open-mini-window') {
-            openPomodoroPopout();
-        } else if (action === 'dismiss-pomodoro-alert') {
-            dismissPomodoroAlert();
-        } else if (action === 'open-full-dashboard') {
-            window.open(`${window.location.origin}/`, '_blank', 'noopener');
         } else if (action === 'save-inline-category') {
             const input = document.getElementById('inlineCategoryInput');
             if (input) {
@@ -715,26 +596,6 @@ function bindEvents() {
             if (input && (await handleCreateCategory(input.value))) {
                 closeCategoryModal();
             }
-        });
-    }
-
-    const timeEvoSelect = document.getElementById('timeEvolutionHabitSelect');
-    if (timeEvoSelect) {
-        timeEvoSelect.addEventListener('change', () => {
-            state.timeEvoHabitId = Number(timeEvoSelect.value);
-            refreshDashboard();
-        });
-    }
-
-    const maxMinutesInput = document.getElementById('habitMaxMinutesInput');
-    if (maxMinutesInput) {
-        maxMinutesInput.addEventListener('wheel', event => event.preventDefault(), { passive: false });
-    }
-
-    const pomodoroSelect = document.getElementById('pomodoroHabitSelect');
-    if (pomodoroSelect) {
-        pomodoroSelect.addEventListener('change', () => {
-            selectPomodoroHabit(pomodoroSelect.value);
         });
     }
 
@@ -807,13 +668,6 @@ const LIVE_SYNC_INTERVAL_MS = 10000;
 
 window.addEventListener('DOMContentLoaded', () => {
     initTheme();
-    if (isMiniViewMode()) {
-        const header = document.querySelector('header');
-        const main = document.querySelector('main');
-        if (header) header.classList.add('hidden');
-        if (main) main.classList.add('hidden');
-    }
-    initPomodoro(refreshDashboard);
     initCustomSelects();
     renderCategoryFilterBar();
     bindEvents();

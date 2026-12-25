@@ -189,7 +189,12 @@ function addHabitRow(parent, habit, isSmall) {
 
   row.addSpacer(isSmall ? 3 : 5);
 
-  const name = row.addText(truncateText(habit.name, isSmall ? 14 : 24));
+  const isBook = habit.habit_type === "book" && Boolean(habit.book_range_label);
+  const rangeText = isBook ? String(habit.book_range_label) : "";
+  const displayName = !isSmall && isBook
+    ? truncateText(habit.name, 14) + " · " + rangeText
+    : truncateText(habit.name, isSmall ? 14 : 24);
+  const name = row.addText(displayName);
   name.font = Font.mediumSystemFont(nameSize);
   name.textColor = habit.completed_today ? THEME.muted : THEME.text;
   name.lineLimit = 1;
@@ -226,11 +231,29 @@ function addHabitGridCard(parent, habit, cardWidth, cardHeight) {
   card.addSpacer(4);
 
   const streak = Number(habit.current_streak) || 0;
+  const isBook = habit.habit_type === "book" && Boolean(habit.book_range_label);
   const maxNameLen = streak > 0 ? 12 : 15;
-  const name = card.addText(truncateText(habit.name, maxNameLen));
-  name.font = Font.mediumSystemFont(11);
-  name.textColor = habit.completed_today ? THEME.muted : THEME.text;
-  name.lineLimit = 1;
+
+  if (isBook) {
+    const textStack = card.addStack();
+    textStack.layoutVertically();
+    textStack.spacing = 1;
+
+    const name = textStack.addText(truncateText(habit.name, maxNameLen));
+    name.font = Font.mediumSystemFont(11);
+    name.textColor = habit.completed_today ? THEME.muted : THEME.text;
+    name.lineLimit = 1;
+
+    const sub = textStack.addText(String(habit.book_range_label));
+    sub.font = Font.semiboldSystemFont(9);
+    sub.textColor = habit.is_finished ? THEME.emerald : THEME.accent;
+    sub.lineLimit = 1;
+  } else {
+    const name = card.addText(truncateText(habit.name, maxNameLen));
+    name.font = Font.mediumSystemFont(11);
+    name.textColor = habit.completed_today ? THEME.muted : THEME.text;
+    name.lineLimit = 1;
+  }
 
   card.addSpacer();
 
@@ -319,7 +342,7 @@ function buildWidget(data, isSmall, isLarge, cacheMeta) {
     gridStack.spacing = 7;
 
     const cardWidth = 146;
-    const cardHeight = 36;
+    const cardHeight = 38;
     for (let i = 0; i < visibleHabits.length; i += 2) {
       const pairRow = gridStack.addStack();
       pairRow.layoutHorizontally();

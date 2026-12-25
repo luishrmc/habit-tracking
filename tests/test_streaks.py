@@ -1,4 +1,4 @@
-"""Unit tests for streak continuity, yesterday grace period, and Monday week bounds."""
+"""Unit tests for streak continuity, yesterday grace period, book progress, and period bounds."""
 
 from __future__ import annotations
 
@@ -7,14 +7,10 @@ from datetime import date
 import pytest
 
 from backend.models import (
-    calculate_focus_streaks,
-    calculate_limit_streaks,
     calculate_streaks,
-    domain_matches,
-    evaluate_limit_completed_dates,
+    compute_book_progress,
     get_month_dates,
     get_week_dates,
-    normalize_domain,
     parse_local_date,
     prorate_monthly_target,
 )
@@ -69,13 +65,11 @@ def test_future_dates_are_ignored_in_streak_calculation() -> None:
 
 def test_get_week_dates_starts_on_monday() -> None:
     """Weeks always span Monday through Sunday for any day in the week."""
-    # 2026-11-27 is a Friday; Monday is 2026-11-23, Sunday is 2026-11-29.
     current_week = get_week_dates(date(2026, 11, 27), week_offset=0)
     assert len(current_week) == 7
     assert current_week[0] == date(2026, 11, 23)
     assert current_week[-1] == date(2026, 11, 29)
 
-    # Previous week offset shifts back 7 days.
     prev_week = get_week_dates(date(2026, 11, 27), week_offset=-1)
     assert prev_week[0] == date(2026, 11, 16)
     assert prev_week[-1] == date(2026, 11, 22)
@@ -111,53 +105,82 @@ def test_prorate_monthly_target() -> None:
     assert prorate_monthly_target(3, 30) == 13
 
 
-def test_domain_matches_and_normalize() -> None:
-    """normalize_domain strips scheme/www/port and domain_matches supports subdomains."""
-    assert normalize_domain("https://www.YouTube.com/watch?v=1") == "youtube.com"
-    assert domain_matches("m.youtube.com", "youtube.com") is True
-    assert domain_matches("youtube.com", "youtube.com") is True
-    assert domain_matches("notyoutube.com", "youtube.com") is False
+def test_compute_book_progress_edge_cases() -> None:
+    """Book progress handles missing inputs, custom start, final-day cap, single page, and completion."""
+    # Missing/invalid total_pages or pages_per_day returns empty progress.
+    empty = compute_book_progress(set(), "2026-11-28", None, 20)
+    assert empty.pages_read is None
+    assert empty.book_range_label is None
+    assert empty.is_finished is False
 
+    zero_ppd = compute_book_progress(set(), "2026-11-28", 300, 0)
+    assert zero_ppd.pages_read is None
+    assert zero_ppd.book_range_label is None
 
-def test_calculate_limit_streaks_day_close_and_breach() -> None:
-    """Limit streaks count today while within budget (parity) and reset on breach."""
-    # Created 2026-11-24; today is 2026-11-28.
-    # Nov 24 (0s <= 1800s), Nov 25 (2400s > 1800s BREACH), Nov 26 (900s), Nov 27 (0s), Nov 28 (0s)
-    usage = {"2026-11-25": 2400, "2026-11-26": 900}
-    info = calculate_limit_streaks(usage, 30, "2026-11-24T09:00:00", reference_date=date(2026, 11, 28))
-    assert info.best == 3
-    assert info.current == 3  # Nov 26 + Nov 27 + Nov 28
+    # Day 1 unchecked: p. 1–20, 0/295
+    d1_unchecked = compute_book_progress(set(), "2026-11-28", 295, 20, starting_page=1)
+    assert d1_unchecked.pages_read == 0
+    assert d1_unchecked.book_start_page == 1
+    assert d1_unchecked.book_end_page == 20
+    assert d1_unchecked.book_range_label == "p. 1–20"
+    assert d1_unchecked.book_progress_pct == 0
+    assert d1_unchecked.is_finished is False
 
-    # If today (Nov 28) exceeds budget, current_streak drops to 0 immediately.
-    breached_today = {**usage, "2026-11-28": 1801}
-    info_breached = calculate_limit_streaks(
-        breached_today, 30, "2026-11-24T09:00:00", reference_date=date(2026, 11, 28)
-    )
-    assert info_breached.current == 0
-    assert info_breached.best == 2
+    # Day 1 checked today: pages_read advances, range label stays p. 1–20 for today
+    d1_checked = compute_book_progress({"2026-11-28"}, "2026-11-28", 295, 20, starting_page=1)
+    assert d1_checked.pages_read == 20
+    assert d1_checked.book_start_page == 1
+    assert d1_checked.book_end_page == 20
+    assert d1_checked.book_range_label == "p. 1–20"
+    assert d1_checked.book_progress_pct == 7
+    assert d1_checked.is_finished is False
 
+    # Next day advances to p. 21–40
+    d2 = compute_book_progress({"2026-11-28"}, "2026-11-29", 295, 20, starting_page=1)
+    assert d2.pages_read == 20
+    assert d2.book_start_page == 21
+    assert d2.book_end_page == 40
+    assert d2.book_range_label == "p. 21–40"
 
-def test_evaluate_limit_completed_dates() -> None:
-    """Dates from created_at through today within budget are returned."""
-    days = get_week_dates(date(2026, 11, 28), week_offset=0)  # Nov 23..29
-    usage = {"2026-11-25": 2000, "2026-11-26": 600, "2026-11-28": 100}
-    completed = evaluate_limit_completed_dates(
-        usage, 30, "2026-11-24T10:00:00", days, date(2026, 11, 28)
-    )
-    # Nov 23 (before created_at), Nov 25 (breached), Nov 29 (future) excluded; Nov 28 (within budget) included
-    assert completed == ["2026-11-24", "2026-11-26", "2026-11-27", "2026-11-28"]
+    # Custom starting page 41 of 320 -> 40 pages already read
+    custom = compute_book_progress(set(), "2026-11-28", 320, 20, starting_page=41)
+    assert custom.pages_read == 40
+    assert custom.book_start_page == 41
+    assert custom.book_end_page == 60
+    assert custom.book_range_label == "p. 41–60"
+    assert custom.book_progress_pct == 12
 
+    # Final-day cap: start=281, total=295 -> p. 281–295
+    final_cap = compute_book_progress(set(), "2026-11-28", 295, 20, starting_page=281)
+    assert final_cap.book_start_page == 281
+    assert final_cap.book_end_page == 295
+    assert final_cap.book_range_label == "p. 281–295"
+    assert final_cap.is_finished is False
 
-def test_calculate_focus_streaks_strict_100_percent() -> None:
-    """Focus timer streaks require 100% of target_minutes_per_day to mark a day complete."""
-    # Target = 30m (1800s). Nov 26 = 1800s (100%), Nov 27 = 1800s (100%), Nov 28 = 1200s (partial)
-    focus = {"2026-11-26": 1800, "2026-11-27": 1800, "2026-11-28": 1200}
-    info = calculate_focus_streaks(focus, 30, reference_date=date(2026, 11, 28))
-    assert info.current == 2  # yesterday grace period keeps Nov 26-27 streak alive
-    assert info.best == 2
+    # Single final page: start=295, total=295 -> "p. 295"
+    single_last = compute_book_progress(set(), "2026-11-28", 295, 20, starting_page=295)
+    assert single_last.book_start_page == 295
+    assert single_last.book_end_page == 295
+    assert single_last.book_range_label == "p. 295"
+    assert single_last.is_finished is False
 
-    # Reaching 1800s on Nov 28 increments streak to 3.
-    focus["2026-11-28"] = 1800
-    info_full = calculate_focus_streaks(focus, 30, reference_date=date(2026, 11, 28))
-    assert info_full.current == 3
-    assert info_full.best == 3
+    # Completed final day -> "Finished", 100%
+    finished = compute_book_progress({"2026-11-28"}, "2026-11-28", 295, 20, starting_page=281)
+    assert finished.pages_read == 295
+    assert finished.book_range_label == "Finished"
+    assert finished.book_progress_pct == 100
+    assert finished.is_finished is True
+
+    # Already past end on subsequent days -> raw_start > total_pages
+    post_finish = compute_book_progress({"2026-11-28"}, "2026-11-29", 295, 20, starting_page=281)
+    assert post_finish.pages_read == 295
+    assert post_finish.book_start_page is None
+    assert post_finish.book_end_page is None
+    assert post_finish.book_range_label == "Finished"
+    assert post_finish.book_progress_pct == 100
+    assert post_finish.is_finished is True
+
+    # Future completion dates are excluded from pages_read and range math
+    future_ignored = compute_book_progress({"2026-11-29"}, "2026-11-28", 295, 20, starting_page=1)
+    assert future_ignored.pages_read == 0
+    assert future_ignored.book_range_label == "p. 1–20"

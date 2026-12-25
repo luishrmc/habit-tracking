@@ -5,70 +5,7 @@ import { escapeHtml } from './toast.js';
 const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MOBILE_WEEKDAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-function formatLimitDuration(totalSeconds, unit = 'minutes') {
-    if (unit === 'hours') {
-        const hrs = Number((totalSeconds / 3600).toFixed(1));
-        return `${hrs}h`;
-    }
-    const mins = Math.floor(totalSeconds / 60);
-    return `${mins}m`;
-}
-
-function renderTimeGoalCell({ habitId, isFocus, usedLabel, targetLabel, pct, textClass, fillClass }) {
-    const focusLabelAttr = isFocus ? `data-focus-goal-label="${habitId}"` : '';
-    const focusPctAttr = isFocus ? `data-focus-goal-pct="${habitId}"` : '';
-    const focusBarAttr = isFocus ? `data-focus-goal-bar="${habitId}"` : '';
-    return `
-        <div class="flex flex-col items-center">
-            <div class="flex items-center justify-between w-full text-xs mb-1">
-                <span data-goal-label="${habitId}" ${focusLabelAttr} class="font-semibold ${textClass}">${usedLabel} / ${targetLabel}</span>
-                <span data-goal-pct="${habitId}" ${focusPctAttr} class="text-[11px] text-slate-400">${pct}%</span>
-            </div>
-            <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                <div data-goal-bar="${habitId}" ${focusBarAttr} class="h-full ${fillClass} bar-transition rounded-full" style="width: ${pct}%"></div>
-            </div>
-        </div>
-    `;
-}
-
-function getDurationDayCellState({ key, todayKey, isDone, secs, maxLabel, limitUnit, safeName, palette, animateDone = true }) {
-    const isToday = key === todayKey;
-    const isFuture = key > todayKey;
-    const dayUsedLabel = formatLimitDuration(secs, limitUnit);
-
-    if (isFuture) {
-        return {
-            isFuture,
-            isDone: false,
-            btnClasses: 'bg-slate-100/50 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-800 opacity-40 cursor-not-allowed',
-            title: `${safeName} — ${key}`
-        };
-    }
-    if (isDone) {
-        return {
-            isFuture,
-            isDone: true,
-            btnClasses: `${palette.bg} text-white shadow-sm ${animateDone ? 'animate-pop ' : ''}cursor-pointer hover:scale-105`,
-            title: `${safeName} — ${dayUsedLabel} / ${maxLabel} (${isToday ? 'on track' : 'completed'})`
-        };
-    }
-    if (isToday) {
-        return {
-            isFuture,
-            isDone: false,
-            btnClasses: `bg-slate-50 dark:bg-slate-800/80 border-2 ${palette.border} cursor-pointer hover:scale-105`,
-            title: `${safeName} — ${dayUsedLabel} / ${maxLabel} (in progress)`
-        };
-    }
-    return {
-        isFuture,
-        isDone: false,
-        btnClasses: 'bg-slate-100/90 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 hover:border-slate-400 dark:hover:border-slate-500 cursor-pointer hover:scale-105',
-        title: `${safeName} — ${dayUsedLabel} / ${maxLabel}`
-    };
-}
-
-function getPositiveDayCellState({ key, todayKey, isDone, safeName, palette, animateDone = true }) {
+function getDayCellState({ key, todayKey, isDone, safeName, palette, animateDone = true }) {
     const isToday = key === todayKey;
     const isFuture = key > todayKey;
 
@@ -104,23 +41,17 @@ function getPositiveDayCellState({ key, todayKey, isDone, safeName, palette, ani
     };
 }
 
-function renderDurationDayCell({ key, todayKey, isDone, secs, maxLabel, limitUnit, safeName, btnSize, cellPad, iconSize, palette }) {
-    const cell = getDurationDayCellState({ key, todayKey, isDone, secs, maxLabel, limitUnit, safeName, palette });
-    const iconHtml = cell.isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : '';
+function getBookBadgeClasses(isFinished) {
+    return isFinished
+        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+        : 'bg-brand-500/10 text-brand-600 dark:text-brand-400';
+}
 
-    return `
-        <td class="${cellPad}">
-            <button
-                type="button"
-                data-day-key="${key}"
-                data-done="${cell.isDone ? '1' : '0'}"
-                ${cell.isFuture ? 'disabled' : ''}
-                title="${cell.title}"
-                class="${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}">
-                ${iconHtml}
-            </button>
-        </td>
-    `;
+function formatBookProgressText(habit) {
+    const pagesRead = habit.pages_read ?? 0;
+    const totalPages = habit.total_pages ?? 0;
+    const progressPct = habit.book_progress_pct ?? 0;
+    return `${pagesRead} / ${totalPages} p. (${progressPct}%)`;
 }
 
 function computeHabitViewModel(habit, periodDays, isMonth) {
@@ -137,79 +68,48 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         : weeklyTarget;
     const goalPct = target > 0 ? Math.min(100, Math.round((periodCompletedCount / target) * 100)) : 0;
 
-    const isLimit = habit.habit_type === 'limit';
-    const isFocus = habit.habit_type === 'focus_timer';
-    const isDuration = isLimit || isFocus;
-    const limitUnit = habit.limit_unit || 'minutes';
-    const targetMinutes = isLimit ? (habit.max_minutes_per_day || 30) : (habit.target_minutes_per_day || 30);
-    const targetSeconds = targetMinutes * 60;
-    const durationMap = isLimit ? (habit.daily_usage_seconds || {}) : (habit.daily_focus_seconds || {});
-    const todayDurationSecs = isLimit ? (habit.today_usage_seconds || 0) : (habit.today_focus_seconds || 0);
-    const durationPct = Math.min(100, Math.round((todayDurationSecs / targetSeconds) * 100));
-    const limitExceeded = isLimit && todayDurationSecs > targetSeconds;
-    const usedLabel = formatLimitDuration(todayDurationSecs, limitUnit);
-    const targetLabel = formatLimitDuration(targetSeconds, limitUnit);
+    const isBook = habit.habit_type === 'book';
+    const isFinished = isBook && Boolean(habit.is_finished);
+    const bookRangeLabel = isBook ? (habit.book_range_label || '') : '';
+    const bookProgressText = isBook && habit.total_pages ? formatBookProgressText(habit) : '';
 
-    const goalTextClass = isDuration
-        ? (isLimit
-            ? (limitExceeded ? 'text-rose-500' : durationPct >= 80 ? 'text-amber-500' : 'text-emerald-500')
-            : (durationPct >= 100 ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'))
-        : (periodCompletedCount >= target ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300');
-
-    const goalFillClass = isDuration
-        ? (isLimit
-            ? (limitExceeded ? 'bg-rose-500' : durationPct >= 80 ? 'bg-amber-500' : 'bg-emerald-500')
-            : (durationPct >= 100 ? 'bg-emerald-500' : palette.bg))
-        : (periodCompletedCount >= target ? 'bg-emerald-500' : palette.bg);
+    const goalTextClass = periodCompletedCount >= target
+        ? 'text-emerald-500'
+        : 'text-slate-600 dark:text-slate-300';
+    const goalFillClass = periodCompletedCount >= target ? 'bg-emerald-500' : palette.bg;
 
     return {
         palette,
         completedSet,
         periodCompletedCount,
         target,
-        goalPct: isDuration ? durationPct : goalPct,
-        goalLabelText: isDuration ? `${usedLabel} / ${targetLabel}` : `${periodCompletedCount}/${target}`,
+        goalPct,
+        goalLabelText: `${periodCompletedCount}/${target}`,
         goalTextClass,
         goalFillClass,
-        isLimit,
-        isFocus,
-        isDuration,
-        limitUnit,
-        durationMap,
-        usedLabel,
-        targetLabel
+        isBook,
+        isFinished,
+        bookRangeLabel,
+        bookProgressText
     };
 }
 
-function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, isDone, secs, vm, safeName, isMonth }) {
-    const cell = vm.isDuration
-        ? getDurationDayCellState({
-            key,
-            todayKey,
-            isDone,
-            secs,
-            maxLabel: vm.targetLabel,
-            limitUnit: vm.limitUnit,
-            safeName,
-            palette: vm.palette
-        })
-        : getPositiveDayCellState({
-            key,
-            todayKey,
-            isDone,
-            safeName,
-            palette: vm.palette
-        });
-
-    const actionAttrs = vm.isDuration
-        ? ''
-        : `data-action="toggle-date" data-habit-id="${habitId}" data-date="${key}"`;
+function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, isDone, vm, safeName, isMonth }) {
+    const cell = getDayCellState({
+        key,
+        todayKey,
+        isDone,
+        safeName,
+        palette: vm.palette
+    });
 
     if (isMonth) {
         return `
             <button
                 type="button"
-                ${actionAttrs}
+                data-action="toggle-date"
+                data-habit-id="${habitId}"
+                data-date="${key}"
                 data-day-key="${key}"
                 data-done="${cell.isDone ? '1' : '0'}"
                 ${cell.isFuture ? 'disabled' : ''}
@@ -227,7 +127,9 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
     return `
         <button
             type="button"
-            ${actionAttrs}
+            data-action="toggle-date"
+            data-habit-id="${habitId}"
+            data-date="${key}"
             data-day-key="${key}"
             data-done="${cell.isDone ? '1' : '0'}"
             ${cell.isFuture ? 'disabled' : ''}
@@ -243,6 +145,7 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
     const safeName = escapeHtml(habit.name);
     const safeCategory = escapeHtml(habit.category);
     const safeEmoji = escapeHtml(habit.emoji);
+    const safeBookRange = escapeHtml(vm.bookRangeLabel);
 
     const streakClasses = habit.current_streak > 0
         ? 'bg-amber-500/15 text-amber-500'
@@ -265,7 +168,6 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
                 weekdayLabel: '',
                 todayKey,
                 isDone,
-                secs: vm.durationMap[key] || 0,
                 vm,
                 safeName,
                 isMonth: true
@@ -288,7 +190,6 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
                 weekdayLabel: MOBILE_WEEKDAY_INITIALS[idx] || '',
                 todayKey,
                 isDone,
-                secs: vm.durationMap[key] || 0,
                 vm,
                 safeName,
                 isMonth: false
@@ -308,10 +209,10 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
                         <div class="font-semibold text-sm text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
                         <div class="flex flex-wrap items-center gap-1 mt-0.5">
                             <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
-                            ${vm.isLimit ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">Limit &le;${vm.targetLabel}/d</span>` : ''}
-                            ${vm.isFocus ? `<span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400">Focus ${vm.targetLabel}/d</span>` : ''}
+                            ${vm.isBook && safeBookRange ? `<span data-mobile-book-range="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
                             <span data-mobile-best-streak="${habit.id}" class="text-[10px] text-slate-400">Best: ${habit.best_streak}d</span>
                         </div>
+                        ${vm.isBook && vm.bookProgressText ? `<div data-mobile-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
                     </div>
                 </div>
                 <div class="shrink-0 flex items-center gap-1.5">
@@ -384,6 +285,18 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             goalBarEl.className = `h-full ${vm.goalFillClass} bar-transition rounded-full`;
         }
 
+        if (vm.isBook) {
+            const bookRangeEl = card.querySelector(`[data-mobile-book-range="${habit.id}"]`);
+            if (bookRangeEl) {
+                bookRangeEl.textContent = vm.bookRangeLabel;
+                bookRangeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}`;
+            }
+            const bookProgressEl = card.querySelector(`[data-mobile-book-progress="${habit.id}"]`);
+            if (bookProgressEl) {
+                bookProgressEl.textContent = vm.bookProgressText;
+            }
+        }
+
         const streakPill = card.querySelector(`[data-mobile-streak-pill="${habit.id}"]`);
         if (streakPill) {
             streakPill.className = `inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`;
@@ -408,26 +321,14 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             if (!btn) return;
             const isDone = vm.completedSet.has(key);
             const wasDone = btn.dataset.done === '1';
-            const cell = vm.isDuration
-                ? getDurationDayCellState({
-                    key,
-                    todayKey,
-                    isDone,
-                    secs: vm.durationMap[key] || 0,
-                    maxLabel: vm.targetLabel,
-                    limitUnit: vm.limitUnit,
-                    safeName,
-                    palette: vm.palette,
-                    animateDone: !wasDone && isDone
-                })
-                : getPositiveDayCellState({
-                    key,
-                    todayKey,
-                    isDone,
-                    safeName,
-                    palette: vm.palette,
-                    animateDone: !wasDone && isDone
-                });
+            const cell = getDayCellState({
+                key,
+                todayKey,
+                isDone,
+                safeName,
+                palette: vm.palette,
+                animateDone: !wasDone && isDone
+            });
 
             btn.disabled = cell.isFuture;
             btn.title = cell.title;
@@ -487,6 +388,18 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             goalBarEl.className = `h-full ${vm.goalFillClass} bar-transition rounded-full`;
         }
 
+        if (vm.isBook) {
+            const bookRangeEl = row.querySelector(`[data-book-range="${habit.id}"]`);
+            if (bookRangeEl) {
+                bookRangeEl.textContent = vm.bookRangeLabel;
+                bookRangeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}`;
+            }
+            const bookProgressEl = row.querySelector(`[data-book-progress="${habit.id}"]`);
+            if (bookProgressEl) {
+                bookProgressEl.textContent = vm.bookProgressText;
+            }
+        }
+
         const streakPill = row.querySelector(`[data-streak-pill="${habit.id}"]`);
         if (streakPill) {
             streakPill.className = `inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}`;
@@ -511,26 +424,14 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             if (!btn) return;
             const isDone = vm.completedSet.has(key);
             const wasDone = btn.dataset.done === '1';
-            const cell = vm.isDuration
-                ? getDurationDayCellState({
-                    key,
-                    todayKey,
-                    isDone,
-                    secs: vm.durationMap[key] || 0,
-                    maxLabel: vm.targetLabel,
-                    limitUnit: vm.limitUnit,
-                    safeName,
-                    palette: vm.palette,
-                    animateDone: !wasDone && isDone
-                })
-                : getPositiveDayCellState({
-                    key,
-                    todayKey,
-                    isDone,
-                    safeName,
-                    palette: vm.palette,
-                    animateDone: !wasDone && isDone
-                });
+            const cell = getDayCellState({
+                key,
+                todayKey,
+                isDone,
+                safeName,
+                palette: vm.palette,
+                animateDone: !wasDone && isDone
+            });
 
             btn.disabled = cell.isFuture;
             btn.title = cell.title;
@@ -624,6 +525,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         const safeName = escapeHtml(habit.name);
         const safeCategory = escapeHtml(habit.category);
         const safeEmoji = escapeHtml(habit.emoji);
+        const safeBookRange = escapeHtml(vm.bookRangeLabel);
 
         const cellPad = isMonth ? 'py-2.5 px-0.5 text-center' : 'py-2.5 px-1.5 sm:py-3 sm:px-2 text-center';
         const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
@@ -632,24 +534,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         const dayCellsHTML = periodDays.map(d => {
             const key = toDateKey(d);
             const isDone = vm.completedSet.has(key);
-
-            if (vm.isDuration) {
-                return renderDurationDayCell({
-                    key,
-                    todayKey,
-                    isDone,
-                    secs: vm.durationMap[key] || 0,
-                    maxLabel: vm.targetLabel,
-                    limitUnit: vm.limitUnit,
-                    safeName,
-                    btnSize,
-                    cellPad,
-                    iconSize,
-                    palette: vm.palette
-                });
-            }
-
-            const cell = getPositiveDayCellState({ key, todayKey, isDone, safeName, palette: vm.palette });
+            const cell = getDayCellState({ key, todayKey, isDone, safeName, palette: vm.palette });
 
             return `
                 <td class="${cellPad}">
@@ -669,28 +554,6 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
             `;
         }).join('');
 
-        const goalCellHTML = vm.isDuration
-            ? renderTimeGoalCell({
-                habitId: habit.id,
-                isFocus: vm.isFocus,
-                usedLabel: vm.usedLabel,
-                targetLabel: vm.targetLabel,
-                pct: vm.goalPct,
-                textClass: vm.goalTextClass,
-                fillClass: vm.goalFillClass
-            })
-            : `
-                <div class="flex flex-col items-center">
-                    <div class="flex items-center justify-between w-full text-xs mb-1">
-                        <span data-goal-label="${habit.id}" class="font-semibold ${vm.goalTextClass}">${vm.goalLabelText}</span>
-                        <span data-goal-pct="${habit.id}" class="text-[11px] text-slate-400">${vm.goalPct}%</span>
-                    </div>
-                    <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
-                        <div data-goal-bar="${habit.id}" class="h-full ${vm.goalFillClass} bar-transition rounded-full" style="width: ${vm.goalPct}%"></div>
-                    </div>
-                </div>
-            `;
-
         return `
             <tr data-habit-id="${habit.id}" class="group hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                 <td class="py-3 pl-3 pr-2 sm:py-3.5 sm:pl-5 sm:pr-3 orbit-sticky-col max-w-[9.5rem] sm:max-w-none">
@@ -702,16 +565,24 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                             <div class="font-semibold text-slate-800 dark:text-slate-100 truncate">${safeName}</div>
                             <div class="flex flex-wrap items-center gap-1 sm:gap-2 mt-0.5">
                                 <span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
-                                ${vm.isLimit ? `<span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400">Limit &le;${vm.targetLabel}/d</span>` : ''}
-                                ${vm.isFocus ? `<span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-brand-500/10 text-brand-600 dark:text-brand-400">Focus ${vm.targetLabel}/d</span>` : ''}
+                                ${vm.isBook && safeBookRange ? `<span data-book-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
                                 <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}d</span>
                             </div>
+                            ${vm.isBook && vm.bookProgressText ? `<div data-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
                         </div>
                     </div>
                 </td>
                 ${dayCellsHTML}
                 <td class="py-3.5 px-3">
-                    ${goalCellHTML}
+                    <div class="flex flex-col items-center">
+                        <div class="flex items-center justify-between w-full text-xs mb-1">
+                            <span data-goal-label="${habit.id}" class="font-semibold ${vm.goalTextClass}">${vm.goalLabelText}</span>
+                            <span data-goal-pct="${habit.id}" class="text-[11px] text-slate-400">${vm.goalPct}%</span>
+                        </div>
+                        <div class="w-full h-1.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden">
+                            <div data-goal-bar="${habit.id}" class="h-full ${vm.goalFillClass} bar-transition rounded-full" style="width: ${vm.goalPct}%"></div>
+                        </div>
+                    </div>
                 </td>
                 <td class="py-3.5 px-3 text-center">
                     <div data-streak-pill="${habit.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}">

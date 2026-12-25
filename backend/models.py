@@ -1,4 +1,4 @@
-"""Pydantic schemas, date utilities, and pure streak/statistics calculations."""
+"""Pydantic schemas, date utilities, book progress math, and streak calculations."""
 
 from __future__ import annotations
 
@@ -7,7 +7,10 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from typing import Literal
+
 from pydantic import BaseModel, Field, field_validator, model_validator
+
+HabitType = Literal["positive", "book"]
 
 
 @dataclass(frozen=True)
@@ -16,6 +19,18 @@ class StreakInfo:
 
     current: int
     best: int
+
+
+@dataclass(frozen=True)
+class BookProgress:
+    """Computed reading progress and daily page-range assignment for a book habit."""
+
+    pages_read: int | None
+    book_start_page: int | None
+    book_end_page: int | None
+    book_range_label: str | None
+    book_progress_pct: int | None
+    is_finished: bool
 
 
 def parse_local_date(date_str: str) -> date:
@@ -51,30 +66,6 @@ def get_month_dates(reference_date: date, month_offset: int = 0) -> list[date]:
 def prorate_monthly_target(target_per_week: int, days_in_month: int) -> int:
     """Scale a weekly habit target to a calendar month, capped at days_in_month."""
     return min(days_in_month, round((target_per_week * days_in_month) / 7))
-
-
-def normalize_domain(raw: str) -> str:
-    """Normalize a URL or hostname to a lowercase domain without scheme, path, port, or www."""
-    cleaned = raw.strip().lower()
-    if "://" in cleaned:
-        cleaned = cleaned.split("://", 1)[1]
-    cleaned = cleaned.split("/", 1)[0].split("?", 1)[0].split("#", 1)[0]
-    cleaned = cleaned.split(":", 1)[0]
-    if cleaned.startswith("www."):
-        cleaned = cleaned[4:]
-    if not cleaned or any(ch.isspace() for ch in cleaned):
-        raise ValueError(f"Invalid domain pattern '{raw}'.")
-    return cleaned
-
-
-def domain_matches(hostname: str, pattern: str) -> bool:
-    """Return True when hostname matches pattern exactly or as a subdomain."""
-    try:
-        host = normalize_domain(hostname)
-        pat = normalize_domain(pattern)
-    except ValueError:
-        return False
-    return host == pat or host.endswith(f".{pat}")
 
 
 def calculate_streaks(
@@ -123,89 +114,69 @@ def calculate_streaks(
     return StreakInfo(current=current_streak, best=best_streak)
 
 
-def calculate_limit_streaks(
-    usage_by_date: dict[str, int],
-    max_minutes_per_day: int,
-    created_at_str: str,
-    reference_date: date | None = None,
-) -> StreakInfo:
-    """Compute current and best streaks for a time-limit habit (parity with daily goals)."""
-    today = reference_date or date.today()
-    created_date = parse_local_date(created_at_str[:10])
-    max_seconds = max_minutes_per_day * 60
+def compute_book_progress(
+    completed_dates: set[str],
+    today_key: str,
+    total_pages: int | None,
+    pages_per_day: int | None,
+    starting_page: int = 1,
+) -> BookProgress:
+    """Compute deterministic daily page range and cumulative progress for a book habit."""
+    if not total_pages or total_pages <= 0 or not pages_per_day or pages_per_day <= 0:
+        return BookProgress(
+            pages_read=None,
+            book_start_page=None,
+            book_end_page=None,
+            book_range_label=None,
+            book_progress_pct=None,
+            is_finished=False,
+        )
 
-    if today < created_date:
-        return StreakInfo(current=0, best=0)
+    base_read = max(0, (starting_page or 1) - 1)
+    completed_before_today = sum(1 for d in completed_dates if d < today_key)
+    completed_total = sum(1 for d in completed_dates if d <= today_key)
 
-    best_streak = 0
-    run = 0
-    cursor = created_date
-    while cursor <= today:
-        secs = usage_by_date.get(cursor.isoformat(), 0)
-        if secs <= max_seconds:
-            run += 1
-            if run > best_streak:
-                best_streak = run
+    pages_read = min(total_pages, base_read + completed_total * pages_per_day)
+    is_finished = pages_read >= total_pages
+    book_progress_pct = min(100, round((pages_read / total_pages) * 100))
+
+    raw_start = base_read + completed_before_today * pages_per_day + 1
+    if raw_start > total_pages:
+        book_start_page: int | None = None
+        book_end_page: int | None = None
+        book_range_label = "Finished"
+    else:
+        book_start_page = raw_start
+        book_end_page = min(total_pages, raw_start + pages_per_day - 1)
+        if is_finished:
+            book_range_label = "Finished"
+        elif book_start_page == book_end_page:
+            book_range_label = f"p. {book_start_page}"
         else:
-            run = 0
-        cursor += timedelta(days=1)
+            book_range_label = f"p. {book_start_page}–{book_end_page}"
 
-    return StreakInfo(current=run, best=best_streak)
-
-
-def evaluate_limit_completed_dates(
-    usage_by_date: dict[str, int],
-    max_minutes_per_day: int,
-    created_at_str: str,
-    period_days: Iterable[date],
-    today: date,
-) -> list[str]:
-    """Return dates from created_at through today where limit habit stayed within budget."""
-    created_date = parse_local_date(created_at_str[:10])
-    max_seconds = max_minutes_per_day * 60
-    completed: list[str] = []
-    for day in period_days:
-        if created_date <= day <= today:
-            key = day.isoformat()
-            if usage_by_date.get(key, 0) <= max_seconds:
-                completed.append(key)
-    return sorted(completed)
-
-
-def evaluate_focus_completed_dates(
-    focus_by_date: dict[str, int],
-    target_minutes_per_day: int,
-) -> set[str]:
-    """Return local YYYY-MM-DD dates where logged focus time reached 100% of target."""
-    target_seconds = target_minutes_per_day * 60
-    return {day_key for day_key, secs in focus_by_date.items() if secs >= target_seconds}
-
-
-def calculate_focus_streaks(
-    focus_by_date: dict[str, int],
-    target_minutes_per_day: int,
-    reference_date: date | None = None,
-) -> StreakInfo:
-    """Compute streaks for focus_timer habits using strict 100% target completion."""
-    completed = evaluate_focus_completed_dates(focus_by_date, target_minutes_per_day)
-    return calculate_streaks(completed, reference_date=reference_date)
+    return BookProgress(
+        pages_read=pages_read,
+        book_start_page=book_start_page,
+        book_end_page=book_end_page,
+        book_range_label=book_range_label,
+        book_progress_pct=book_progress_pct,
+        is_finished=is_finished,
+    )
 
 
 class HabitCreate(BaseModel):
-    """Request payload for creating a new habit."""
+    """Request payload for creating a new positive or book habit."""
 
     name: str = Field(..., min_length=1, max_length=60)
     category: str = Field(default="Health", min_length=1, max_length=30)
     emoji: str = Field(default="🎯", min_length=1, max_length=16)
     color: str = Field(default="indigo", min_length=1, max_length=20)
     target_per_week: int = Field(default=7, ge=1, le=7)
-    habit_type: Literal["positive", "limit", "focus_timer"] = "positive"
-    max_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
-    limit_unit: Literal["minutes", "hours"] = "minutes"
-    tracked_domains: list[str] = Field(default_factory=list)
-    target_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
-    pomodoro_focus_minutes: int = Field(default=25, ge=1, le=180)
-    pomodoro_break_minutes: int = Field(default=5, ge=1, le=60)
+    habit_type: HabitType = "positive"
+    total_pages: int | None = Field(default=None, ge=1, le=50000)
+    pages_per_day: int | None = Field(default=None, ge=1, le=10000)
+    starting_page: int = Field(default=1, ge=1, le=50000)
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -216,36 +187,20 @@ class HabitCreate(BaseModel):
             raise ValueError("Field cannot be blank.")
         return cleaned
 
-    @field_validator("tracked_domains")
-    @classmethod
-    def normalize_domains_list(cls, values: list[str]) -> list[str]:
-        """Normalize and deduplicate tracked domain patterns."""
-        seen: list[str] = []
-        for raw in values:
-            norm = normalize_domain(raw)
-            if norm not in seen:
-                seen.append(norm)
-        return seen
-
     @model_validator(mode="after")
     def validate_type_fields(self) -> HabitCreate:
-        """Validate type-specific duration and domain fields."""
-        if self.habit_type == "limit":
-            if self.max_minutes_per_day is None:
-                raise ValueError("max_minutes_per_day is required for limit habits.")
-            if not self.tracked_domains:
-                raise ValueError("At least one tracked domain is required for limit habits.")
-            self.target_minutes_per_day = None
-        elif self.habit_type == "focus_timer":
-            if self.target_minutes_per_day is None:
-                raise ValueError("target_minutes_per_day is required for focus_timer habits.")
-            self.max_minutes_per_day = None
-            self.tracked_domains = []
+        """Validate book-specific pagination fields."""
+        if self.habit_type == "book":
+            if self.total_pages is None:
+                raise ValueError("total_pages is required for book habits.")
+            if self.pages_per_day is None:
+                raise ValueError("pages_per_day is required for book habits.")
+            if self.starting_page > self.total_pages:
+                raise ValueError("starting_page must be less than or equal to total_pages.")
         else:
-            self.max_minutes_per_day = None
-            self.target_minutes_per_day = None
-            self.limit_unit = "minutes"
-            self.tracked_domains = []
+            self.total_pages = None
+            self.pages_per_day = None
+            self.starting_page = 1
         return self
 
 
@@ -257,13 +212,10 @@ class HabitUpdate(BaseModel):
     emoji: str | None = Field(default=None, min_length=1, max_length=16)
     color: str | None = Field(default=None, min_length=1, max_length=20)
     target_per_week: int | None = Field(default=None, ge=1, le=7)
-    habit_type: Literal["positive", "limit", "focus_timer"] | None = None
-    max_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
-    limit_unit: Literal["minutes", "hours"] | None = None
-    tracked_domains: list[str] | None = None
-    target_minutes_per_day: int | None = Field(default=None, ge=1, le=1440)
-    pomodoro_focus_minutes: int | None = Field(default=None, ge=1, le=180)
-    pomodoro_break_minutes: int | None = Field(default=None, ge=1, le=60)
+    habit_type: HabitType | None = None
+    total_pages: int | None = Field(default=None, ge=1, le=50000)
+    pages_per_day: int | None = Field(default=None, ge=1, le=10000)
+    starting_page: int | None = Field(default=None, ge=1, le=50000)
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -276,22 +228,9 @@ class HabitUpdate(BaseModel):
             raise ValueError("Field cannot be blank.")
         return cleaned
 
-    @field_validator("tracked_domains")
-    @classmethod
-    def normalize_optional_domains(cls, values: list[str] | None) -> list[str] | None:
-        """Normalize and deduplicate tracked domain patterns when provided."""
-        if values is None:
-            return None
-        seen: list[str] = []
-        for raw in values:
-            norm = normalize_domain(raw)
-            if norm not in seen:
-                seen.append(norm)
-        return seen
-
 
 class HabitResponse(BaseModel):
-    """Habit representation enriched with period completions and streak metrics."""
+    """Habit representation enriched with period completions, streaks, and book progress."""
 
     id: int
     name: str
@@ -299,22 +238,21 @@ class HabitResponse(BaseModel):
     emoji: str
     color: str
     target_per_week: int
-    habit_type: Literal["positive", "limit", "focus_timer"] = "positive"
-    max_minutes_per_day: int | None = None
-    limit_unit: Literal["minutes", "hours"] = "minutes"
-    tracked_domains: list[str] = Field(default_factory=list)
-    target_minutes_per_day: int | None = None
-    pomodoro_focus_minutes: int = 25
-    pomodoro_break_minutes: int = 5
+    habit_type: HabitType = "positive"
+    total_pages: int | None = None
+    pages_per_day: int | None = None
+    starting_page: int = 1
+    pages_read: int | None = None
+    book_start_page: int | None = None
+    book_end_page: int | None = None
+    book_range_label: str | None = None
+    book_progress_pct: int | None = None
+    is_finished: bool = False
     created_at: str
     archived_at: str | None = None
     current_streak: int
     best_streak: int
     completed_dates: list[str]
-    today_usage_seconds: int = 0
-    daily_usage_seconds: dict[str, int] = Field(default_factory=dict)
-    today_focus_seconds: int = 0
-    daily_focus_seconds: dict[str, int] = Field(default_factory=dict)
 
 
 class LogToggleRequest(BaseModel):
@@ -417,18 +355,6 @@ class StatsResponse(BaseModel):
     habit_streaks: list[HabitStreakItem]
 
 
-class TrackedDomainHabit(BaseModel):
-    """Active time-limit habit descriptor exposed to domain usage sync clients."""
-
-    id: int
-    name: str
-    emoji: str
-    max_minutes_per_day: int
-    limit_unit: Literal["minutes", "hours"] = "minutes"
-    tracked_domains: list[str]
-    today_usage_seconds: int
-
-
 class CategoryCreate(BaseModel):
     """Request payload for creating a custom habit category."""
 
@@ -456,171 +382,6 @@ class CategoryResponse(BaseModel):
     created_at: str
 
 
-class TimeEvolutionPoint(BaseModel):
-    """Single day usage/focus vs. threshold for the Time Tracking Evolution chart."""
-
-    date: str
-    day_label: str
-    seconds_spent: int
-    minutes_spent: float
-    exceeded: bool
-    met_target: bool = False
-    is_future: bool
-    target_minutes: int | None = None
-
-
-class TimeEvolutionResponse(BaseModel):
-    """Time-evolution dataset for a selected time-limit or focus-timer habit."""
-
-    habit_id: int
-    name: str
-    emoji: str
-    habit_type: Literal["limit", "focus_timer"] = "limit"
-    limit_unit: Literal["minutes", "hours"] = "minutes"
-    max_minutes_per_day: int
-    target_minutes_per_day: int | None = None
-    period: Literal["week", "month"]
-    points: list[TimeEvolutionPoint]
-    target_minutes: list[int] = Field(default_factory=list)
-
-
-class FocusSyncRequest(BaseModel):
-    """Request payload for syncing elapsed Pomodoro focus seconds."""
-
-    habit_id: int
-    date: str
-    delta_seconds: int = Field(..., gt=0, le=86400)
-    today: str | None = None
-
-    @field_validator("date")
-    @classmethod
-    def validate_date(cls, value: str) -> str:
-        """Validate focus date as YYYY-MM-DD."""
-        parse_local_date(value)
-        return value
-
-    @field_validator("today")
-    @classmethod
-    def validate_today(cls, value: str | None) -> str | None:
-        """Validate optional today override as YYYY-MM-DD."""
-        if value is not None:
-            parse_local_date(value)
-        return value
-
-
-class FocusSyncResponse(BaseModel):
-    """Result of syncing focus time for a focus_timer habit."""
-
-    habit_id: int
-    date: str
-    seconds_spent: int
-    target_minutes_per_day: int
-    completed: bool
-
-
-class UsageSyncEntry(BaseModel):
-    """Single accumulated browser-usage delta for a local calendar date and domain."""
-
-    date: str
-    domain: str
-    delta_seconds: int = Field(..., gt=0, le=86400)
-
-    @field_validator("date")
-    @classmethod
-    def validate_date(cls, value: str) -> str:
-        """Validate usage date as YYYY-MM-DD."""
-        parse_local_date(value)
-        return value
-
-    @field_validator("domain")
-    @classmethod
-    def validate_domain(cls, value: str) -> str:
-        """Normalize incoming hostname."""
-        return normalize_domain(value)
-
-
-class UsageSyncRequest(BaseModel):
-    """Batch heartbeat payload for domain usage sync."""
-
-    today: str | None = None
-    entries: list[UsageSyncEntry] = Field(default_factory=list)
-
-    @field_validator("today")
-    @classmethod
-    def validate_today(cls, value: str | None) -> str | None:
-        """Validate optional today override as YYYY-MM-DD."""
-        if value is not None:
-            parse_local_date(value)
-        return value
-
-
-class UsageSyncHabitStatus(BaseModel):
-    """Updated daily usage and breach status for a synced limit habit."""
-
-    habit_id: int
-    name: str
-    today_usage_seconds: int
-    max_minutes_per_day: int
-    exceeded: bool
-
-
-class UsageSyncResponse(BaseModel):
-    """Result of syncing browser domain usage deltas."""
-
-    synced_entries: int
-    habits: list[UsageSyncHabitStatus]
-
-
-class FocusHabitSummary(BaseModel):
-    """Summary of an active focus_timer habit for mini-player selectors."""
-
-    id: int
-    name: str
-    emoji: str
-    target_minutes_per_day: int
-    limit_unit: Literal["minutes", "hours"] = "minutes"
-    pomodoro_focus_minutes: int = 25
-    pomodoro_break_minutes: int = 5
-    today_focus_seconds: int = 0
-    completed: bool = False
-
-
-class PomodoroActionRequest(BaseModel):
-    """Payload for starting, pausing, or resetting the shared Pomodoro timer."""
-
-    habit_id: int | None = None
-    today: str | None = None
-    sound_enabled: bool | None = None
-
-    @field_validator("today")
-    @classmethod
-    def validate_today(cls, value: str | None) -> str | None:
-        """Validate optional today override as YYYY-MM-DD."""
-        if value is not None:
-            parse_local_date(value)
-        return value
-
-
-class PomodoroStateResponse(BaseModel):
-    """Authoritative shared Pomodoro timer state for web and PiP clients."""
-
-    habit_id: int | None = None
-    habit_name: str | None = None
-    habit_emoji: str | None = None
-    phase: Literal["focus", "break"] = "focus"
-    status: Literal["running", "paused", "idle"] = "idle"
-    target_end_ts: int | None = None
-    remaining_seconds: int = 1500
-    block_duration_seconds: int = 1500
-    today_focus_seconds: int = 0
-    target_minutes_per_day: int = 30
-    limit_unit: Literal["minutes", "hours"] = "minutes"
-    completed: bool = False
-    sound_enabled: bool = True
-    server_now_ts: int
-    focus_habits: list[FocusHabitSummary] = Field(default_factory=list)
-
-
 class WidgetHabitItem(BaseModel):
     """Compact habit entry for the read-only Scriptable home-screen widget."""
 
@@ -628,9 +389,13 @@ class WidgetHabitItem(BaseModel):
     name: str
     emoji: str
     color: str
-    habit_type: Literal["positive", "limit", "focus_timer"]
+    habit_type: HabitType
     completed_today: bool
     current_streak: int
+    book_range_label: str | None = None
+    pages_read: int | None = None
+    total_pages: int | None = None
+    is_finished: bool = False
 
 
 class WidgetSummaryResponse(BaseModel):

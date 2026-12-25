@@ -18,12 +18,9 @@ CREATE TABLE IF NOT EXISTS habits (
     color TEXT NOT NULL DEFAULT 'indigo',
     target_per_week INTEGER NOT NULL DEFAULT 7,
     habit_type TEXT NOT NULL DEFAULT 'positive',
-    max_minutes_per_day INTEGER,
-    limit_unit TEXT NOT NULL DEFAULT 'minutes',
-    tracked_domains TEXT,
-    target_minutes_per_day INTEGER,
-    pomodoro_focus_minutes INTEGER NOT NULL DEFAULT 25,
-    pomodoro_break_minutes INTEGER NOT NULL DEFAULT 5,
+    total_pages INTEGER,
+    pages_per_day INTEGER,
+    starting_page INTEGER NOT NULL DEFAULT 1,
     created_at TEXT NOT NULL,
     archived_at TEXT
 );
@@ -43,70 +40,18 @@ CREATE TABLE IF NOT EXISTS completions (
     UNIQUE(habit_id, completed_date)
 );
 
-CREATE TABLE IF NOT EXISTS domain_usage (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
-    usage_date TEXT NOT NULL,
-    domain TEXT NOT NULL,
-    seconds_spent INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL,
-    UNIQUE(habit_id, usage_date, domain)
-);
-
 CREATE INDEX IF NOT EXISTS idx_completions_habit_date
     ON completions(habit_id, completed_date);
 
 CREATE INDEX IF NOT EXISTS idx_completions_date
     ON completions(completed_date);
-
-CREATE INDEX IF NOT EXISTS idx_domain_usage_habit_date
-    ON domain_usage(habit_id, usage_date);
-
-CREATE TABLE IF NOT EXISTS focus_logs (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
-    focus_date TEXT NOT NULL,
-    seconds_spent INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL,
-    UNIQUE(habit_id, focus_date)
-);
-
-CREATE INDEX IF NOT EXISTS idx_focus_logs_habit_date
-    ON focus_logs(habit_id, focus_date);
-
-CREATE TABLE IF NOT EXISTS habit_target_history (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    habit_id INTEGER NOT NULL REFERENCES habits(id) ON DELETE CASCADE,
-    target_minutes INTEGER NOT NULL,
-    effective_date TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    UNIQUE(habit_id, effective_date)
-);
-
-CREATE INDEX IF NOT EXISTS idx_habit_target_history_habit_date
-    ON habit_target_history(habit_id, effective_date);
-
-CREATE TABLE IF NOT EXISTS pomodoro_state (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    habit_id INTEGER REFERENCES habits(id) ON DELETE SET NULL,
-    phase TEXT NOT NULL DEFAULT 'focus',
-    status TEXT NOT NULL DEFAULT 'idle',
-    target_end_ts INTEGER,
-    remaining_seconds INTEGER NOT NULL DEFAULT 1500,
-    block_duration_seconds INTEGER NOT NULL DEFAULT 1500,
-    sound_enabled INTEGER NOT NULL DEFAULT 1,
-    updated_at TEXT NOT NULL
-);
 """
 
 HABIT_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (
     ("habit_type", "TEXT NOT NULL DEFAULT 'positive'"),
-    ("max_minutes_per_day", "INTEGER"),
-    ("limit_unit", "TEXT NOT NULL DEFAULT 'minutes'"),
-    ("tracked_domains", "TEXT"),
-    ("target_minutes_per_day", "INTEGER"),
-    ("pomodoro_focus_minutes", "INTEGER NOT NULL DEFAULT 25"),
-    ("pomodoro_break_minutes", "INTEGER NOT NULL DEFAULT 5"),
+    ("total_pages", "INTEGER"),
+    ("pages_per_day", "INTEGER"),
+    ("starting_page", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (
@@ -154,28 +99,6 @@ def init_db(conn: sqlite3.Connection | None = None) -> None:
                 "INSERT INTO categories (name, label, created_at) VALUES (?, ?, '1970-01-01T00:00:00')",
                 DEFAULT_CATEGORIES,
             )
-        active_conn.execute(
-            """
-            INSERT OR IGNORE INTO habit_target_history (habit_id, target_minutes, effective_date, created_at)
-            SELECT
-                h.id,
-                CASE
-                    WHEN h.habit_type = 'limit' THEN h.max_minutes_per_day
-                    ELSE h.target_minutes_per_day
-                END AS target_minutes,
-                substr(h.created_at, 1, 10) AS effective_date,
-                h.created_at
-            FROM habits h
-            WHERE h.habit_type IN ('limit', 'focus_timer')
-              AND (
-                  (h.habit_type = 'limit' AND COALESCE(h.max_minutes_per_day, 0) > 0)
-                  OR (h.habit_type = 'focus_timer' AND COALESCE(h.target_minutes_per_day, 0) > 0)
-              )
-              AND NOT EXISTS (
-                  SELECT 1 FROM habit_target_history th WHERE th.habit_id = h.id
-              )
-            """
-        )
         active_conn.commit()
     finally:
         if owns_conn:

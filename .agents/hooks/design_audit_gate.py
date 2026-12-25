@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Design Consistency Critique Gate: verifies custom selects, unified rows, and styled PiP."""
+"""Design Consistency Critique Gate: verifies custom selects, CSS tokens, and unified rows."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ ROOT = Path(__file__).resolve().parents[2]
 INDEX_HTML = ROOT / "frontend" / "index.html"
 STYLES_CSS = ROOT / "frontend" / "styles.css"
 MATRIX_JS = ROOT / "frontend" / "js" / "ui" / "matrix.js"
-POMODORO_JS = ROOT / "frontend" / "js" / "pomodoro.js"
 SELECT_JS = ROOT / "frontend" / "js" / "ui" / "select.js"
 
 
@@ -34,12 +33,8 @@ def audit() -> list[str]:
             errors.append(f"Unstyled native <select> in frontend/index.html: <select{attrs}>")
 
     matrix_text = MATRIX_JS.read_text() if MATRIX_JS.exists() else ""
-    if "renderTimeGoalCell" not in matrix_text:
-        errors.append("Time Limit and Focus Timer rows must share renderTimeGoalCell in matrix.js")
-
-    pomodoro_text = POMODORO_JS.read_text() if POMODORO_JS.exists() else ""
-    if "MiniWindowRegistry" not in pomodoro_text:
-        errors.append("Pomodoro mini-player must register with MiniWindowRegistry in frontend/js/pomodoro.js")
+    if "data-action=\"toggle-date\"" not in matrix_text:
+        errors.append("Unified toggle-date cells missing in frontend/js/ui/matrix.js")
 
     return errors
 

@@ -102,14 +102,5 @@ docker compose up -d --build
 - **SQLite Persistence**: `${HOME}/.local/share/habit-tracking/habits.db` (`DB_PATH=/data/habits.db`)
 - **Stop / Restart**: `docker compose down` then `docker compose up -d`
 
-### Standalone Desktop Pomodoro Window
-Launch a compact floating Pomodoro window from Ubuntu while the container runs headlessly:
-
-```bash
-google-chrome --app=http://127.0.0.1:8000/?view=mini
-```
-
-You can also create `~/.local/share/applications/orbit-pomodoro.desktop` with `Exec=google-chrome --app=http://127.0.0.1:8000/?view=mini` to pin it to your Ubuntu launcher. Timer state syncs with the full dashboard via `localStorage` and `/api/focus/sync`.
-
 ### Mobile & Widget Access (Safari PWA + Scriptable)
 The legacy Chrome MV3 extension has been retired in favor of the Safari PWA and the iPhone Scriptable widget over Tailscale Serve HTTPS (`tailscale serve --bg --https=8000 http://127.0.0.1:8000`).
