@@ -338,6 +338,8 @@
                         <option value="milestone">Milestone (Course / Units)</option>
                         <option value="counter">Counter (Target / Day)</option>
                         <option value="checklist">Checklist (Sub-tasks)</option>
+                        <option value="clean_streak">Clean Streak (Abstinence)</option>
+                        <option value="rating">Rating (1–5 Scale)</option>
                     </select>
                 </div>
 
@@ -415,6 +417,31 @@
                     <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">Checklist Items</label>
                     <textarea id="habitChecklistItemsInput" rows="4" autocomplete="off" spellcheck="false" placeholder="One item per line (2–10 items)&#10;Stretch&#10;Drink water&#10;Journal" class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"></textarea>
                     <p class="text-[11px] text-slate-500 dark:text-slate-400">Enter 2 to 10 short items (one per line).</p>
+                </div>
+
+                <div id="cleanStreakFieldsGroup" class="hidden space-y-2.5 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                    <div>
+                        <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Start Date</label>
+                        <input id="habitStartDateInput" type="date" autocomplete="off"
+                            class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">Defaults to today. Counts clean days automatically until a slip is logged.</p>
+                </div>
+
+                <div id="ratingFieldsGroup" class="hidden space-y-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                    <div class="grid grid-cols-2 gap-2.5">
+                        <div>
+                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">Low Label (1)</label>
+                            <input id="habitLowLabelInput" type="text" maxlength="20" value="Low" autocomplete="off" spellcheck="false"
+                                class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        </div>
+                        <div>
+                            <label class="block text-[11px] font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400 mb-1">High Label (5)</label>
+                            <input id="habitHighLabelInput" type="text" maxlength="20" value="High" autocomplete="off" spellcheck="false"
+                                class="w-full px-3 py-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-brand-500">
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400">Quick daily 1–5 rating scale with custom endpoint labels.</p>
                 </div>
 
                 <div class="grid grid-cols-2 gap-3">

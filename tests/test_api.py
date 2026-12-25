@@ -1292,3 +1292,285 @@ def test_widget_summary_counter_and_checklist_badges(client: TestClient) -> None
 
     assert by_id[checklist_id]["display_badge"] == "2/3"
     assert by_id[checklist_id]["completed_today"] is False
+
+
+def test_clean_streak_habit_slips_restore_and_guards(client: TestClient) -> None:
+    """Clean streak habits count clean days, reset on slip, restore on remove, and enforce guards."""
+    today = "2026-11-28"
+    start_date = "2026-11-17"  # 12 clean days inclusive through 2026-11-28
+
+    assert (
+        client.post(
+            "/api/habits",
+            json={"name": "Bad Date", "habit_type": "clean_streak", "start_date": "28-11-2026"},
+        ).status_code
+        == 422
+    )
+
+    created = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "No Sugar",
+            "category": "Health",
+            "emoji": "🛡️",
+            "color": "emerald",
+            "habit_type": "clean_streak",
+            "start_date": start_date,
+        },
+    )
+    assert created.status_code == 201
+    habit = created.json()
+    hid = habit["id"]
+    assert habit["habit_type"] == "clean_streak"
+    assert habit["start_date"] == start_date
+    assert habit["current_streak"] == 12
+    assert habit["best_streak"] == 12
+    assert habit["today_is_slip"] is False
+    assert habit["slip_dates"] == []
+    assert habit["slip_notes"] == {}
+    assert habit["display_badge"] == "12d"
+
+    # POST /api/logs rejects clean_streak with 400.
+    assert (
+        client.post(
+            "/api/logs",
+            json={"habit_id": hid, "completed_date": today, "today": today},
+        ).status_code
+        == 400
+    )
+
+    # complete-all skips clean_streak.
+    bulk = client.post("/api/logs/complete-all", json={"today": today})
+    assert bulk.status_code == 200
+    assert bulk.json()["added_count"] == 0
+
+    # Future date rejected on slip endpoint.
+    assert (
+        client.post(
+            f"/api/habits/{hid}/slip",
+            json={"date": "2026-11-29", "today": today, "is_slip": True},
+        ).status_code
+        == 400
+    )
+
+    # Logging a slip today resets streak to 0 and preserves note & best_streak=11.
+    slip_resp = client.post(
+        f"/api/habits/{hid}/slip",
+        json={"date": today, "today": today, "is_slip": True, "note": "Birthday cake"},
+    )
+    assert slip_resp.status_code == 200
+    slip_body = slip_resp.json()
+    assert slip_body["is_slip"] is True
+    assert slip_body["note"] == "Birthday cake"
+    assert slip_body["current_streak"] == 0
+    assert slip_body["best_streak"] == 11
+    assert slip_body["display_badge"] == "0d"
+
+    listed_slip = client.get("/api/habits", params={"today": today}).json()[0]
+    assert listed_slip["today_is_slip"] is True
+    assert listed_slip["slip_dates"] == [today]
+    assert listed_slip["slip_notes"] == {today: "Birthday cake"}
+    assert listed_slip["current_streak"] == 0
+    assert listed_slip["best_streak"] == 11
+    assert listed_slip["display_badge"] == "0d"
+
+    # Removing the slip restores the full 12-day streak.
+    restore_resp = client.post(
+        f"/api/habits/{hid}/slip",
+        json={"date": today, "today": today, "is_slip": False},
+    )
+    assert restore_resp.status_code == 200
+    assert restore_resp.json()["is_slip"] is False
+    assert restore_resp.json()["current_streak"] == 12
+    assert restore_resp.json()["best_streak"] == 12
+    assert restore_resp.json()["display_badge"] == "12d"
+
+    listed_restored = client.get("/api/habits", params={"today": today}).json()[0]
+    assert listed_restored["today_is_slip"] is False
+    assert listed_restored["slip_dates"] == []
+    assert listed_restored["slip_notes"] == {}
+
+
+def test_rating_habit_lifecycle_and_validation(client: TestClient) -> None:
+    """Rating habits validate 1..5 bounds, sync completions, clear cleanly, and enforce guards."""
+    today = "2026-11-28"
+    created = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Daily Energy",
+            "category": "Mindset",
+            "emoji": "⚡",
+            "color": "amber",
+            "habit_type": "rating",
+            "low_label": "Drained",
+            "high_label": "Energized",
+        },
+    )
+    assert created.status_code == 201
+    habit = created.json()
+    hid = habit["id"]
+    assert habit["habit_type"] == "rating"
+    assert habit["low_label"] == "Drained"
+    assert habit["high_label"] == "Energized"
+    assert habit["today_rating"] is None
+    assert habit["daily_ratings"] == {}
+    assert habit["display_badge"] == "–/5"
+
+    # 0 and 6 rejected with 422.
+    assert (
+        client.post(
+            f"/api/habits/{hid}/rating",
+            json={"date": today, "today": today, "value": 0},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            f"/api/habits/{hid}/rating",
+            json={"date": today, "today": today, "value": 6},
+        ).status_code
+        == 422
+    )
+
+    # Future date rejected with 400.
+    assert (
+        client.post(
+            f"/api/habits/{hid}/rating",
+            json={"date": "2026-11-29", "today": today, "value": 4},
+        ).status_code
+        == 400
+    )
+
+    # POST /api/logs rejects rating with 400.
+    assert (
+        client.post(
+            "/api/logs",
+            json={"habit_id": hid, "completed_date": today, "today": today},
+        ).status_code
+        == 400
+    )
+
+    # complete-all skips rating.
+    bulk = client.post("/api/logs/complete-all", json={"today": today})
+    assert bulk.status_code == 200
+    assert bulk.json()["added_count"] == 0
+
+    # Setting rating 4 syncs completions and returns 4/5 badge.
+    set_resp = client.post(
+        f"/api/habits/{hid}/rating",
+        json={"date": today, "today": today, "value": 4},
+    )
+    assert set_resp.status_code == 200
+    assert set_resp.json() == {
+        "habit_id": hid,
+        "date": today,
+        "value": 4,
+        "completed": True,
+        "display_badge": "4/5",
+    }
+
+    listed_rated = client.get("/api/habits", params={"today": today}).json()[0]
+    assert listed_rated["today_rating"] == 4
+    assert listed_rated["daily_ratings"] == {today: 4}
+    assert listed_rated["completed_dates"] == [today]
+    assert listed_rated["current_streak"] == 1
+    assert listed_rated["display_badge"] == "4/5"
+
+    # Clearing rating (value=None) removes completions row and resets badge to –/5.
+    clear_resp = client.post(
+        f"/api/habits/{hid}/rating",
+        json={"date": today, "today": today, "value": None},
+    )
+    assert clear_resp.status_code == 200
+    assert clear_resp.json() == {
+        "habit_id": hid,
+        "date": today,
+        "value": None,
+        "completed": False,
+        "display_badge": "–/5",
+    }
+
+    listed_cleared = client.get("/api/habits", params={"today": today}).json()[0]
+    assert listed_cleared["today_rating"] is None
+    assert listed_cleared["daily_ratings"] == {}
+    assert listed_cleared["completed_dates"] == []
+    assert listed_cleared["current_streak"] == 0
+    assert listed_cleared["display_badge"] == "–/5"
+
+
+def test_widget_summary_clean_streak_and_rating_badges(client: TestClient) -> None:
+    """Widget summary exposes clean_streak and rating badges with exact 13-key shape."""
+    today = "2026-11-28"
+    expected_keys = {
+        "id",
+        "name",
+        "emoji",
+        "color",
+        "habit_type",
+        "completed_today",
+        "current_streak",
+        "streak_unit",
+        "display_badge",
+        "book_range_label",
+        "pages_read",
+        "total_pages",
+        "is_finished",
+    }
+
+    clean_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "No Caffeine",
+            "habit_type": "clean_streak",
+            "start_date": "2026-11-17",
+        },
+    ).json()["id"]
+    rated_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Mood",
+            "habit_type": "rating",
+            "low_label": "Low",
+            "high_label": "High",
+        },
+    ).json()["id"]
+    unrated_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Energy",
+            "habit_type": "rating",
+        },
+    ).json()["id"]
+
+    client.post(
+        f"/api/habits/{rated_id}/rating",
+        json={"date": today, "today": today, "value": 4},
+    )
+
+    resp = client.get("/api/widget/summary", params={"today": today})
+    assert resp.status_code == 200
+    data = resp.json()
+    habits = data["habits"]
+    by_id = {h["id"]: h for h in habits}
+
+    for item in habits:
+        assert set(item.keys()) == expected_keys
+
+    assert by_id[clean_id]["display_badge"] == "12d"
+    assert by_id[clean_id]["completed_today"] is True
+    assert by_id[clean_id]["current_streak"] == 12
+
+    assert by_id[rated_id]["display_badge"] == "4/5"
+    assert by_id[rated_id]["completed_today"] is True
+
+    assert by_id[unrated_id]["display_badge"] == "–/5"
+    assert by_id[unrated_id]["completed_today"] is False
+
+    assert data["today_total"] == 3
+    assert data["today_completed"] == 2
+    assert data["remaining_count"] == 1

@@ -33,9 +33,14 @@ from backend.models import (
     HabitUpdate,
     LogToggleRequest,
     LogToggleResponse,
+    RatingUpdateRequest,
+    RatingUpdateResponse,
+    SlipUpdateRequest,
+    SlipUpdateResponse,
     StatsResponse,
     WidgetHabitItem,
     WidgetSummaryResponse,
+    calculate_clean_streaks,
     calculate_scheduled_streaks,
     calculate_streaks,
     compute_book_progress,
@@ -43,6 +48,7 @@ from backend.models import (
     format_checklist_badge,
     format_counter_badge,
     format_milestone_badge,
+    format_rating_badge,
     get_month_dates,
     get_week_dates,
     normalize_checklist_items,
@@ -135,6 +141,34 @@ def _fetch_log_meta_by_habit(
     return values_map, checked_map
 
 
+def _fetch_slip_meta_by_habit(
+    conn: sqlite3.Connection,
+    habit_ids: list[int],
+) -> dict[int, dict[str, str | None]]:
+    """Load clean_streak slip dates and optional notes from habit_log_meta."""
+    slips_map: dict[int, dict[str, str | None]] = {hid: {} for hid in habit_ids}
+    if not habit_ids:
+        return slips_map
+
+    placeholders = ",".join("?" for _ in habit_ids)
+    rows = conn.execute(
+        f"SELECT habit_id, log_date, meta_json FROM habit_log_meta WHERE habit_id IN ({placeholders})",
+        habit_ids,
+    ).fetchall()
+
+    for row in rows:
+        hid = int(row["habit_id"])
+        log_date = str(row["log_date"])
+        if row["meta_json"]:
+            meta = _parse_config_json(row["meta_json"])
+            if meta.get("slip") is True:
+                raw_note = meta.get("note")
+                note = str(raw_note).strip() if raw_note is not None and str(raw_note).strip() else None
+                slips_map[hid][log_date] = note
+
+    return slips_map
+
+
 def _fetch_habits_with_logs(
     conn: sqlite3.Connection,
     *,
@@ -144,7 +178,7 @@ def _fetch_habits_with_logs(
 ) -> tuple[list[sqlite3.Row], dict[int, set[str]]]:
     """Load supported habits and map each habit_id to completed YYYY-MM-DD strings."""
     conditions: list[str] = [
-        "habit_type IN ('positive', 'book', 'scheduled', 'milestone', 'counter', 'checklist')"
+        "habit_type IN ('positive', 'book', 'scheduled', 'milestone', 'counter', 'checklist', 'clean_streak', 'rating')"
     ]
     params: list[object] = []
 
@@ -186,6 +220,7 @@ def _build_habit_response(
     ref_date: date,
     meta_values: dict[str, float] | None = None,
     meta_checked: dict[str, list[int]] | None = None,
+    meta_slips: dict[str, str | None] | None = None,
 ) -> HabitResponse:
     """Construct a HabitResponse with computed streaks, completions, and type-specific progress."""
     period_keys = {d.isoformat() for d in period_day_objs}
@@ -194,7 +229,16 @@ def _build_habit_response(
     raw_type = row["habit_type"]
     habit_type = (
         raw_type
-        if raw_type in ("positive", "book", "scheduled", "milestone", "counter", "checklist")
+        if raw_type in (
+            "positive",
+            "book",
+            "scheduled",
+            "milestone",
+            "counter",
+            "checklist",
+            "clean_streak",
+            "rating",
+        )
         else "positive"
     )
     total_pages = row["total_pages"] if habit_type == "book" else None
@@ -222,6 +266,14 @@ def _build_habit_response(
     checklist_items: list[str] | None = None
     today_checked_indices: list[int] | None = None
     daily_checked_indices: dict[str, list[int]] | None = None
+    start_date: str | None = None
+    low_label: str | None = None
+    high_label: str | None = None
+    today_is_slip = False
+    slip_dates: list[str] | None = None
+    slip_notes: dict[str, str] | None = None
+    today_rating: int | None = None
+    daily_ratings: dict[str, int] | None = None
     is_finished = False
     display_badge: str | None = None
 
@@ -236,6 +288,19 @@ def _build_habit_response(
         week_completed = sum(1 for d in all_dates if d in current_week_keys)
         week_target = target_per_week
         display_badge = f"{week_completed}/{week_target} wk"
+    elif habit_type == "clean_streak":
+        cfg = _parse_config_json(row["config_json"])
+        raw_start_date = cfg.get("start_date")
+        start_date = str(raw_start_date).strip() if raw_start_date else str(row["created_at"])[:10]
+        all_slips = meta_slips or {}
+        slip_date_set = set(all_slips.keys())
+        streaks = calculate_clean_streaks(start_date, slip_date_set, ref_date)
+        today_is_slip = today_key in slip_date_set
+        slip_dates = sorted(d for d in slip_date_set if d in period_keys)
+        slip_notes = {
+            d: note for d, note in all_slips.items() if d in period_keys and note is not None
+        }
+        display_badge = f"{streaks.current}d"
     else:
         streaks = calculate_streaks(all_dates, reference_date=ref_date)
 
@@ -300,6 +365,17 @@ def _build_habit_response(
             if d in period_keys
         }
         display_badge = format_checklist_badge(len(today_checked_indices), item_count)
+    elif habit_type == "rating":
+        cfg = _parse_config_json(row["config_json"])
+        low_label = str(cfg.get("low_label") or "Low").strip() or "Low"
+        high_label = str(cfg.get("high_label") or "High").strip() or "High"
+        all_vals = meta_values or {}
+        ratings_int = {
+            d: int(round(v)) for d, v in all_vals.items() if 1 <= int(round(v)) <= 5
+        }
+        today_rating = ratings_int.get(today_key)
+        daily_ratings = {d: v for d, v in ratings_int.items() if d in period_keys}
+        display_badge = format_rating_badge(today_rating)
 
     return HabitResponse(
         id=row["id"],
@@ -337,6 +413,14 @@ def _build_habit_response(
         checklist_items=checklist_items,
         today_checked_indices=today_checked_indices,
         daily_checked_indices=daily_checked_indices,
+        start_date=start_date,
+        low_label=low_label,
+        high_label=high_label,
+        today_is_slip=today_is_slip,
+        slip_dates=slip_dates,
+        slip_notes=slip_notes,
+        today_rating=today_rating,
+        daily_ratings=daily_ratings,
         display_badge=display_badge,
         created_at=row["created_at"],
         archived_at=row["archived_at"],
@@ -386,6 +470,7 @@ def _fetch_single_habit_response(
     ).fetchall()
     all_dates = {log["completed_date"] for log in logs}
     values_map, checked_map = _fetch_log_meta_by_habit(conn, [habit_id])
+    slips_map = _fetch_slip_meta_by_habit(conn, [habit_id])
     return _build_habit_response(
         row,
         all_dates,
@@ -393,6 +478,7 @@ def _fetch_single_habit_response(
         ref_date,
         meta_values=values_map.get(habit_id),
         meta_checked=checked_map.get(habit_id),
+        meta_slips=slips_map.get(habit_id),
     )
 
 
@@ -424,6 +510,7 @@ def list_habits(
     )
     habit_ids = [int(row["id"]) for row in habits]
     values_map, checked_map = _fetch_log_meta_by_habit(conn, habit_ids)
+    slips_map = _fetch_slip_meta_by_habit(conn, habit_ids)
 
     return [
         _build_habit_response(
@@ -433,6 +520,7 @@ def list_habits(
             ref_date,
             meta_values=values_map.get(int(row["id"])),
             meta_checked=checked_map.get(int(row["id"])),
+            meta_slips=slips_map.get(int(row["id"])),
         )
         for row in habits
     ]
@@ -445,7 +533,7 @@ def create_habit(
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HabitResponse:
     """Create a new positive, book, scheduled, milestone, counter, or checklist habit."""
-    _parse_today_param(today)
+    today_key, _ = _parse_today_param(today)
     now_iso = datetime.now().isoformat(timespec="seconds")
     if payload.habit_type == "milestone":
         config_json: str | None = json.dumps(
@@ -466,6 +554,15 @@ def create_habit(
         )
     elif payload.habit_type == "checklist":
         config_json = json.dumps({"items": payload.checklist_items or []})
+    elif payload.habit_type == "clean_streak":
+        config_json = json.dumps({"start_date": payload.start_date or today_key})
+    elif payload.habit_type == "rating":
+        config_json = json.dumps(
+            {
+                "low_label": (payload.low_label or "Low").strip(),
+                "high_label": (payload.high_label or "High").strip(),
+            }
+        )
     else:
         config_json = None
     cursor = conn.execute(
@@ -518,6 +615,10 @@ def update_habit(
     counter_updates = {k: updates.pop(k) for k in counter_keys if k in updates}
     has_checklist_update = "checklist_items" in updates
     checklist_items_update = updates.pop("checklist_items", None)
+    has_start_date_update = "start_date" in updates
+    start_date_update = updates.pop("start_date", None)
+    rating_keys = ("low_label", "high_label")
+    rating_updates = {k: updates.pop(k) for k in rating_keys if k in updates}
     effective_type = updates.get("habit_type", row["habit_type"])
 
     if effective_type in ("positive", "scheduled"):
@@ -632,6 +733,37 @@ def update_habit(
             updates["total_pages"] = None
             updates["pages_per_day"] = None
             updates["starting_page"] = 1
+    elif effective_type == "clean_streak":
+        cfg = _parse_config_json(row["config_json"])
+        raw_start = start_date_update if has_start_date_update else cfg.get("start_date")
+        effective_start_date = (
+            str(raw_start).strip() if raw_start else str(row["created_at"])[:10]
+        )
+        try:
+            parse_local_date(effective_start_date)
+        except ValueError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail=str(exc),
+            ) from exc
+        updates["config_json"] = json.dumps({"start_date": effective_start_date})
+        if "habit_type" in updates:
+            updates["total_pages"] = None
+            updates["pages_per_day"] = None
+            updates["starting_page"] = 1
+    elif effective_type == "rating":
+        cfg = _parse_config_json(row["config_json"])
+        for key, value in rating_updates.items():
+            cfg[key] = value
+        low_label = str(cfg.get("low_label") or "Low").strip() or "Low"
+        high_label = str(cfg.get("high_label") or "High").strip() or "High"
+        updates["config_json"] = json.dumps(
+            {"low_label": low_label, "high_label": high_label}
+        )
+        if "habit_type" in updates:
+            updates["total_pages"] = None
+            updates["pages_per_day"] = None
+            updates["starting_page"] = 1
 
     if updates:
         assignments = ", ".join(f"{col} = ?" for col in updates)
@@ -698,7 +830,7 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
     habits = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM habits WHERE habit_type IN ('positive', 'book', 'scheduled', 'milestone', 'counter', 'checklist') ORDER BY id ASC"
+            "SELECT * FROM habits WHERE habit_type IN ('positive', 'book', 'scheduled', 'milestone', 'counter', 'checklist', 'clean_streak', 'rating') ORDER BY id ASC"
         ).fetchall()
     ]
     completions = [
@@ -741,10 +873,10 @@ def toggle_log(
     ).fetchone()
     if habit is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
-    if habit["habit_type"] in ("counter", "checklist"):
+    if habit["habit_type"] in ("counter", "checklist", "clean_streak", "rating"):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Use the counter or checklist endpoint for this habit type.",
+            detail="Use the dedicated endpoint for this habit type.",
         )
     if habit["habit_type"] not in ("positive", "book", "scheduled", "milestone"):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
@@ -963,6 +1095,144 @@ def update_checklist_log(
     )
 
 
+@app.post("/api/habits/{habit_id}/slip", response_model=SlipUpdateResponse)
+def update_slip_log(
+    habit_id: int,
+    payload: SlipUpdateRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> SlipUpdateResponse:
+    """Log or remove a slip for a clean_streak habit and return recomputed streaks."""
+    row = conn.execute(
+        "SELECT id, habit_type, config_json, created_at FROM habits WHERE id = ? AND archived_at IS NULL",
+        (habit_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+    if row["habit_type"] != "clean_streak":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Habit is not a clean_streak habit.",
+        )
+
+    ref_date = resolve_reference_date(payload.today)
+    target_date_str = payload.date or ref_date.isoformat()
+    if parse_local_date(target_date_str) > ref_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot log completions for future dates.",
+        )
+
+    clean_note: str | None = None
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    if payload.is_slip:
+        clean_note = payload.note.strip() if payload.note and payload.note.strip() else None
+        conn.execute(
+            """
+            INSERT INTO habit_log_meta (habit_id, log_date, value, meta_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(habit_id, log_date) DO UPDATE SET
+                value = excluded.value,
+                meta_json = excluded.meta_json,
+                updated_at = excluded.updated_at
+            """,
+            (
+                habit_id,
+                target_date_str,
+                1.0,
+                json.dumps({"slip": True, "note": clean_note}),
+                now_iso,
+            ),
+        )
+    else:
+        conn.execute(
+            "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+            (habit_id, target_date_str),
+        )
+    conn.commit()
+
+    cfg = _parse_config_json(row["config_json"])
+    raw_start = cfg.get("start_date")
+    start_date = str(raw_start).strip() if raw_start else str(row["created_at"])[:10]
+    slips_map = _fetch_slip_meta_by_habit(conn, [habit_id])
+    slip_date_set = set(slips_map.get(habit_id, {}).keys())
+    streaks = calculate_clean_streaks(start_date, slip_date_set, ref_date)
+
+    return SlipUpdateResponse(
+        habit_id=habit_id,
+        date=target_date_str,
+        is_slip=payload.is_slip,
+        note=clean_note if payload.is_slip else None,
+        current_streak=streaks.current,
+        best_streak=streaks.best,
+        display_badge=f"{streaks.current}d",
+    )
+
+
+@app.post("/api/habits/{habit_id}/rating", response_model=RatingUpdateResponse)
+def update_rating_log(
+    habit_id: int,
+    payload: RatingUpdateRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RatingUpdateResponse:
+    """Set or clear a 1-5 daily rating and sync its completions row."""
+    row = conn.execute(
+        "SELECT id, habit_type FROM habits WHERE id = ? AND archived_at IS NULL",
+        (habit_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+    if row["habit_type"] != "rating":
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Habit is not a rating habit.",
+        )
+
+    ref_date = resolve_reference_date(payload.today)
+    target_date_str = payload.date or ref_date.isoformat()
+    if parse_local_date(target_date_str) > ref_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot log completions for future dates.",
+        )
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    if payload.value is None:
+        conn.execute(
+            "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+            (habit_id, target_date_str),
+        )
+        conn.execute(
+            "DELETE FROM completions WHERE habit_id = ? AND completed_date = ?",
+            (habit_id, target_date_str),
+        )
+        completed = False
+    else:
+        conn.execute(
+            """
+            INSERT INTO habit_log_meta (habit_id, log_date, value, updated_at)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(habit_id, log_date) DO UPDATE SET
+                value = excluded.value,
+                updated_at = excluded.updated_at
+            """,
+            (habit_id, target_date_str, float(payload.value), now_iso),
+        )
+        conn.execute(
+            "INSERT OR IGNORE INTO completions (habit_id, completed_date, created_at) VALUES (?, ?, ?)",
+            (habit_id, target_date_str, now_iso),
+        )
+        completed = True
+    conn.commit()
+
+    return RatingUpdateResponse(
+        habit_id=habit_id,
+        date=target_date_str,
+        value=payload.value,
+        completed=completed,
+        display_badge=format_rating_badge(payload.value),
+    )
+
+
 @app.post("/api/logs/complete-all", response_model=CompleteAllTodayResponse)
 def complete_all_today(
     payload: CompleteAllTodayRequest,
@@ -977,7 +1247,7 @@ def complete_all_today(
 
     added = 0
     for row in habits:
-        if row["habit_type"] in ("counter", "checklist"):
+        if row["habit_type"] in ("counter", "checklist", "clean_streak", "rating"):
             continue
         if today_key not in log_map.get(row["id"], set()):
             conn.execute(
@@ -1212,9 +1482,9 @@ def get_widget_summary(
     """Return a lightweight read-only daily summary for the Scriptable widget."""
     today_key, ref_date = _parse_today_param(today)
     all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
-    values_map, checked_map = _fetch_log_meta_by_habit(
-        conn, [int(row["id"]) for row in all_habits]
-    )
+    habit_ids = [int(row["id"]) for row in all_habits]
+    values_map, checked_map = _fetch_log_meta_by_habit(conn, habit_ids)
+    slips_map = _fetch_slip_meta_by_habit(conn, habit_ids)
 
     items: list[WidgetHabitItem] = []
     today_completed = 0
@@ -1226,16 +1496,22 @@ def get_widget_summary(
     for row in all_habits:
         hid = row["id"]
         dates = all_logs.get(hid, set())
-        completed_today = today_key in dates
-        if completed_today:
-            today_completed += 1
-
         raw_type = row["habit_type"]
         habit_type = (
             raw_type
-            if raw_type in ("positive", "book", "scheduled", "milestone", "counter", "checklist")
+            if raw_type in (
+                "positive",
+                "book",
+                "scheduled",
+                "milestone",
+                "counter",
+                "checklist",
+                "clean_streak",
+                "rating",
+            )
             else "positive"
         )
+        completed_today = today_key in dates
         streak_unit: Literal["days", "weeks"] = "days"
         display_badge: str | None = None
         book_progress = None
@@ -1251,6 +1527,14 @@ def get_widget_summary(
             )
             week_completed = sum(1 for d in dates if d in current_week_keys)
             display_badge = f"{week_completed}/{target_per_week} wk"
+        elif habit_type == "clean_streak":
+            cfg = _parse_config_json(row["config_json"])
+            raw_start = cfg.get("start_date")
+            start_date = str(raw_start).strip() if raw_start else str(row["created_at"])[:10]
+            slip_date_set = set(slips_map.get(int(hid), {}).keys())
+            streaks = calculate_clean_streaks(start_date, slip_date_set, ref_date)
+            completed_today = today_key not in slip_date_set
+            display_badge = f"{streaks.current}d"
         else:
             streaks = calculate_streaks(dates, reference_date=ref_date)
 
@@ -1303,6 +1587,18 @@ def get_widget_summary(
                 if 0 <= i < item_count
             ]
             display_badge = format_checklist_badge(len(checked_today), item_count)
+        elif habit_type == "rating":
+            raw_val = values_map.get(int(hid), {}).get(today_key)
+            today_rating = (
+                int(round(raw_val))
+                if raw_val is not None and 1 <= int(round(raw_val)) <= 5
+                else None
+            )
+            completed_today = today_rating is not None
+            display_badge = format_rating_badge(today_rating)
+
+        if completed_today:
+            today_completed += 1
 
         items.append(
             WidgetHabitItem(

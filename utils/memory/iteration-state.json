@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-25-17",
-  "goal": "M7.2/I17: Add counter (target-per-day) and checklist (sub-tasks) habit types with habit_log_meta and strict display_badge widget payload",
+  "iteration_id": "iter-2026-12-25-18",
+  "goal": "M7.3/I18: Add clean_streak (abstinence/slip tracking) and rating (1-5 scale) habit types to close out M7",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-17",
+      "iteration_id": "iter-2026-12-25-18",
       "status": "completed",
-      "summary": "Drafted ADR-025 (habit_log_meta + completions sync + strict display_badge discipline) and scoped I17 in utils/plan/current-iteration.md."
+      "summary": "Drafted ADR-026 (zero new tables/columns, zero new WidgetHabitItem fields), restored strict literal toggle-date check in design_audit_gate.py, and scoped I18 in current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-17",
+      "iteration_id": "iter-2026-12-25-18",
       "status": "completed",
-      "summary": "Added counter/checklist API helpers (updateCounterLog, updateChecklistLog), modal fields (#counterFieldsGroup, #checklistFieldsGroup) and emoji defaults, mobile-safe #habitActionModal sheet with balanced scroll lock across all 4 modals, matrix/mobile badges + partial day cells + one-tap quick '+' counter button, and in-place patching in matrix.js/main.js. Verified node --check on all 5 JS files + habit-widget.js and Node VM smoke test (5/8, 2/3, zero forbidden JSC tokens)."
+      "summary": "Added clean_streak and rating (1-5) UI across index.html, api.js, modal.js, matrix.js, and main.js with literal data-action attrs, action-sheet slip/rating flows, in-place patching, and zero widget edits. Verified node --check, design_audit_gate.py, and Scriptable Large widget VM smoke test (12d and 4/5 badges)."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-17",
+      "iteration_id": "iter-2026-12-25-18",
       "status": "completed",
-      "summary": "Added habit_log_meta table, counter and checklist habit types with strict Pydantic validation, POST /api/habits/{id}/counter and /checklist endpoints syncing completions, /api/logs rejection (400), complete-all skip, display_badge reuse on WidgetHabitItem (zero new top-level fields), and 4 new unit/API tests. Pytest: 43 passed."
+      "summary": "Implemented clean_streak and rating (1-5) habit types in backend/models.py and backend/main.py with zero schema changes and exact 13-key WidgetHabitItem shape; added POST /api/habits/{id}/slip and /rating, unit and API tests; pytest passed (47/47)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-17",
+      "iteration_id": "iter-2026-12-25-18",
       "status": "completed",
-      "summary": "APPROVE: Verified DB safety (CREATE TABLE IF NOT EXISTS, 0 DROP TABLE), strict WidgetHabitItem payload (0 new top-level fields, display_badge only), /api/logs 400 + complete-all skip + counter clamp + checklist bounds sync, mobile invariants (100dvh, text-base sm:text-sm, autocomplete=off, balanced 4-modal scroll lock, 0 datalist/toISOString, touch-manipulation), JSC safety (0 forbidden tokens). All JS syntax checks, pytest (43 passed), docker compose up -d --build, and live Tailscale HTTPS probes (/api/health ok, /api/widget/summary HTTP/2 200 + no-store, habitActionModal=1) passed."
+      "summary": "APPROVE: Verified zero DB schema changes, exact 13-key WidgetHabitItem, strict literal data-action=\"toggle-date\" gate, frontend invariants, JS syntax, Docker rebuild, live Tailscale probes, and pytest (47/47)."
     }
   }
 }

@@ -174,3 +174,14 @@
   - Keep `WidgetHabitItem` strictly on the existing `display_badge` field (`"5/8"`, `"2/3"`) — zero new per-type top-level fields.
 
 
+## ADR-026: `clean_streak` + `rating` (1–5 Scale) Reusing `config_json` & `habit_log_meta`
+- **Context**: Close out M7 with abstinence tracking (`clean_streak`, counting clean days by default and recording slips) and quick 1–5 daily scoring (`rating`) without adding any new tables, columns, or `WidgetHabitItem` fields.
+- **Decision**:
+  - Reuse `habits.config_json` (`{start_date}` for `clean_streak`; `{low_label, high_label}` for `rating`) and `habit_log_meta` (slip markers + optional note for `clean_streak`; `1..5` values for `rating`).
+  - Keep `POST /api/logs` rejecting both (`400`) and `POST /api/logs/complete-all` skipping both so slips never masquerade as check-ins.
+  - `calculate_clean_streaks` walks local dates from `start_date` to `today`; slips reset the counter to `0` and removing a slip restores it immediately.
+  - `rating` syncs `completions` when a value `1..5` is set and clears it when unset.
+  - Expose strictly `display_badge` (`"12d"`, `"4/5"`, `"–/5"`) on `WidgetHabitItem` — zero new top-level fields.
+
+
+

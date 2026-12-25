@@ -5,15 +5,39 @@ import { escapeHtml } from './toast.js';
 const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MOBILE_WEEKDAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-function getDayCellState({ key, todayKey, isDone, isPartial = false, safeName, palette, animateDone = true }) {
+function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = false, isClean = false, safeName, palette, animateDone = true }) {
     const isToday = key === todayKey;
     const isFuture = key > todayKey;
 
+    if (isSlip) {
+        return {
+            isFuture,
+            isDone: false,
+            isPartial: false,
+            isSlip: true,
+            isClean: false,
+            btnClasses: 'bg-rose-500/15 border border-rose-500/50 text-rose-500 hover:bg-rose-500/25 hover:scale-105',
+            title: `${safeName} — ${key} (Slip)`
+        };
+    }
+    if (isClean) {
+        return {
+            isFuture,
+            isDone: true,
+            isPartial: false,
+            isSlip: false,
+            isClean: true,
+            btnClasses: `bg-emerald-500 text-white shadow-sm${animateDone ? ' animate-pop' : ''}`,
+            title: `${safeName} — ${key} (Clean)`
+        };
+    }
     if (isDone) {
         return {
             isFuture,
             isDone: true,
             isPartial: false,
+            isSlip: false,
+            isClean: false,
             btnClasses: `${palette.bg} text-white shadow-sm${animateDone ? ' animate-pop' : ''}`,
             title: `${safeName} — ${key}`
         };
@@ -23,6 +47,8 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, safeName, p
             isFuture,
             isDone: false,
             isPartial: false,
+            isSlip: false,
+            isClean: false,
             btnClasses: 'bg-slate-100/50 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-800 opacity-40 cursor-not-allowed',
             title: `${safeName} — ${key}`
         };
@@ -32,6 +58,8 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, safeName, p
             isFuture,
             isDone: false,
             isPartial: true,
+            isSlip: false,
+            isClean: false,
             btnClasses: 'bg-sky-500/15 border border-sky-500/60 text-sky-600 dark:text-sky-300 hover:bg-sky-500/25 hover:scale-105',
             title: `${safeName} — ${key}`
         };
@@ -41,6 +69,8 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, safeName, p
             isFuture,
             isDone: false,
             isPartial: false,
+            isSlip: false,
+            isClean: false,
             btnClasses: `bg-slate-50 dark:bg-slate-800/80 border-2 ${palette.border} hover:scale-105`,
             title: `${safeName} — ${key}`
         };
@@ -49,9 +79,23 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, safeName, p
         isFuture,
         isDone: false,
         isPartial: false,
+        isSlip: false,
+        isClean: false,
         btnClasses: 'bg-slate-100/90 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 hover:border-slate-400 dark:hover:border-slate-500 hover:scale-105',
         title: `${safeName} — ${key}`
     };
+}
+
+function getCleanBadgeClasses(isSlipToday) {
+    return isSlipToday
+        ? 'bg-rose-500/15 text-rose-500'
+        : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+}
+
+function getRatingBadgeClasses(hasRating) {
+    return hasRating
+        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+        : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400';
 }
 
 function formatCounterNum(value) {
@@ -147,7 +191,23 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         ? (habit.display_badge || `${todayChecked.length}/${checklistTotal}`)
         : '';
 
-    const usesActionSheet = isCounter || isChecklist;
+    const isCleanStreak = habit.habit_type === 'clean_streak';
+    const startDate = isCleanStreak ? (habit.start_date || '') : '';
+    const todayIsSlip = isCleanStreak && Boolean(habit.today_is_slip);
+    const slipSet = new Set(isCleanStreak && Array.isArray(habit.slip_dates) ? habit.slip_dates : []);
+    const cleanBadgeText = isCleanStreak ? `Clean ${habit.current_streak}d` : '';
+
+    const isRating = habit.habit_type === 'rating';
+    const dailyRatings = (isRating && habit.daily_ratings) ? habit.daily_ratings : {};
+    const todayRating = isRating && habit.today_rating !== null && habit.today_rating !== undefined
+        ? Number(habit.today_rating)
+        : null;
+    const ratingHasToday = isRating && todayRating !== null && todayRating >= 1 && todayRating <= 5;
+    const ratingBadgeText = isRating
+        ? (habit.display_badge || (ratingHasToday ? `${todayRating}/5` : '–/5'))
+        : '';
+
+    const usesActionSheet = isCounter || isChecklist || isCleanStreak || isRating;
 
     const goalTextClass = periodCompletedCount >= target
         ? 'text-emerald-500'
@@ -187,8 +247,38 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         checklistDone,
         checklistPartial,
         checklistBadgeText,
+        isCleanStreak,
+        startDate,
+        todayIsSlip,
+        slipSet,
+        cleanBadgeText,
+        isRating,
+        dailyRatings,
+        todayRating,
+        ratingHasToday,
+        ratingBadgeText,
         usesActionSheet
     };
+}
+
+function getCleanDayFlags(vm, key, todayKey) {
+    if (!vm.isCleanStreak || key > todayKey) {
+        return { isSlip: false, isClean: false };
+    }
+    if (vm.slipSet.has(key)) {
+        return { isSlip: true, isClean: false };
+    }
+    if (vm.startDate && key >= vm.startDate) {
+        return { isSlip: false, isClean: true };
+    }
+    return { isSlip: false, isClean: false };
+}
+
+function getRatingDayValue(vm, key) {
+    if (!vm.isRating) return null;
+    const raw = vm.dailyRatings[key];
+    const num = raw !== null && raw !== undefined ? Number(raw) : NaN;
+    return Number.isInteger(num) && num >= 1 && num <= 5 ? num : null;
 }
 
 function getDayPartialMeta(vm, key) {
@@ -211,18 +301,31 @@ function getDayPartialMeta(vm, key) {
 }
 
 function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, isDone, vm, safeName, isMonth }) {
-    const partial = isDone ? { isPartial: false, label: '' } : getDayPartialMeta(vm, key);
+    const cleanFlags = getCleanDayFlags(vm, key, todayKey);
+    const ratingVal = getRatingDayValue(vm, key);
+    const effectiveDone = vm.isCleanStreak
+        ? cleanFlags.isClean
+        : vm.isRating
+            ? ratingVal !== null
+            : isDone;
+    const partial = (effectiveDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+        ? { isPartial: false, label: '' }
+        : getDayPartialMeta(vm, key);
     const cell = getDayCellState({
         key,
         todayKey,
-        isDone,
+        isDone: effectiveDone,
         isPartial: partial.isPartial,
+        isSlip: cleanFlags.isSlip,
+        isClean: cleanFlags.isClean,
         safeName,
         palette: vm.palette
     });
     const actionAttr = vm.usesActionSheet ? 'data-action="open-action-sheet"' : 'data-action="toggle-date"';
+    const ratingAttr = ratingVal !== null ? String(ratingVal) : '';
 
     if (isMonth) {
+        const content = cleanFlags.isSlip ? '✕' : (ratingVal !== null ? String(ratingVal) : String(dayNum));
         return `
             <button
                 type="button"
@@ -231,20 +334,26 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
                 data-date="${key}"
                 data-day-key="${key}"
                 data-done="${cell.isDone ? '1' : '0'}"
+                data-slip="${cleanFlags.isSlip ? '1' : '0'}"
+                data-rating="${ratingAttr}"
                 data-partial="${partial.isPartial ? partial.label : ''}"
                 ${cell.isFuture ? 'disabled' : ''}
                 title="${cell.title}"
                 class="h-9 rounded-lg touch-manipulation flex items-center justify-center text-[11px] font-semibold tabular-nums transition-all duration-150 focus:outline-none ${cell.btnClasses}">
-                ${dayNum}
+                ${content}
             </button>
         `;
     }
 
-    const bottomContent = cell.isDone
-        ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
-        : partial.isPartial
-            ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
-            : `<span class="text-[11px] font-bold tabular-nums leading-none">${dayNum}</span>`;
+    const bottomContent = cleanFlags.isSlip
+        ? `<span class="text-[11px] font-extrabold leading-none">✕</span>`
+        : ratingVal !== null
+            ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+            : cell.isDone
+                ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
+                : partial.isPartial
+                    ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+                    : `<span class="text-[11px] font-bold tabular-nums leading-none">${dayNum}</span>`;
 
     return `
         <button
@@ -254,11 +363,13 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
             data-date="${key}"
             data-day-key="${key}"
             data-done="${cell.isDone ? '1' : '0'}"
+            data-slip="${cleanFlags.isSlip ? '1' : '0'}"
+            data-rating="${ratingAttr}"
             data-partial="${partial.isPartial ? partial.label : ''}"
             ${cell.isFuture ? 'disabled' : ''}
             title="${cell.title}"
             class="h-11 rounded-xl touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-all duration-150 focus:outline-none ${cell.btnClasses}">
-            <span class="${cell.isDone ? 'text-white/80' : 'text-slate-400'} leading-none">${weekdayLabel}</span>
+            <span class="${cell.isDone ? 'text-white/80' : (cleanFlags.isSlip ? 'text-rose-400' : 'text-slate-400')} leading-none">${weekdayLabel}</span>
             ${bottomContent}
         </button>
     `;
@@ -339,6 +450,8 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
                             ${vm.isMilestone && safeMilestoneRange ? `<span data-mobile-milestone-range="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
                             ${vm.isCounter ? `<span data-mobile-counter-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation">+</button>` : ''}
                             ${vm.isChecklist ? `<span data-mobile-checklist-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
+                            ${vm.isCleanStreak ? `<span data-mobile-clean-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>` : ''}
+                            ${vm.isRating ? `<span data-mobile-rating-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>` : ''}
                             <span data-mobile-best-streak="${habit.id}" class="text-[10px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
                         </div>
                         ${vm.isBook && vm.bookProgressText ? `<div data-mobile-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
@@ -458,6 +571,20 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
                 checklistBadgeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}`;
             }
         }
+        if (vm.isCleanStreak) {
+            const cleanBadgeEl = card.querySelector(`[data-mobile-clean-badge="${habit.id}"]`);
+            if (cleanBadgeEl) {
+                cleanBadgeEl.textContent = vm.cleanBadgeText;
+                cleanBadgeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}`;
+            }
+        }
+        if (vm.isRating) {
+            const ratingBadgeEl = card.querySelector(`[data-mobile-rating-badge="${habit.id}"]`);
+            if (ratingBadgeEl) {
+                ratingBadgeEl.textContent = vm.ratingBadgeText;
+                ratingBadgeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}`;
+            }
+        }
 
         const streakPill = card.querySelector(`[data-mobile-streak-pill="${habit.id}"]`);
         if (streakPill) {
@@ -481,9 +608,21 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             const key = toDateKey(d);
             const btn = card.querySelector(`button[data-day-key="${key}"]`);
             if (!btn) return;
-            const isDone = vm.completedSet.has(key);
+            const rawDone = vm.completedSet.has(key);
+            const cleanFlags = getCleanDayFlags(vm, key, todayKey);
+            const ratingVal = getRatingDayValue(vm, key);
+            const isDone = vm.isCleanStreak
+                ? cleanFlags.isClean
+                : vm.isRating
+                    ? ratingVal !== null
+                    : rawDone;
             const wasDone = btn.dataset.done === '1';
-            const partial = isDone ? { isPartial: false, label: '' } : getDayPartialMeta(vm, key);
+            const wasSlip = btn.dataset.slip === '1';
+            const wasRating = btn.dataset.rating || '';
+            const nextRating = ratingVal !== null ? String(ratingVal) : '';
+            const partial = (isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+                ? { isPartial: false, label: '' }
+                : getDayPartialMeta(vm, key);
             const wasPartial = btn.dataset.partial || '';
             const nextPartial = partial.isPartial ? partial.label : '';
             const cell = getDayCellState({
@@ -491,6 +630,8 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
                 todayKey,
                 isDone,
                 isPartial: partial.isPartial,
+                isSlip: cleanFlags.isSlip,
+                isClean: cleanFlags.isClean,
                 safeName,
                 palette: vm.palette,
                 animateDone: !wasDone && isDone
@@ -501,18 +642,26 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             btn.className = isMonth
                 ? `h-9 rounded-lg touch-manipulation flex items-center justify-center text-[11px] font-semibold tabular-nums transition-all duration-150 focus:outline-none ${cell.btnClasses}`
                 : `h-11 rounded-xl touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
-            if (wasDone !== cell.isDone || wasPartial !== nextPartial) {
+            if (wasDone !== cell.isDone || wasPartial !== nextPartial || wasSlip !== cleanFlags.isSlip || wasRating !== nextRating) {
                 btn.dataset.done = cell.isDone ? '1' : '0';
+                btn.dataset.slip = cleanFlags.isSlip ? '1' : '0';
+                btn.dataset.rating = nextRating;
                 btn.dataset.partial = nextPartial;
-                if (!isMonth) {
+                if (isMonth) {
+                    btn.textContent = cleanFlags.isSlip ? '✕' : (ratingVal !== null ? String(ratingVal) : String(d.getDate()));
+                } else {
                     const weekdayLabel = MOBILE_WEEKDAY_INITIALS[dayIdx] || '';
-                    const bottomContent = cell.isDone
-                        ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
-                        : partial.isPartial
-                            ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
-                            : `<span class="text-[11px] font-bold tabular-nums leading-none">${d.getDate()}</span>`;
-                    btn.innerHTML = `<span class="${cell.isDone ? 'text-white/80' : 'text-slate-400'} leading-none">${weekdayLabel}</span>${bottomContent}`;
-                    if (cell.isDone) needsLucide = true;
+                    const bottomContent = cleanFlags.isSlip
+                        ? `<span class="text-[11px] font-extrabold leading-none">✕</span>`
+                        : ratingVal !== null
+                            ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+                            : cell.isDone
+                                ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
+                                : partial.isPartial
+                                    ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+                                    : `<span class="text-[11px] font-bold tabular-nums leading-none">${d.getDate()}</span>`;
+                    btn.innerHTML = `<span class="${cell.isDone ? 'text-white/80' : (cleanFlags.isSlip ? 'text-rose-400' : 'text-slate-400')} leading-none">${weekdayLabel}</span>${bottomContent}`;
+                    if (cell.isDone && !ratingVal) needsLucide = true;
                 }
             }
         });
@@ -600,6 +749,20 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
                 checklistBadgeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}`;
             }
         }
+        if (vm.isCleanStreak) {
+            const cleanBadgeEl = row.querySelector(`[data-clean-badge="${habit.id}"]`);
+            if (cleanBadgeEl) {
+                cleanBadgeEl.textContent = vm.cleanBadgeText;
+                cleanBadgeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}`;
+            }
+        }
+        if (vm.isRating) {
+            const ratingBadgeEl = row.querySelector(`[data-rating-badge="${habit.id}"]`);
+            if (ratingBadgeEl) {
+                ratingBadgeEl.textContent = vm.ratingBadgeText;
+                ratingBadgeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}`;
+            }
+        }
 
         const streakPill = row.querySelector(`[data-streak-pill="${habit.id}"]`);
         if (streakPill) {
@@ -623,9 +786,21 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             const key = toDateKey(d);
             const btn = row.querySelector(`button[data-day-key="${key}"]`);
             if (!btn) return;
-            const isDone = vm.completedSet.has(key);
+            const rawDone = vm.completedSet.has(key);
+            const cleanFlags = getCleanDayFlags(vm, key, todayKey);
+            const ratingVal = getRatingDayValue(vm, key);
+            const isDone = vm.isCleanStreak
+                ? cleanFlags.isClean
+                : vm.isRating
+                    ? ratingVal !== null
+                    : rawDone;
             const wasDone = btn.dataset.done === '1';
-            const partial = isDone ? { isPartial: false, label: '' } : getDayPartialMeta(vm, key);
+            const wasSlip = btn.dataset.slip === '1';
+            const wasRating = btn.dataset.rating || '';
+            const nextRating = ratingVal !== null ? String(ratingVal) : '';
+            const partial = (isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+                ? { isPartial: false, label: '' }
+                : getDayPartialMeta(vm, key);
             const wasPartial = btn.dataset.partial || '';
             const nextPartial = partial.isPartial ? partial.label : '';
             const cell = getDayCellState({
@@ -633,6 +808,8 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
                 todayKey,
                 isDone,
                 isPartial: partial.isPartial,
+                isSlip: cleanFlags.isSlip,
+                isClean: cleanFlags.isClean,
                 safeName,
                 palette: vm.palette,
                 animateDone: !wasDone && isDone
@@ -641,15 +818,21 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             btn.disabled = cell.isFuture;
             btn.title = cell.title;
             btn.className = `${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
-            if (wasDone !== cell.isDone || wasPartial !== nextPartial) {
+            if (wasDone !== cell.isDone || wasPartial !== nextPartial || wasSlip !== cleanFlags.isSlip || wasRating !== nextRating) {
                 btn.dataset.done = cell.isDone ? '1' : '0';
+                btn.dataset.slip = cleanFlags.isSlip ? '1' : '0';
+                btn.dataset.rating = nextRating;
                 btn.dataset.partial = nextPartial;
-                btn.innerHTML = cell.isDone
-                    ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
-                    : partial.isPartial
-                        ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
-                        : '';
-                if (cell.isDone) needsLucide = true;
+                btn.innerHTML = cleanFlags.isSlip
+                    ? `<span class="text-xs font-extrabold leading-none">✕</span>`
+                    : ratingVal !== null
+                        ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+                        : cell.isDone
+                            ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
+                            : partial.isPartial
+                                ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+                                : '';
+                if (cell.isDone && !ratingVal) needsLucide = true;
             }
         });
     });
@@ -745,17 +928,36 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
 
         const dayCellsHTML = periodDays.map(d => {
             const key = toDateKey(d);
-            const isDone = vm.completedSet.has(key);
-            const partial = isDone ? { isPartial: false, label: '' } : getDayPartialMeta(vm, key);
+            const rawDone = vm.completedSet.has(key);
+            const cleanFlags = getCleanDayFlags(vm, key, todayKey);
+            const ratingVal = getRatingDayValue(vm, key);
+            const isDone = vm.isCleanStreak
+                ? cleanFlags.isClean
+                : vm.isRating
+                    ? ratingVal !== null
+                    : rawDone;
+            const partial = (isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+                ? { isPartial: false, label: '' }
+                : getDayPartialMeta(vm, key);
             const cell = getDayCellState({
                 key,
                 todayKey,
                 isDone,
                 isPartial: partial.isPartial,
+                isSlip: cleanFlags.isSlip,
+                isClean: cleanFlags.isClean,
                 safeName,
                 palette: vm.palette
             });
             const actionAttr = vm.usesActionSheet ? 'data-action="open-action-sheet"' : 'data-action="toggle-date"';
+            const ratingAttr = ratingVal !== null ? String(ratingVal) : '';
+            const cellInner = cleanFlags.isSlip
+                ? `<span class="text-xs font-extrabold leading-none">✕</span>`
+                : ratingVal !== null
+                    ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+                    : cell.isDone
+                        ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
+                        : (partial.isPartial ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>` : '');
 
             return `
                 <td class="${cellPad}">
@@ -766,11 +968,13 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                         data-date="${key}"
                         data-day-key="${key}"
                         data-done="${cell.isDone ? '1' : '0'}"
+                        data-slip="${cleanFlags.isSlip ? '1' : '0'}"
+                        data-rating="${ratingAttr}"
                         data-partial="${partial.isPartial ? partial.label : ''}"
                         ${cell.isFuture ? 'disabled' : ''}
                         title="${cell.title}"
                         class="${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}">
-                        ${cell.isDone ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>` : (partial.isPartial ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>` : '')}
+                        ${cellInner}
                     </button>
                 </td>
             `;
@@ -792,6 +996,8 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                                 ${vm.isMilestone && safeMilestoneRange ? `<span data-milestone-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
                                 ${vm.isCounter ? `<span data-counter-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation">+</button>` : ''}
                                 ${vm.isChecklist ? `<span data-checklist-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>` : ''}
+                                ${vm.isCleanStreak ? `<span data-clean-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>` : ''}
+                                ${vm.isRating ? `<span data-rating-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>` : ''}
                                 <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
                             </div>
                             ${vm.isBook && vm.bookProgressText ? `<div data-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}

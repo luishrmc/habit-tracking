@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from backend.models import (
+    calculate_clean_streaks,
     calculate_scheduled_streaks,
     calculate_streaks,
     compute_book_progress,
@@ -15,6 +16,7 @@ from backend.models import (
     format_counter_badge,
     format_counter_value,
     format_milestone_badge,
+    format_rating_badge,
     get_month_dates,
     get_week_dates,
     parse_local_date,
@@ -301,3 +303,44 @@ def test_counter_and_checklist_badge_formatters() -> None:
     assert format_checklist_badge(0, 3) == "0/3"
     assert format_checklist_badge(2, 3) == "2/3"
     assert format_checklist_badge(3, 3) == "3/3"
+
+
+def test_calculate_clean_streaks_slips_and_restore() -> None:
+    """Clean streaks count clean days from start_date, reset on slips, and restore when removed."""
+    ref = date(2026, 11, 28)
+
+    # No slips from 2026-11-17 through 2026-11-28 inclusive = 12 clean days.
+    clean = calculate_clean_streaks("2026-11-17", set(), ref)
+    assert clean.current == 12
+    assert clean.best == 12
+
+    # Slip today resets current to 0 while preserving prior 11-day best.
+    slip_today = calculate_clean_streaks("2026-11-17", {"2026-11-28"}, ref)
+    assert slip_today.current == 0
+    assert slip_today.best == 11
+
+    # Slip in the middle (2026-11-22) splits into 5 clean days before and 6 clean days after.
+    slip_mid = calculate_clean_streaks("2026-11-17", {"2026-11-22"}, ref)
+    assert slip_mid.current == 6
+    assert slip_mid.best == 6
+
+    # Removing slip restores the full 12-day streak.
+    restored = calculate_clean_streaks("2026-11-17", set(), ref)
+    assert restored.current == 12
+    assert restored.best == 12
+
+    # Future start_date yields 0/0.
+    future = calculate_clean_streaks("2026-11-29", set(), ref)
+    assert future.current == 0
+    assert future.best == 0
+
+    # Invalid start_date falls back to reference_date (1 clean day if no slip).
+    invalid = calculate_clean_streaks("not-a-date", set(), ref)
+    assert invalid.current == 1
+    assert invalid.best == 1
+
+    # Rating badge formatter.
+    assert format_rating_badge(None) == "–/5"
+    assert format_rating_badge(4) == "4/5"
+    assert format_rating_badge(1) == "1/5"
+    assert format_rating_badge(5) == "5/5"

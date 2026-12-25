@@ -13,7 +13,9 @@ import {
     toggleLog,
     updateChecklistLog,
     updateCounterLog,
-    updateHabit
+    updateHabit,
+    updateRatingLog,
+    updateSlipLog
 } from './api.js';
 import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js';
 import { CATEGORIES } from './config.js';
@@ -317,6 +319,9 @@ async function handleSaveHabit(event) {
     const counterUnitInput = document.getElementById('habitCounterUnitInput');
     const stepSizeInput = document.getElementById('habitStepSizeInput');
     const checklistItemsInput = document.getElementById('habitChecklistItemsInput');
+    const startDateInput = document.getElementById('habitStartDateInput');
+    const lowLabelInput = document.getElementById('habitLowLabelInput');
+    const highLabelInput = document.getElementById('habitHighLabelInput');
     const name = nameInput.value.trim();
     if (!name) return;
 
@@ -399,6 +404,14 @@ async function handleSaveHabit(event) {
             return;
         }
         payload.checklist_items = items;
+    } else if (habitType === 'clean_streak') {
+        const startDate = (startDateInput ? startDateInput.value : '').trim();
+        if (startDate) {
+            payload.start_date = startDate;
+        }
+    } else if (habitType === 'rating') {
+        payload.low_label = (lowLabelInput ? lowLabelInput.value : '').trim() || 'Low';
+        payload.high_label = (highLabelInput ? highLabelInput.value : '').trim() || 'High';
     }
 
     try {
@@ -600,6 +613,84 @@ function renderActionModalBody() {
             </div>
             <div class="space-y-2">${itemsHtml}</div>
         `;
+    } else if (habit.habit_type === 'clean_streak') {
+        const slipDates = Array.isArray(habit.slip_dates) ? habit.slip_dates : [];
+        const isSlip = slipDates.includes(activeActionDate);
+        const note = (habit.slip_notes && habit.slip_notes[activeActionDate]) || '';
+        const cleanDays = Number(habit.current_streak) || 0;
+        const statusPillClass = isSlip
+            ? 'bg-rose-500/15 text-rose-500'
+            : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
+        const statusLabel = isSlip ? 'Slip logged' : 'Clean';
+
+        bodyEl.innerHTML = `
+            <div class="space-y-2 text-center">
+                <div class="text-3xl font-extrabold tabular-nums ${isSlip ? 'text-rose-500' : 'text-emerald-500'}">
+                    Clean ${cleanDays}d
+                </div>
+                <div class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold ${statusPillClass}">
+                    <span>${statusLabel}</span>
+                </div>
+            </div>
+            ${isSlip
+                ? `
+                    ${note ? `<div class="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-xs text-rose-600 dark:text-rose-300">${escapeHtml(note)}</div>` : ''}
+                    <button type="button" data-action="action-slip-clear"
+                        class="w-full min-h-[44px] rounded-xl text-sm font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 transition touch-manipulation">
+                        Remove Slip
+                    </button>
+                `
+                : `
+                    <div class="space-y-2.5">
+                        <input id="actionSlipNoteInput" type="text" maxlength="120" autocomplete="off" spellcheck="false"
+                            placeholder="Optional note..."
+                            class="w-full px-3 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-base sm:text-sm focus:outline-none focus:ring-2 focus:ring-rose-500">
+                        <button type="button" data-action="action-slip-log"
+                            class="w-full min-h-[44px] rounded-xl text-sm font-semibold bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 border border-rose-500/30 transition touch-manipulation">
+                            Log Slip
+                        </button>
+                    </div>
+                `
+            }
+        `;
+    } else if (habit.habit_type === 'rating') {
+        const ratings = habit.daily_ratings || {};
+        const rawVal = ratings[activeActionDate] ?? (activeActionDate === toDateKey(getTodayNoon()) ? habit.today_rating : null);
+        const currentVal = rawVal !== null && rawVal !== undefined ? Number(rawVal) : null;
+        const lowLabel = habit.low_label || 'Low';
+        const highLabel = habit.high_label || 'High';
+        const hasVal = currentVal !== null && currentVal >= 1 && currentVal <= 5;
+
+        const pillsHtml = [1, 2, 3, 4, 5].map(v => {
+            const active = currentVal === v;
+            return `
+                <button type="button" data-action="action-rating-set" data-value="${v}"
+                    class="min-h-[48px] rounded-xl text-base font-bold tabular-nums transition touch-manipulation border ${active ? 'bg-brand-600 border-brand-500 text-white shadow-md shadow-brand-600/20' : 'bg-slate-50 dark:bg-slate-800 border-slate-200 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:border-brand-400'}">
+                    ${v}
+                </button>
+            `;
+        }).join('');
+
+        bodyEl.innerHTML = `
+            <div class="text-center space-y-1">
+                <div class="text-3xl font-extrabold tabular-nums ${hasVal ? 'text-emerald-500' : 'text-slate-400'}">
+                    ${hasVal ? `${currentVal} / 5` : 'Not rated'}
+                </div>
+            </div>
+            <div class="space-y-1.5">
+                <div class="grid grid-cols-5 gap-2">${pillsHtml}</div>
+                <div class="flex items-center justify-between text-[11px] font-medium text-slate-500 dark:text-slate-400 px-0.5">
+                    <span>${escapeHtml(lowLabel)}</span>
+                    <span>${escapeHtml(highLabel)}</span>
+                </div>
+            </div>
+            ${hasVal ? `
+                <button type="button" data-action="action-rating-clear"
+                    class="w-full py-2.5 rounded-xl text-xs font-semibold text-rose-500 hover:bg-rose-500/10 transition touch-manipulation">
+                    Clear Rating
+                </button>
+            ` : ''}
+        `;
     }
 
     if (typeof window.lucide !== 'undefined') {
@@ -678,6 +769,48 @@ async function handleChecklistToggle(habitId, dateKey, index) {
         }
     } catch (error) {
         showToast(error.message || 'Could not update checklist', 'amber');
+    }
+}
+
+async function handleSlipUpdate(habitId, dateKey, { isSlip, note = null } = {}) {
+    const todayKey = toDateKey(getTodayNoon());
+    if (dateKey > todayKey) {
+        showToast('Cannot log future dates!', 'amber');
+        return;
+    }
+    try {
+        await updateSlipLog(habitId, { date: dateKey, today: todayKey, isSlip, note });
+        await refreshDashboard({ backgroundRefresh: true });
+        if (activeActionHabitId === habitId && activeActionDate === dateKey) {
+            renderActionModalBody();
+        }
+        showToast(isSlip ? 'Slip logged.' : 'Slip removed.', isSlip ? 'slate' : 'emerald');
+    } catch (error) {
+        showToast(error.message || 'Could not update slip', 'amber');
+    }
+}
+
+async function handleRatingUpdate(habitId, dateKey, value = null) {
+    const todayKey = toDateKey(getTodayNoon());
+    if (dateKey > todayKey) {
+        showToast('Cannot log future dates!', 'amber');
+        return;
+    }
+    const habit = (state.habits || []).find(h => h.id === habitId);
+    const wasRated = habit && (habit.completed_dates || []).includes(dateKey);
+    try {
+        const res = await updateRatingLog(habitId, { date: dateKey, today: todayKey, value });
+        await refreshDashboard({ backgroundRefresh: true });
+        if (activeActionHabitId === habitId && activeActionDate === dateKey) {
+            renderActionModalBody();
+        }
+        if (value !== null && value !== undefined && !wasRated && dateKey === todayKey) {
+            showToast(`Rated ${res.display_badge}`, 'emerald');
+        } else if (value === null) {
+            showToast('Rating cleared.', 'slate');
+        }
+    } catch (error) {
+        showToast(error.message || 'Could not update rating', 'amber');
     }
 }
 
@@ -768,6 +901,27 @@ function bindEvents() {
         } else if (action === 'action-checklist-toggle') {
             if (activeActionHabitId !== null && activeActionDate) {
                 handleChecklistToggle(activeActionHabitId, activeActionDate, Number(target.dataset.index));
+            }
+        } else if (action === 'action-slip-log') {
+            if (activeActionHabitId !== null && activeActionDate) {
+                const noteInput = document.getElementById('actionSlipNoteInput');
+                const note = noteInput ? noteInput.value.trim() : '';
+                handleSlipUpdate(activeActionHabitId, activeActionDate, { isSlip: true, note: note || null });
+            }
+        } else if (action === 'action-slip-clear') {
+            if (activeActionHabitId !== null && activeActionDate) {
+                handleSlipUpdate(activeActionHabitId, activeActionDate, { isSlip: false, note: null });
+            }
+        } else if (action === 'action-rating-set') {
+            if (activeActionHabitId !== null && activeActionDate) {
+                const val = Number(target.dataset.value);
+                if (Number.isInteger(val) && val >= 1 && val <= 5) {
+                    handleRatingUpdate(activeActionHabitId, activeActionDate, val);
+                }
+            }
+        } else if (action === 'action-rating-clear') {
+            if (activeActionHabitId !== null && activeActionDate) {
+                handleRatingUpdate(activeActionHabitId, activeActionDate, null);
             }
         } else if (action === 'edit-habit') {
             const habit = state.habits.find(h => h.id === Number(target.dataset.habitId));

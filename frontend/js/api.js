@@ -106,6 +106,29 @@ export function updateChecklistLog(habitId, { date, today, toggleIndex = null, c
     });
 }
 
+export function updateSlipLog(habitId, { date, today, isSlip = true, note = null }) {
+    return apiFetch(`/api/habits/${habitId}/slip`, {
+        method: 'POST',
+        body: JSON.stringify({
+            date,
+            today,
+            is_slip: isSlip,
+            note: note || null
+        })
+    });
+}
+
+export function updateRatingLog(habitId, { date, today, value = null }) {
+    return apiFetch(`/api/habits/${habitId}/rating`, {
+        method: 'POST',
+        body: JSON.stringify({
+            date,
+            today,
+            value
+        })
+    });
+}
+
 export function completeAllToday(today, category) {
     return apiFetch('/api/logs/complete-all', {
         method: 'POST',

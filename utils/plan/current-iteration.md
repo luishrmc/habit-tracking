@@ -1,26 +1,26 @@
-# Iteration Plan: `iter-2026-12-25-17` (M7.2 / I17 — `counter` + `checklist`)
+# Iteration Plan: `iter-2026-12-25-18` (M7.3 / I18 — `clean_streak` + `rating` 1–5 Scale)
 
 ## Goal
-Implement **`counter`** (daily quantity target with `+step`/`-step`/`reset`/exact edit) and **`checklist`** (2–10 ordered sub-tasks with partial progress) while keeping `completions` as the single source of truth for streaks/rates and keeping `GET /api/widget/summary` strictly on the existing generic `display_badge` field (zero new per-type top-level fields on `WidgetHabitItem`).
+Close out Milestone **M7** by adding **`clean_streak`** (abstinence tracking with slip logging & optional note) and **`rating`** (quick 1–5 thumb-friendly scale) — reusing `habits.config_json` and `habit_log_meta` with **zero** new tables/columns and **zero** new top-level fields on `WidgetHabitItem`.
 
 ## Scoped Changes
-1. **`fullstack-engineer` (`backend/database.py`, `backend/models.py`, `backend/main.py`, `tests/test_api.py`, `tests/test_streaks.py`):**
-   - Create `habit_log_meta` table (`habit_id`, `log_date`, `value REAL`, `meta_json TEXT`, `updated_at TEXT`, `UNIQUE(habit_id, log_date)`) idempotently.
-   - Extend `HabitType = Literal["positive", "book", "scheduled", "milestone", "counter", "checklist"]`.
-   - Validate `counter` (`daily_target > 0`, `step_size > 0`, `unit_label` 1..20 chars) and `checklist` (`items`: 2..10 non-empty trimmed strings, each 1..40 chars) in Pydantic (`422` on invalid values).
-   - Add `POST /api/habits/{habit_id}/counter` (relative `delta` or absolute `value`, clamps `>= 0`, syncs `completions` when `value >= daily_target`).
-   - Add `POST /api/habits/{habit_id}/checklist` (`toggle_index` or `checked_indices`, validates `0 <= idx < len(items)`, syncs `completions` when all items checked).
-   - Keep `POST /api/logs` rejecting `counter`/`checklist` (`400`) so completion state never diverges from `habit_log_meta`.
-   - Populate `display_badge` (`"5/8"`, `"2/3"`) on `HabitResponse` and `WidgetHabitItem` — **zero new top-level fields on `WidgetHabitItem`**.
-   - Add unit tests in `tests/test_streaks.py` and API tests in `tests/test_api.py`.
-2. **`ui-design-architect` (`frontend/index.html`, `frontend/js/api.js`, `frontend/js/ui/modal.js`, `frontend/js/ui/matrix.js`, `frontend/js/main.js`):**
-   - Modal: add `Counter (Target / Day)` and `Checklist (Sub-tasks)` to `#habitTypeInput`, with `#counterFieldsGroup` (`Daily Target`, `Unit`, `Step Size`) and `#checklistFieldsGroup` (`textarea`, one item per line, 2..10 items).
-   - Add compact mobile-safe **`#habitActionModal`** sheet (`100dvh`, `16px` inputs, `autocomplete="off"`, `touch-manipulation`, body scroll lock) for:
-     - `counter`: quick `-step`, `+step`, exact numeric edit input, `Reset to 0`.
-     - `checklist`: thumb-friendly checkbox list with live `2/3` count.
-   - Matrix & phone cards:
-     - `counter`: compact `5/8` badge + tapping day cell opens sheet (plus quick `+` button on card header for one-tap increment!).
-     - `checklist`: compact `2/3` badge + tapping day cell opens sheet with checkboxes.
-     - Both desktop and mobile views patch in place smoothly.
-3. **`independent-critic-verifier`:**
-   - Syntax checks on all modified JS + `mobile/scriptable/habit-widget.js`, Node VM smoke test with `counter` (`5/8`) and `checklist` (`2/3`) badges, Docker rebuild, live HTTPS probes, `verify-iteration.sh`, and adversarial diff review confirming zero new top-level fields on `WidgetHabitItem`.
+1. **`.agents/hooks/design_audit_gate.py`:** Restore strict literal `'data-action="toggle-date"'` check (reverting the temporary substring relaxation from I17 now that `matrix.js` uses literal attributes).
+2. **`fullstack-engineer` (`backend/models.py`, `backend/main.py`, `tests/test_streaks.py`, `tests/test_api.py`):**
+   - Extend `HabitType = Literal["positive", "book", "scheduled", "milestone", "counter", "checklist", "clean_streak", "rating"]`.
+   - Add `calculate_clean_streaks(start_date_str, slip_dates, reference_date) -> StreakResult`.
+   - Add `SlipUpdateRequest` / `SlipUpdateResponse` and `RatingUpdateRequest` (`value: int | None = Field(default=None, ge=1, le=5)`) / `RatingUpdateResponse`.
+   - Extend `HabitResponse` (NOT `WidgetHabitItem`!) with `start_date`, `low_label`, `high_label`, `today_is_slip`, `slip_dates`, `slip_notes`, `today_rating`, `daily_ratings`.
+   - Add `POST /api/habits/{habit_id}/slip` and `POST /api/habits/{habit_id}/rating`.
+   - Ensure `POST /api/logs` rejects `clean_streak`/`rating` (`400`) and `POST /api/logs/complete-all` skips them.
+   - Keep `WidgetHabitItem` exact 13-key shape using `display_badge` only (`"12d"`, `"4/5"`, `"–/5"`).
+   - Add unit & API tests for `clean_streak` and `rating`.
+3. **`ui-design-architect` (`frontend/index.html`, `frontend/js/api.js`, `frontend/js/ui/modal.js`, `frontend/js/ui/matrix.js`, `frontend/js/main.js`):**
+   - Modal: add `Clean Streak (Abstinence)` (`#cleanStreakFieldsGroup`: `Start Date`) and `Rating (1–5 Scale)` (`#ratingFieldsGroup`: `Low Label`, `High Label`).
+   - Action Sheet (`#habitActionModal`):
+     - `clean_streak`: show clean-day count, `Log Slip` (optional short note, `16px`, `autocomplete="off"`), or `Remove Slip` button.
+     - `rating`: single row of 5 thumb-friendly pills (`1`–`5`) with `low_label` / `high_label` + `Clear` button.
+   - Board & phone cards (`matrix.js`):
+     - `clean_streak`: `Clean 12d` pill (emerald when clean today, rose when slip today); slip day cells show subtle rose indicator (literal `data-action="open-action-sheet"`).
+     - `rating`: `4/5` pill; rated day cells display the numeric rating `1`–`5` cleanly inside the cell!
+   - Keep `Rate | Streaks` tabs ONLY (zero `Time` tab!).
+4. **`independent-critic-verifier`:** Syntax checks, Node VM widget smoke test with `clean_streak` (`12d`) and `rating` (`4/5`), Docker rebuild, live HTTPS probes, `verify-iteration.sh`, and adversarial review.

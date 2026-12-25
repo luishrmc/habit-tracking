@@ -179,6 +179,8 @@ export function syncHabitTypeFields() {
     const milestoneGroup = document.getElementById('milestoneFieldsGroup');
     const counterGroup = document.getElementById('counterFieldsGroup');
     const checklistGroup = document.getElementById('checklistFieldsGroup');
+    const cleanStreakGroup = document.getElementById('cleanStreakFieldsGroup');
+    const ratingGroup = document.getElementById('ratingFieldsGroup');
     if (!typeSelect) return;
 
     const mode = typeSelect.value;
@@ -186,14 +188,18 @@ export function syncHabitTypeFields() {
     const isMilestone = mode === 'milestone';
     const isCounter = mode === 'counter';
     const isChecklist = mode === 'checklist';
+    const isCleanStreak = mode === 'clean_streak';
+    const isRating = mode === 'rating';
 
     if (bookGroup) bookGroup.classList.toggle('hidden', !isBook);
     if (milestoneGroup) milestoneGroup.classList.toggle('hidden', !isMilestone);
     if (counterGroup) counterGroup.classList.toggle('hidden', !isCounter);
     if (checklistGroup) checklistGroup.classList.toggle('hidden', !isChecklist);
+    if (cleanStreakGroup) cleanStreakGroup.classList.toggle('hidden', !isCleanStreak);
+    if (ratingGroup) ratingGroup.classList.toggle('hidden', !isRating);
 
     if (state.editingHabitId === null) {
-        const isDefault = ['💧', '📖', '🎓', '🔢', '✅'].includes(state.selectedEmoji);
+        const isDefault = ['💧', '📖', '🎓', '🔢', '✅', '🛡️', '⭐'].includes(state.selectedEmoji);
         if (isBook && isDefault && state.selectedEmoji !== '📖') {
             state.selectedEmoji = '📖';
             renderModalPickers();
@@ -205,6 +211,12 @@ export function syncHabitTypeFields() {
             renderModalPickers();
         } else if (isChecklist && isDefault && state.selectedEmoji !== '✅') {
             state.selectedEmoji = '✅';
+            renderModalPickers();
+        } else if (isCleanStreak && isDefault && state.selectedEmoji !== '🛡️') {
+            state.selectedEmoji = '🛡️';
+            renderModalPickers();
+        } else if (isRating && isDefault && state.selectedEmoji !== '⭐') {
+            state.selectedEmoji = '⭐';
             renderModalPickers();
         }
     }
@@ -229,6 +241,9 @@ export function openModal(habit = null) {
     const counterUnitInput = document.getElementById('habitCounterUnitInput');
     const stepSizeInput = document.getElementById('habitStepSizeInput');
     const checklistItemsInput = document.getElementById('habitChecklistItemsInput');
+    const startDateInput = document.getElementById('habitStartDateInput');
+    const lowLabelInput = document.getElementById('habitLowLabelInput');
+    const highLabelInput = document.getElementById('habitHighLabelInput');
     const inlineGroup = document.getElementById('inlineCategoryGroup');
 
     if (inlineGroup) inlineGroup.classList.add('hidden');
@@ -244,7 +259,11 @@ export function openModal(habit = null) {
                     ? '🔢'
                     : habit.habit_type === 'checklist'
                         ? '✅'
-                        : '💧';
+                        : habit.habit_type === 'clean_streak'
+                            ? '🛡️'
+                            : habit.habit_type === 'rating'
+                                ? '⭐'
+                                : '💧';
         state.selectedEmoji = habit.emoji || defaultEmoji;
         state.selectedColor = habit.color || 'indigo';
         titleEl.textContent = 'Edit Habit';
@@ -252,7 +271,7 @@ export function openModal(habit = null) {
         nameInput.value = habit.name;
         categoryInput.value = habit.category;
         targetInput.value = String(habit.target_per_week || 7);
-        const validType = ['positive', 'scheduled', 'book', 'milestone', 'counter', 'checklist'].includes(habit.habit_type)
+        const validType = ['positive', 'scheduled', 'book', 'milestone', 'counter', 'checklist', 'clean_streak', 'rating'].includes(habit.habit_type)
             ? habit.habit_type
             : 'positive';
         if (typeInput) typeInput.value = validType;
@@ -271,6 +290,9 @@ export function openModal(habit = null) {
                 ? habit.checklist_items.join('\n')
                 : '';
         }
+        if (startDateInput) startDateInput.value = habit.start_date || '';
+        if (lowLabelInput) lowLabelInput.value = habit.low_label || 'Low';
+        if (highLabelInput) highLabelInput.value = habit.high_label || 'High';
     } else {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
@@ -290,6 +312,9 @@ export function openModal(habit = null) {
         if (counterUnitInput) counterUnitInput.value = 'glasses';
         if (stepSizeInput) stepSizeInput.value = '1';
         if (checklistItemsInput) checklistItemsInput.value = '';
+        if (startDateInput) startDateInput.value = '';
+        if (lowLabelInput) lowLabelInput.value = 'Low';
+        if (highLabelInput) highLabelInput.value = 'High';
     }
 
     initHabitTitleAutocomplete();
