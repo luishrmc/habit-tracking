@@ -268,7 +268,142 @@ function addHabitGridCard(parent, habit, cardWidth, cardHeight) {
   return card;
 }
 
-function buildWidget(data, isSmall, isLarge, cacheMeta) {
+function findTargetHabit(habits, rawParam) {
+  if (!Array.isArray(habits) || !rawParam) return null;
+  const trimmed = String(rawParam).trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  for (let i = 0; i < habits.length; i++) {
+    const h = habits[i];
+    if (!h) continue;
+    if (h.id !== undefined && h.id !== null && String(h.id) === trimmed) {
+      return h;
+    }
+  }
+  for (let i = 0; i < habits.length; i++) {
+    const h = habits[i];
+    if (!h) continue;
+    if (String(h.name || "").trim().toLowerCase() === lower) {
+      return h;
+    }
+  }
+  return null;
+}
+
+function addWidgetFooterTimestamp(footer, isSmall, cacheMeta) {
+  const isCached = !!(cacheMeta && isFinite(Number(cacheMeta.savedAt)));
+  if (isCached) {
+    const cachedTime = formatLocalTime(new Date(Number(cacheMeta.savedAt)));
+    const cachedLabel = isSmall ? "Cached · " + cachedTime : "Cached · " + cachedTime;
+    const cachedText = footer.addText(cachedLabel);
+    cachedText.font = Font.systemFont(isSmall ? 8 : 9);
+    cachedText.textColor = THEME.amber;
+    cachedText.lineLimit = 1;
+  } else {
+    const updatedTime = formatLocalTime(new Date());
+    const updatedLabel = isSmall ? "Updated " + updatedTime : "Updated " + updatedTime;
+    const updatedText = footer.addText(updatedLabel);
+    updatedText.font = Font.systemFont(isSmall ? 8 : 9);
+    updatedText.textColor = THEME.muted;
+    updatedText.lineLimit = 1;
+  }
+}
+
+function buildSingleHabitSmallWidget(habit, cacheMeta) {
+  const w = createBaseWidget();
+  if (OPEN_URL_ON_TAP) {
+    w.url = BASE_URL;
+  }
+  w.setPadding(12, 12, 11, 12);
+
+  const isDone = !!habit.completed_today;
+  const statusColor = isDone ? THEME.emerald : accentColor(habit.color);
+
+  // Header: Orbit label + Done/Pending pill
+  const header = w.addStack();
+  header.layoutHorizontally();
+  header.centerAlignContent();
+
+  const brand = header.addText("Orbit");
+  brand.font = Font.boldSystemFont(11);
+  brand.textColor = THEME.muted;
+
+  header.addSpacer();
+
+  const statusPill = header.addStack();
+  statusPill.layoutHorizontally();
+  statusPill.centerAlignContent();
+  statusPill.setPadding(2, 6, 2, 6);
+  statusPill.backgroundColor = THEME.surface;
+  statusPill.cornerRadius = 6;
+
+  const statusText = statusPill.addText(isDone ? "✓ Done" : "○ Pending");
+  statusText.font = Font.semiboldSystemFont(9);
+  statusText.textColor = statusColor;
+  statusText.lineLimit = 1;
+
+  w.addSpacer(8);
+
+  // Hero emoji + habit name
+  const titleRow = w.addStack();
+  titleRow.layoutHorizontally();
+  titleRow.centerAlignContent();
+  titleRow.spacing = 6;
+
+  const emoji = titleRow.addText(String(habit.emoji || "•"));
+  emoji.font = Font.systemFont(20);
+
+  const name = titleRow.addText(truncateText(habit.name, 26));
+  name.font = Font.boldSystemFont(13);
+  name.textColor = THEME.text;
+  name.lineLimit = 2;
+
+  w.addSpacer(6);
+
+  // Badge (if present)
+  const badgeLabel = String(habit.display_badge || habit.book_range_label || "").trim();
+  if (badgeLabel) {
+    const badgeText = w.addText(badgeLabel);
+    badgeText.font = Font.semiboldSystemFont(11);
+    badgeText.textColor = habit.is_finished ? THEME.emerald : THEME.accent;
+    badgeText.lineLimit = 1;
+    w.addSpacer(4);
+  }
+
+  // Streak line with proper d/w unit
+  const streak = Number(habit.current_streak) || 0;
+  const streakSuffix = habit.streak_unit === "weeks" ? "w" : "d";
+  const streakMsg = streak > 0
+    ? "🔥 " + streak + streakSuffix + " streak"
+    : isDone
+      ? "Logged today"
+      : "Not done yet";
+  const streakEl = w.addText(streakMsg);
+  streakEl.font = Font.mediumSystemFont(11);
+  streakEl.textColor = streak > 0 ? (isDone ? THEME.emerald : THEME.text) : THEME.muted;
+  streakEl.lineLimit = 1;
+
+  w.addSpacer();
+
+  // Compact footer timestamp
+  const footer = w.addStack();
+  footer.layoutHorizontally();
+  footer.centerAlignContent();
+  footer.addSpacer();
+  addWidgetFooterTimestamp(footer, true, cacheMeta);
+
+  return w;
+}
+
+function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
+  const habits = Array.isArray(data.habits) ? data.habits : [];
+  if (isSmall) {
+    const targetHabit = findTargetHabit(habits, widgetParam);
+    if (targetHabit) {
+      return buildSingleHabitSmallWidget(targetHabit, cacheMeta);
+    }
+  }
+
   const w = createBaseWidget();
   if (OPEN_URL_ON_TAP) {
     w.url = BASE_URL;
@@ -285,7 +420,6 @@ function buildWidget(data, isSmall, isLarge, cacheMeta) {
   const isComplete = todayTotal > 0 && todayPct >= 100;
   const barHex = isComplete ? THEME.emeraldHex : THEME.accentHex;
   const kpiColor = isComplete ? THEME.emerald : THEME.text;
-  const habits = Array.isArray(data.habits) ? data.habits : [];
   const maxHabits = isLarge ? 12 : isSmall ? 3 : 6;
   const visibleHabits = habits.slice(0, maxHabits);
 
@@ -377,12 +511,13 @@ function buildWidget(data, isSmall, isLarge, cacheMeta) {
   footer.centerAlignContent();
 
   const topStreak = Number(data.top_streak) || 0;
+  const topStreakUnit = data.top_streak_unit === "w" ? "w" : "d";
   const topHabit = String(data.top_streak_habit || "").trim();
 
   if (topStreak > 0) {
     const footerMsg = isSmall
-      ? "🔥 " + topStreak + "d best"
-      : "🔥 " + topStreak + "d · " + truncateText(topHabit, 26);
+      ? "🔥 " + topStreak + topStreakUnit + " best"
+      : "🔥 " + topStreak + topStreakUnit + " · " + truncateText(topHabit, 26);
     const fText = footer.addText(footerMsg);
     fText.font = Font.mediumSystemFont(isSmall ? 9 : 10);
     fText.textColor = isComplete ? THEME.emerald : THEME.muted;
@@ -418,6 +553,10 @@ function buildWidget(data, isSmall, isLarge, cacheMeta) {
 const family = config.widgetFamily || "medium";
 const isSmallWidget = family === "small";
 const isLargeWidget = family === "large";
+const rawParam =
+  typeof args !== "undefined" && args && typeof args.widgetParameter === "string"
+    ? args.widgetParameter.trim()
+    : "";
 let widget;
 
 let summary = null;
@@ -451,7 +590,7 @@ try {
 
 if (!fetchFailed) {
   try {
-    widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget, cacheMeta);
+    widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget, cacheMeta, rawParam);
   } catch (err) {
     console.error("Widget render failed: " + err);
     const rawMsg = err && err.message ? err.message : String(err);

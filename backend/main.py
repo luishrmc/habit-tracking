@@ -1753,7 +1753,9 @@ def get_widget_summary(
     items: list[WidgetHabitItem] = []
     today_completed = 0
     top_streak = 0
-    top_streak_habit = ""
+    top_streak_unit: Literal["d", "w"] = "d"
+    top_streak_habit: str | None = None
+    top_streak_rank: tuple[int, int, int] = (0, 0, 0)
 
     current_week_keys = {d.isoformat() for d in get_week_dates(ref_date, 0)}
 
@@ -1802,9 +1804,20 @@ def get_widget_summary(
         else:
             streaks = calculate_streaks(dates, reference_date=ref_date)
 
-        if streaks.current > top_streak:
-            top_streak = streaks.current
-            top_streak_habit = f"{row['emoji']} {row['name']}"
+        # Rank active streaks by day-equivalent (weeks * 7 vs days) so raw week counts
+        # are not compared ambiguously against days; break ties by raw streak, then lower id.
+        if streaks.current > 0:
+            candidate_unit: Literal["d", "w"] = "w" if streak_unit == "weeks" else "d"
+            candidate_rank = (
+                streaks.current * (7 if candidate_unit == "w" else 1),
+                streaks.current,
+                -int(hid),
+            )
+            if top_streak_habit is None or candidate_rank > top_streak_rank:
+                top_streak_rank = candidate_rank
+                top_streak = streaks.current
+                top_streak_unit = candidate_unit
+                top_streak_habit = str(row["name"])
 
         if habit_type == "book":
             book_progress = compute_book_progress(
@@ -1899,6 +1912,7 @@ def get_widget_summary(
         today_pct=today_pct,
         remaining_count=remaining_count,
         top_streak=top_streak,
+        top_streak_unit=top_streak_unit,
         top_streak_habit=top_streak_habit,
         habits=items[:limit],
     )

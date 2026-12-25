@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-25-20",
-  "goal": "M8.2/I20: Frontend-only All | Remaining filter toggle, read-only GET /api/reminders (no-store), and iOS Shortcuts setup recipe",
+  "iteration_id": "iter-2026-12-25-21",
+  "goal": "M8.3/I21: Add top_streak_unit to WidgetSummaryResponse, honor it in habit-widget.js, and support args.widgetParameter single-habit Small widget",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-20",
+      "iteration_id": "iter-2026-12-25-21",
       "status": "completed",
-      "summary": "Scoped I20 (M8.2) in utils/plan/current-iteration.md for All | Remaining mobile triage toggle, read-only GET /api/reminders with no-store headers, Shortcuts recipe, and API tests."
+      "summary": "Scoped I21 (M8.3) in utils/plan/current-iteration.md covering top_streak_unit on WidgetSummaryResponse (13-key WidgetHabitItem unchanged), day-equivalent streak ranking, habit-widget.js footer fix, and args.widgetParameter single-habit Small widget."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-20",
+      "iteration_id": "iter-2026-12-25-21",
       "status": "completed",
-      "summary": "Added frontend-only All | Remaining .orbit-segmented toggle beside #categoryFilterBar, statusFilter state, #allDoneEmptyState, and Week/Month filtering in index.html, state.js, main.js, and matrix.js; node --check and design_audit_gate.py passed."
+      "summary": "Updated mobile/scriptable/habit-widget.js to honor top_streak_unit and added args.widgetParameter single-habit Small widget with fallback; syntax check and Node VM smoke tests passed."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-20",
+      "iteration_id": "iter-2026-12-25-21",
       "status": "completed",
-      "summary": "Added read-only GET /api/reminders (no-store) with ReminderHabitItem/RemindersResponse, Shortcuts Time-of-Day guide in mobile/scriptable/README.md, and tests in tests/test_api.py (52/52 passing)."
+      "summary": "Added top_streak_unit with day-equivalent ranking to WidgetSummaryResponse (keeping 13-key WidgetHabitItem), updated empty-DB test, added 2w vs 10d comparison test; pytest passed (53/53)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-20",
+      "iteration_id": "iter-2026-12-25-21",
       "status": "completed",
-      "summary": "APPROVE: Verified GET /api/reminders no-store contract & filtering, All | Remaining --orbit-* toggle with literal data-action='toggle-date', Shortcuts README docs, untouched widget, and 52/52 pytest."
+      "summary": "APPROVE: Verified top_streak_unit day-equivalent ranking, locked 13-key WidgetHabitItem, JSC-safe widgetParameter Small view, Docker rebuild, live HTTPS probes, and 53/53 pytest."
     }
   }
 }

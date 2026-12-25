@@ -185,3 +185,10 @@
 
 
 
+
+## ADR-027: M8 Data Integrity, Local-First Reminders & Parameterized Scriptable Widget
+- **Context**: Post-M7 read-only audit confirmed `GET /api/export` omitted `categories` and `habit_log_meta`, `GET /api/stats` dispatched `calculate_streaks` unconditionally (and undercounted `clean_streak`), `archived_modal.js` and `habit-widget.js` hardcoded `"d"` streak suffixes, and iPhone 12 users needed zero-infra evening reminders and fast remaining-only triage.
+- **Decision**:
+  - **I19**: Dispatch `_compute_row_streaks` and `_is_completed_on_date` in `GET /api/stats`; include `schema_version`, `categories`, and `habit_log_meta` in `GET /api/export` paired with atomic transaction-wrapped `POST /api/import` (`PRAGMA foreign_keys = ON`, child-to-parent delete, parent-to-child insert); add WAL-safe `scripts/backup-db.sh` (`sqlite3 .backup`).
+  - **I20**: Keep reminders tailnet-native via read-only `GET /api/reminders` (`Cache-Control: no-store`, excludes `clean_streak` and completed items) polled by a *Time of Day* iOS Shortcut (no VAPID/Web Push/OAuth). Add client-only `All | Remaining` `.orbit-segmented` filter toggle.
+  - **I21**: Add `top_streak_unit: Literal["d", "w"] = "d"` to `WidgetSummaryResponse` ranking by day-equivalent (`* 7` for weeks) while keeping `WidgetHabitItem` locked at 13 top-level keys; support optional `args.widgetParameter` (ID or case-insensitive name) for a single-habit Small Scriptable widget with fallback.

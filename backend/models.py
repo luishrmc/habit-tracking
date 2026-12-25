@@ -899,7 +899,8 @@ class WidgetSummaryResponse(BaseModel):
     today_pct: int
     remaining_count: int
     top_streak: int
-    top_streak_habit: str
+    top_streak_unit: Literal["d", "w"] = "d"
+    top_streak_habit: str | None = None
     habits: list[WidgetHabitItem]
 
 

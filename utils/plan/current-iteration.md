@@ -1,23 +1,25 @@
-# Current Iteration: I20 (M8.2) — Mobile One-Tap Triage & Reminders
+# Current Iteration: I21 (M8.3) — Scriptable Widget Polish
 
-- **Iteration ID:** `iter-2026-12-25-20`
+- **Iteration ID:** `iter-2026-12-25-21`
 - **Milestone:** `M8 — Data Integrity, Triage, Reminders & Widget Polish`
-- **Base HEAD:** `f29133a`
+- **Base HEAD:** `bb33ff1`
 
 ## Scope
-1. **`All | Remaining` filter toggle (frontend-only):**
-   - Add a compact `--orbit-*` `.orbit-segmented` toggle (`All | Remaining`) beside `#categoryFilterBar` in `frontend/index.html`.
-   - Track `statusFilter: "all" | "remaining"` in `frontend/js/state.js` and filter rendered habits in `frontend/js/main.js` / `frontend/js/ui/matrix.js` so already-completed-today habits are hidden when `Remaining` is active (works across Week & Month views, respects `categoryFilter`, shows a clean empty message when all habits are done).
-   - Zero backend schema changes.
-2. **`GET /api/reminders` (read-only, `no-store`):**
-   - Add Pydantic models (`ReminderHabitItem`, `RemindersResponse`) in `backend/models.py`.
-   - Add `GET /api/reminders` in `backend/main.py` accepting optional `?today=YYYY-MM-DD` (defaulting to server local date `TZ=America/Sao_Paulo`), setting `Cache-Control: no-store, no-cache, must-revalidate` (plus `Pragma: no-cache`, `Expires: 0`).
-   - Return `date`, `remaining_count`, `due_habits` (incomplete actionable habits for `today`, excluding completed habits and `clean_streak`), and a concise `message` string suited for an iOS Shortcuts notification.
-3. **Docs (`mobile/scriptable/README.md`):**
-   - Add a concise *Time of Day* iOS Shortcuts recipe calling `GET https://<tailnet-host>:8000/api/reminders` and showing a native iOS notification when `remaining_count > 0`.
-4. **Tests (`tests/test_api.py`):**
-   - Cover empty DB, mixed habit types (completed excluded, `clean_streak` excluded, incomplete actionable habits included), `?today=` validation, and `Cache-Control: no-store` headers.
+1. **Add `top_streak_unit` (`"d"` / `"w"`) to `WidgetSummaryResponse` (`backend/models.py`, `backend/main.py`):**
+   - Keep `WidgetHabitItem` strictly locked at **13 top-level keys**.
+   - Avoid comparing raw weeks vs. days ambiguously: rank candidates by effective day-equivalent (`streak * 7` for `"w"`, `streak` for `"d"`), tie-break deterministically (larger raw streak, then lower `id`), and emit the winning habit's real `top_streak` + `top_streak_unit` + `top_streak_habit`.
+   - Update `tests/test_api.py` (exact-key tests if needed + dedicated `top_streak_unit` test comparing e.g. `2w` vs `10d`).
+2. **Update `mobile/scriptable/habit-widget.js`:**
+   - Honor `data.top_streak_unit || "d"` in the footer instead of hardcoding `"d"`.
+   - Support optional `args.widgetParameter` (numeric habit ID or case-insensitive trimmed habit name match) to render a focused single-habit **Small** widget card (emoji, name, status dot/check, `display_badge` if present, streak with proper `d`/`w` unit, updated/cached footer). Unknown parameter falls back cleanly to the default Small list.
+   - Keep default **Large** 2-column 12-habit view unchanged.
+   - Preserve strict JavaScriptCore safety (no `fetch()`, no DOM/window/document, no `toISOString()`), `FileManager.local()` cache, `OPEN_URL_ON_TAP = false`, and single top-level `BASE_URL`.
+3. **Verification:**
+   - `node --input-type=module --check < mobile/scriptable/habit-widget.js`
+   - Node VM smoke test covering: `top_streak_unit: "w"`, default Large 2-column layout, and `args.widgetParameter` single-habit Small widget (valid ID match, valid name match, unknown fallback).
+   - `docker compose up -d --build` + live Tailscale HTTPS probes (`/api/health`, `/api/widget/summary`, `/api/reminders`).
+   - Close out M8 in `utils/plan/` and `utils/memory/`.
 
 ## Out of Scope (Do NOT Touch)
 - Unstaged `Gemini 4 Hydrogen → Helium` rename in `GEMINI.md`, `.agents/manifest.json`, and `.agents/agents/*.md`.
-- `mobile/scriptable/habit-widget.js` and `WidgetSummaryResponse` (deferred to I21).
+- iOS Lock Screen accessory widgets (Scriptable limitation).

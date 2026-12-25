@@ -605,7 +605,8 @@ def test_widget_summary_empty_db(client: TestClient) -> None:
         "today_pct": 0,
         "remaining_count": 0,
         "top_streak": 0,
-        "top_streak_habit": "",
+        "top_streak_unit": "d",
+        "top_streak_habit": None,
         "habits": [],
     }
 
@@ -1584,6 +1585,81 @@ def test_widget_summary_clean_streak_and_rating_badges(client: TestClient) -> No
     assert data["today_total"] == 3
     assert data["today_completed"] == 2
     assert data["remaining_count"] == 1
+
+
+def test_widget_summary_top_streak_unit_comparison(client: TestClient) -> None:
+    """Widget summary compares active streaks by day-equivalent (2w > 10d) and emits top_streak_unit."""
+    from datetime import timedelta
+
+    today = date(2026, 11, 28)
+    today_str = today.isoformat()
+
+    expected_keys = {
+        "id",
+        "name",
+        "emoji",
+        "color",
+        "habit_type",
+        "completed_today",
+        "current_streak",
+        "streak_unit",
+        "display_badge",
+        "book_range_label",
+        "pages_read",
+        "total_pages",
+        "is_finished",
+    }
+
+    sched_id = client.post(
+        "/api/habits",
+        params={"today": today_str},
+        json={
+            "name": "Gym Weekly",
+            "habit_type": "scheduled",
+            "target_per_week": 1,
+        },
+    ).json()["id"]
+
+    pos_id = client.post(
+        "/api/habits",
+        params={"today": today_str},
+        json={
+            "name": "Daily Walk",
+            "habit_type": "positive",
+        },
+    ).json()["id"]
+
+    # Scheduled habit: 2 consecutive met weeks (current week + previous week = 2w = 14 day-eq).
+    for d_str in ("2026-11-18", "2026-11-25"):
+        assert (
+            client.post(
+                "/api/logs",
+                json={"habit_id": sched_id, "completed_date": d_str, "today": today_str},
+            ).status_code
+            == 200
+        )
+
+    # Positive habit: 10 consecutive days ending today (10d = 10 day-eq).
+    for offset in range(10):
+        d_str = (today - timedelta(days=offset)).isoformat()
+        assert (
+            client.post(
+                "/api/logs",
+                json={"habit_id": pos_id, "completed_date": d_str, "today": today_str},
+            ).status_code
+            == 200
+        )
+
+    resp = client.get("/api/widget/summary", params={"today": today_str})
+    assert resp.status_code == 200
+    data = resp.json()
+
+    assert data["top_streak"] == 2
+    assert data["top_streak_unit"] == "w"
+    assert data["top_streak_habit"] == "Gym Weekly"
+    assert len(data["habits"]) == 2
+    for item in data["habits"]:
+        assert set(item.keys()) == expected_keys
 
 
 def test_export_import_round_trip(client: TestClient) -> None:
