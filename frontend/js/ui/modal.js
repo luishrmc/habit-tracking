@@ -176,13 +176,24 @@ export function renderModalPickers() {
 export function syncHabitTypeFields() {
     const typeSelect = document.getElementById('habitTypeInput');
     const bookGroup = document.getElementById('bookFieldsGroup');
-    if (!typeSelect || !bookGroup) return;
+    const milestoneGroup = document.getElementById('milestoneFieldsGroup');
+    if (!typeSelect) return;
 
-    const isBook = typeSelect.value === 'book';
-    bookGroup.classList.toggle('hidden', !isBook);
-    if (isBook && state.editingHabitId === null && state.selectedEmoji === '💧') {
-        state.selectedEmoji = '📖';
-        renderModalPickers();
+    const mode = typeSelect.value;
+    const isBook = mode === 'book';
+    const isMilestone = mode === 'milestone';
+
+    if (bookGroup) bookGroup.classList.toggle('hidden', !isBook);
+    if (milestoneGroup) milestoneGroup.classList.toggle('hidden', !isMilestone);
+
+    if (state.editingHabitId === null) {
+        if (isBook && state.selectedEmoji === '💧') {
+            state.selectedEmoji = '📖';
+            renderModalPickers();
+        } else if (isMilestone && (state.selectedEmoji === '💧' || state.selectedEmoji === '📖')) {
+            state.selectedEmoji = '🎓';
+            renderModalPickers();
+        }
     }
 }
 
@@ -197,6 +208,10 @@ export function openModal(habit = null) {
     const totalPagesInput = document.getElementById('habitTotalPagesInput');
     const pagesPerDayInput = document.getElementById('habitPagesPerDayInput');
     const startingPageInput = document.getElementById('habitStartingPageInput');
+    const unitLabelInput = document.getElementById('habitUnitLabelInput');
+    const totalUnitsInput = document.getElementById('habitTotalUnitsInput');
+    const dailyGoalUnitsInput = document.getElementById('habitDailyGoalUnitsInput');
+    const startUnitInput = document.getElementById('habitStartUnitInput');
     const inlineGroup = document.getElementById('inlineCategoryGroup');
 
     if (inlineGroup) inlineGroup.classList.add('hidden');
@@ -204,17 +219,29 @@ export function openModal(habit = null) {
 
     if (habit) {
         state.editingHabitId = habit.id;
-        state.selectedEmoji = habit.emoji || (habit.habit_type === 'book' ? '📖' : '💧');
+        const defaultEmoji = habit.habit_type === 'book'
+            ? '📖'
+            : habit.habit_type === 'milestone'
+                ? '🎓'
+                : '💧';
+        state.selectedEmoji = habit.emoji || defaultEmoji;
         state.selectedColor = habit.color || 'indigo';
         titleEl.textContent = 'Edit Habit';
         submitBtn.textContent = 'Update Habit';
         nameInput.value = habit.name;
         categoryInput.value = habit.category;
         targetInput.value = String(habit.target_per_week || 7);
-        if (typeInput) typeInput.value = habit.habit_type === 'book' ? 'book' : 'positive';
+        const validType = ['positive', 'scheduled', 'book', 'milestone'].includes(habit.habit_type)
+            ? habit.habit_type
+            : 'positive';
+        if (typeInput) typeInput.value = validType;
         if (totalPagesInput) totalPagesInput.value = String(habit.total_pages || 300);
         if (pagesPerDayInput) pagesPerDayInput.value = String(habit.pages_per_day || 20);
         if (startingPageInput) startingPageInput.value = String(habit.starting_page || 1);
+        if (unitLabelInput) unitLabelInput.value = habit.unit_label || 'Lesson';
+        if (totalUnitsInput) totalUnitsInput.value = String(habit.total_units || 24);
+        if (dailyGoalUnitsInput) dailyGoalUnitsInput.value = String(habit.daily_goal_units || 2);
+        if (startUnitInput) startUnitInput.value = String(habit.start_unit || 1);
     } else {
         state.editingHabitId = null;
         state.selectedEmoji = '💧';
@@ -226,6 +253,10 @@ export function openModal(habit = null) {
         if (totalPagesInput) totalPagesInput.value = '300';
         if (pagesPerDayInput) pagesPerDayInput.value = '20';
         if (startingPageInput) startingPageInput.value = '1';
+        if (unitLabelInput) unitLabelInput.value = 'Lesson';
+        if (totalUnitsInput) totalUnitsInput.value = '24';
+        if (dailyGoalUnitsInput) dailyGoalUnitsInput.value = '2';
+        if (startUnitInput) startUnitInput.value = '1';
     }
 
     initHabitTitleAutocomplete();

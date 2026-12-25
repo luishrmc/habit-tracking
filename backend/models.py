@@ -10,7 +10,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-HabitType = Literal["positive", "book"]
+HabitType = Literal["positive", "book", "scheduled", "milestone"]
 
 
 @dataclass(frozen=True)
@@ -114,15 +114,73 @@ def calculate_streaks(
     return StreakInfo(current=current_streak, best=best_streak)
 
 
-def compute_book_progress(
+def calculate_scheduled_streaks(
+    completed_dates: Iterable[str],
+    reference_date: date | None = None,
+    weekly_target: int = 1,
+) -> StreakInfo:
+    """Compute consecutive met Monday-Sunday week streaks with current-week grace period."""
+    today = reference_date or date.today()
+    unique_dates: set[date] = set()
+    for raw in completed_dates:
+        parsed = parse_local_date(raw)
+        if parsed <= today:
+            unique_dates.add(parsed)
+
+    if not unique_dates:
+        return StreakInfo(current=0, best=0)
+
+    threshold = max(1, weekly_target)
+    week_counts: dict[date, int] = {}
+    for day in unique_dates:
+        week_start = day - timedelta(days=day.weekday())
+        week_counts[week_start] = week_counts.get(week_start, 0) + 1
+
+    met_weeks = {wk for wk, count in week_counts.items() if count >= threshold}
+    if not met_weeks:
+        return StreakInfo(current=0, best=0)
+
+    current_week_start = today - timedelta(days=today.weekday())
+    if current_week_start in met_weeks:
+        cursor: date | None = current_week_start
+    elif (current_week_start - timedelta(days=7)) in met_weeks:
+        cursor = current_week_start - timedelta(days=7)
+    else:
+        cursor = None
+
+    current_streak = 0
+    while cursor is not None and cursor in met_weeks:
+        current_streak += 1
+        cursor -= timedelta(days=7)
+
+    sorted_weeks = sorted(met_weeks)
+    best_streak = 0
+    run = 0
+    prev: date | None = None
+    for wk in sorted_weeks:
+        if prev is not None and (wk - prev).days == 7:
+            run += 1
+        else:
+            run = 1
+        if run > best_streak:
+            best_streak = run
+        prev = wk
+
+    return StreakInfo(current=current_streak, best=best_streak)
+
+
+def compute_progress_range(
     completed_dates: set[str],
     today_key: str,
-    total_pages: int | None,
-    pages_per_day: int | None,
-    starting_page: int = 1,
+    total_units: int | None,
+    daily_goal_units: int | None,
+    start_unit: int = 1,
+    *,
+    finished_label: str = "Finished",
+    range_prefix: str = "p.",
 ) -> BookProgress:
-    """Compute deterministic daily page range and cumulative progress for a book habit."""
-    if not total_pages or total_pages <= 0 or not pages_per_day or pages_per_day <= 0:
+    """Compute deterministic daily range and cumulative progress for book or milestone habits."""
+    if not total_units or total_units <= 0 or not daily_goal_units or daily_goal_units <= 0:
         return BookProgress(
             pages_read=None,
             book_start_page=None,
@@ -132,41 +190,75 @@ def compute_book_progress(
             is_finished=False,
         )
 
-    base_read = max(0, (starting_page or 1) - 1)
+    base_read = max(0, (start_unit or 1) - 1)
     completed_before_today = sum(1 for d in completed_dates if d < today_key)
     completed_total = sum(1 for d in completed_dates if d <= today_key)
 
-    pages_read = min(total_pages, base_read + completed_total * pages_per_day)
-    is_finished = pages_read >= total_pages
-    book_progress_pct = min(100, round((pages_read / total_pages) * 100))
+    units_read = min(total_units, base_read + completed_total * daily_goal_units)
+    is_finished = units_read >= total_units
+    progress_pct = min(100, round((units_read / total_units) * 100))
 
-    raw_start = base_read + completed_before_today * pages_per_day + 1
-    if raw_start > total_pages:
-        book_start_page: int | None = None
-        book_end_page: int | None = None
-        book_range_label = "Finished"
+    raw_start = base_read + completed_before_today * daily_goal_units + 1
+    if raw_start > total_units:
+        start_today: int | None = None
+        end_today: int | None = None
+        range_label = finished_label
     else:
-        book_start_page = raw_start
-        book_end_page = min(total_pages, raw_start + pages_per_day - 1)
+        start_today = raw_start
+        end_today = min(total_units, raw_start + daily_goal_units - 1)
         if is_finished:
-            book_range_label = "Finished"
-        elif book_start_page == book_end_page:
-            book_range_label = f"p. {book_start_page}"
+            range_label = finished_label
+        elif start_today == end_today:
+            range_label = f"{range_prefix} {start_today}"
         else:
-            book_range_label = f"p. {book_start_page}–{book_end_page}"
+            range_label = f"{range_prefix} {start_today}–{end_today}"
 
     return BookProgress(
-        pages_read=pages_read,
-        book_start_page=book_start_page,
-        book_end_page=book_end_page,
-        book_range_label=book_range_label,
-        book_progress_pct=book_progress_pct,
+        pages_read=units_read,
+        book_start_page=start_today,
+        book_end_page=end_today,
+        book_range_label=range_label,
+        book_progress_pct=progress_pct,
         is_finished=is_finished,
     )
 
 
+def compute_book_progress(
+    completed_dates: set[str],
+    today_key: str,
+    total_pages: int | None,
+    pages_per_day: int | None,
+    starting_page: int = 1,
+) -> BookProgress:
+    """Compute deterministic daily page range and cumulative progress for a book habit."""
+    return compute_progress_range(
+        completed_dates,
+        today_key,
+        total_pages,
+        pages_per_day,
+        starting_page,
+        finished_label="Finished",
+        range_prefix="p.",
+    )
+
+
+def format_milestone_badge(
+    unit_label: str,
+    start: int | None,
+    end: int | None,
+    is_finished: bool,
+) -> str:
+    """Format a compact widget badge for a milestone habit (e.g. 'L7–8' or 'Done')."""
+    if is_finished or start is None or end is None:
+        return "Done"
+    prefix = (unit_label.strip()[:1] or "U").upper()
+    if start == end:
+        return f"{prefix}{start}"
+    return f"{prefix}{start}–{end}"
+
+
 class HabitCreate(BaseModel):
-    """Request payload for creating a new positive or book habit."""
+    """Request payload for creating a new positive, book, scheduled, or milestone habit."""
 
     name: str = Field(..., min_length=1, max_length=60)
     category: str = Field(default="Health", min_length=1, max_length=30)
@@ -177,6 +269,10 @@ class HabitCreate(BaseModel):
     total_pages: int | None = Field(default=None, ge=1, le=50000)
     pages_per_day: int | None = Field(default=None, ge=1, le=10000)
     starting_page: int = Field(default=1, ge=1, le=50000)
+    unit_label: str | None = Field(default=None, min_length=1, max_length=24)
+    total_units: int | None = Field(default=None, ge=1, le=50000)
+    daily_goal_units: int | None = Field(default=None, ge=1, le=10000)
+    start_unit: int | None = Field(default=None, ge=1, le=50000)
 
     @field_validator("name", "category", "emoji", "color")
     @classmethod
@@ -187,9 +283,20 @@ class HabitCreate(BaseModel):
             raise ValueError("Field cannot be blank.")
         return cleaned
 
+    @field_validator("unit_label")
+    @classmethod
+    def strip_unit_label(cls, value: str | None) -> str | None:
+        """Trim whitespace and reject blank unit labels when provided."""
+        if value is None:
+            return None
+        cleaned = value.strip()
+        if not cleaned:
+            raise ValueError("unit_label cannot be blank.")
+        return cleaned
+
     @model_validator(mode="after")
     def validate_type_fields(self) -> HabitCreate:
-        """Validate book-specific pagination fields."""
+        """Validate book- and milestone-specific fields."""
         if self.habit_type == "book":
             if self.total_pages is None:
                 raise ValueError("total_pages is required for book habits.")
@@ -197,10 +304,31 @@ class HabitCreate(BaseModel):
                 raise ValueError("pages_per_day is required for book habits.")
             if self.starting_page > self.total_pages:
                 raise ValueError("starting_page must be less than or equal to total_pages.")
+            self.unit_label = None
+            self.total_units = None
+            self.daily_goal_units = None
+            self.start_unit = None
+        elif self.habit_type == "milestone":
+            if self.total_units is None:
+                raise ValueError("total_units is required for milestone habits.")
+            if self.daily_goal_units is None:
+                raise ValueError("daily_goal_units is required for milestone habits.")
+            effective_start = self.start_unit if self.start_unit is not None else 1
+            if effective_start > self.total_units:
+                raise ValueError("start_unit must be less than or equal to total_units.")
+            self.unit_label = self.unit_label or "Lesson"
+            self.start_unit = effective_start
+            self.total_pages = None
+            self.pages_per_day = None
+            self.starting_page = 1
         else:
             self.total_pages = None
             self.pages_per_day = None
             self.starting_page = 1
+            self.unit_label = None
+            self.total_units = None
+            self.daily_goal_units = None
+            self.start_unit = None
         return self
 
 
@@ -216,8 +344,12 @@ class HabitUpdate(BaseModel):
     total_pages: int | None = Field(default=None, ge=1, le=50000)
     pages_per_day: int | None = Field(default=None, ge=1, le=10000)
     starting_page: int | None = Field(default=None, ge=1, le=50000)
+    unit_label: str | None = Field(default=None, min_length=1, max_length=24)
+    total_units: int | None = Field(default=None, ge=1, le=50000)
+    daily_goal_units: int | None = Field(default=None, ge=1, le=10000)
+    start_unit: int | None = Field(default=None, ge=1, le=50000)
 
-    @field_validator("name", "category", "emoji", "color")
+    @field_validator("name", "category", "emoji", "color", "unit_label")
     @classmethod
     def strip_non_empty_optional(cls, value: str | None) -> str | None:
         """Trim whitespace and reject blank strings when provided."""
@@ -230,7 +362,7 @@ class HabitUpdate(BaseModel):
 
 
 class HabitResponse(BaseModel):
-    """Habit representation enriched with period completions, streaks, and book progress."""
+    """Habit representation enriched with period completions, streaks, and type progress."""
 
     id: int
     name: str
@@ -248,6 +380,19 @@ class HabitResponse(BaseModel):
     book_range_label: str | None = None
     book_progress_pct: int | None = None
     is_finished: bool = False
+    streak_unit: Literal["days", "weeks"] = "days"
+    week_completed: int | None = None
+    week_target: int | None = None
+    unit_label: str | None = None
+    total_units: int | None = None
+    daily_goal_units: int | None = None
+    start_unit: int | None = None
+    units_read: int | None = None
+    milestone_start: int | None = None
+    milestone_end: int | None = None
+    milestone_range_label: str | None = None
+    milestone_progress_pct: int | None = None
+    display_badge: str | None = None
     created_at: str
     archived_at: str | None = None
     current_streak: int
@@ -392,6 +537,8 @@ class WidgetHabitItem(BaseModel):
     habit_type: HabitType
     completed_today: bool
     current_streak: int
+    streak_unit: Literal["days", "weeks"] = "days"
+    display_badge: str | None = None
     book_range_label: str | None = None
     pages_read: int | None = None
     total_pages: int | None = None

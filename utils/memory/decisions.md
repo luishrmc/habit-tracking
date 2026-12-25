@@ -154,3 +154,13 @@
   - Remove all Pomodoro routes/UI (`frontend/js/pomodoro.js`, `frontend/js/mini_window.js`, `#pomodoroPlayer`), `Time` graph pane (`Rate | Streaks` only), and `limit`/`focus_timer` code paths across backend, frontend, widget, and tests.
   - Leave legacy SQLite tables/columns safely ignored on existing databases (zero destructive wipe); add `total_pages`, `pages_per_day`, and `starting_page` via idempotent `ALTER TABLE` migrations.
   - Compute `book` daily target range deterministically from `starting_page`, `pages_per_day`, `total_pages`, and `completions` (`p. X–Y`, final-page cap, `Finished`, clean uncheck rollback) and surface `book_range_label` in `GET /api/widget/summary` and `mobile/scriptable/habit-widget.js`.
+
+
+## ADR-024: M7 Extensible Habit Types (`config_json`), `scheduled` + `milestone`, & Generic Widget `display_badge`
+- **Context**: Adding new habit types (`scheduled`, `milestone`, and future `counter`, `checklist`, `clean_streak`, `rating`) without repeated SQLite column bloat or per-type widget branching.
+- **Decision**:
+  - Add a single nullable `config_json TEXT` column to `habits` via idempotent `ALTER TABLE` (zero destructive wipe) to store type-specific config (`milestone` uses `{unit_label, total_units, daily_goal_units, start_unit}`). `scheduled` reuses `target_per_week` (`1..7`).
+  - Generalize `compute_book_progress` via shared `compute_progress_range(...)` so `book` and `milestone` share identical deterministic range/cap/rollback math.
+  - Evaluate `scheduled` streaks on Monday-anchored ISO weeks (`calculate_scheduled_streaks`) so rest days do not break weekly streaks, displaying `Xw` streaks and `X/Y this week` quotas.
+  - Add generic `display_badge: str | None = None` to `WidgetHabitItem` (`GET /api/widget/summary`) so `mobile/scriptable/habit-widget.js` renders any habit type's short badge (`p. 41–60`, `3/4 wk`, `L7–8`, `Done`) generically with zero per-type branching.
+

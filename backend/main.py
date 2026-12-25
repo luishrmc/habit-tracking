@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sqlite3
 from contextlib import asynccontextmanager
@@ -31,8 +32,11 @@ from backend.models import (
     StatsResponse,
     WidgetHabitItem,
     WidgetSummaryResponse,
+    calculate_scheduled_streaks,
     calculate_streaks,
     compute_book_progress,
+    compute_progress_range,
+    format_milestone_badge,
     get_month_dates,
     get_week_dates,
     parse_local_date,
@@ -81,6 +85,17 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
+def _parse_config_json(raw: str | None) -> dict[str, object]:
+    """Safely parse a habit's config_json column into a dict."""
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+        return parsed if isinstance(parsed, dict) else {}
+    except (ValueError, TypeError):
+        return {}
+
+
 def _fetch_habits_with_logs(
     conn: sqlite3.Connection,
     *,
@@ -88,8 +103,8 @@ def _fetch_habits_with_logs(
     include_archived: bool = False,
     archived_only: bool = False,
 ) -> tuple[list[sqlite3.Row], dict[int, set[str]]]:
-    """Load supported habits (positive, book) and map each habit_id to completed YYYY-MM-DD strings."""
-    conditions: list[str] = ["habit_type IN ('positive', 'book')"]
+    """Load supported habits (positive, book, scheduled, milestone) and map each habit_id to completed YYYY-MM-DD strings."""
+    conditions: list[str] = ["habit_type IN ('positive', 'book', 'scheduled', 'milestone')"]
     params: list[object] = []
 
     if archived_only:
@@ -129,21 +144,85 @@ def _build_habit_response(
     period_day_objs: list[date],
     ref_date: date,
 ) -> HabitResponse:
-    """Construct a HabitResponse with computed streaks, completions, and book progress."""
+    """Construct a HabitResponse with computed streaks, completions, and type-specific progress."""
     period_keys = {d.isoformat() for d in period_day_objs}
-    streaks = calculate_streaks(all_dates, reference_date=ref_date)
     period_completed = sorted(d for d in all_dates if d in period_keys)
     today_key = ref_date.isoformat()
-    habit_type = row["habit_type"] if row["habit_type"] in ("positive", "book") else "positive"
+    raw_type = row["habit_type"]
+    habit_type = (
+        raw_type
+        if raw_type in ("positive", "book", "scheduled", "milestone")
+        else "positive"
+    )
     total_pages = row["total_pages"] if habit_type == "book" else None
     pages_per_day = row["pages_per_day"] if habit_type == "book" else None
     starting_page = int(row["starting_page"] or 1) if habit_type == "book" else 1
+    target_per_week = int(row["target_per_week"])
 
-    book_progress = (
-        compute_book_progress(all_dates, today_key, total_pages, pages_per_day, starting_page)
-        if habit_type == "book"
-        else None
-    )
+    streak_unit: Literal["days", "weeks"] = "days"
+    week_completed: int | None = None
+    week_target: int | None = None
+    book_progress = None
+    unit_label: str | None = None
+    total_units: int | None = None
+    daily_goal_units: int | None = None
+    start_unit: int | None = None
+    units_read: int | None = None
+    milestone_start: int | None = None
+    milestone_end: int | None = None
+    milestone_range_label: str | None = None
+    milestone_progress_pct: int | None = None
+    is_finished = False
+    display_badge: str | None = None
+
+    if habit_type == "scheduled":
+        streak_unit = "weeks"
+        streaks = calculate_scheduled_streaks(
+            all_dates,
+            reference_date=ref_date,
+            weekly_target=target_per_week,
+        )
+        current_week_keys = {d.isoformat() for d in get_week_dates(ref_date, 0)}
+        week_completed = sum(1 for d in all_dates if d in current_week_keys)
+        week_target = target_per_week
+        display_badge = f"{week_completed}/{week_target} wk"
+    else:
+        streaks = calculate_streaks(all_dates, reference_date=ref_date)
+
+    if habit_type == "book":
+        book_progress = compute_book_progress(
+            all_dates, today_key, total_pages, pages_per_day, starting_page
+        )
+        is_finished = book_progress.is_finished
+        display_badge = book_progress.book_range_label
+    elif habit_type == "milestone":
+        cfg = _parse_config_json(row["config_json"])
+        raw_label = cfg.get("unit_label")
+        unit_label = str(raw_label).strip() if raw_label else "Lesson"
+        raw_total = cfg.get("total_units")
+        raw_goal = cfg.get("daily_goal_units")
+        raw_start = cfg.get("start_unit")
+        total_units = int(raw_total) if raw_total is not None else None
+        daily_goal_units = int(raw_goal) if raw_goal is not None else None
+        start_unit = int(raw_start) if raw_start is not None else 1
+        mp = compute_progress_range(
+            all_dates,
+            today_key,
+            total_units,
+            daily_goal_units,
+            start_unit,
+            finished_label="Completed",
+            range_prefix=unit_label,
+        )
+        units_read = mp.pages_read
+        milestone_start = mp.book_start_page
+        milestone_end = mp.book_end_page
+        milestone_range_label = mp.book_range_label
+        milestone_progress_pct = mp.book_progress_pct
+        is_finished = mp.is_finished
+        display_badge = format_milestone_badge(
+            unit_label, milestone_start, milestone_end, is_finished
+        )
 
     return HabitResponse(
         id=row["id"],
@@ -151,7 +230,7 @@ def _build_habit_response(
         category=row["category"],
         emoji=row["emoji"],
         color=row["color"],
-        target_per_week=row["target_per_week"],
+        target_per_week=target_per_week,
         habit_type=habit_type,  # type: ignore[arg-type]
         total_pages=total_pages,
         pages_per_day=pages_per_day,
@@ -161,7 +240,20 @@ def _build_habit_response(
         book_end_page=book_progress.book_end_page if book_progress else None,
         book_range_label=book_progress.book_range_label if book_progress else None,
         book_progress_pct=book_progress.book_progress_pct if book_progress else None,
-        is_finished=book_progress.is_finished if book_progress else False,
+        is_finished=is_finished,
+        streak_unit=streak_unit,
+        week_completed=week_completed,
+        week_target=week_target,
+        unit_label=unit_label,
+        total_units=total_units,
+        daily_goal_units=daily_goal_units,
+        start_unit=start_unit,
+        units_read=units_read,
+        milestone_start=milestone_start,
+        milestone_end=milestone_end,
+        milestone_range_label=milestone_range_label,
+        milestone_progress_pct=milestone_progress_pct,
+        display_badge=display_badge,
         created_at=row["created_at"],
         archived_at=row["archived_at"],
         current_streak=streaks.current,
@@ -256,16 +348,28 @@ def create_habit(
     today: str | None = Query(default=None),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> HabitResponse:
-    """Create a new positive or book daily habit."""
+    """Create a new positive, book, scheduled, or milestone habit."""
     _parse_today_param(today)
     now_iso = datetime.now().isoformat(timespec="seconds")
+    config_json = (
+        json.dumps(
+            {
+                "unit_label": payload.unit_label or "Lesson",
+                "total_units": payload.total_units,
+                "daily_goal_units": payload.daily_goal_units,
+                "start_unit": payload.start_unit if payload.start_unit is not None else 1,
+            }
+        )
+        if payload.habit_type == "milestone"
+        else None
+    )
     cursor = conn.execute(
         """
         INSERT INTO habits (
             name, category, emoji, color, target_per_week,
-            habit_type, total_pages, pages_per_day, starting_page, created_at
+            habit_type, total_pages, pages_per_day, starting_page, config_json, created_at
         )
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             payload.name,
@@ -277,6 +381,7 @@ def create_habit(
             payload.total_pages,
             payload.pages_per_day,
             payload.starting_page,
+            config_json,
             now_iso,
         ),
     )
@@ -302,13 +407,16 @@ def update_habit(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
 
     updates = payload.model_dump(exclude_unset=True)
+    milestone_keys = ("unit_label", "total_units", "daily_goal_units", "start_unit")
+    milestone_updates = {k: updates.pop(k) for k in milestone_keys if k in updates}
     effective_type = updates.get("habit_type", row["habit_type"])
 
-    if effective_type == "positive":
+    if effective_type in ("positive", "scheduled"):
         if "habit_type" in updates:
             updates["total_pages"] = None
             updates["pages_per_day"] = None
             updates["starting_page"] = 1
+            updates["config_json"] = None
     elif effective_type == "book":
         effective_total_pages = updates.get("total_pages", row["total_pages"])
         effective_pages_per_day = updates.get("pages_per_day", row["pages_per_day"])
@@ -329,6 +437,44 @@ def update_habit(
                 detail="starting_page must be between 1 and total_pages.",
             )
         updates["starting_page"] = int(effective_starting_page)
+        if "habit_type" in updates:
+            updates["config_json"] = None
+    elif effective_type == "milestone":
+        cfg = _parse_config_json(row["config_json"])
+        for key, value in milestone_updates.items():
+            cfg[key] = value
+        unit_label = str(cfg.get("unit_label") or "Lesson").strip() or "Lesson"
+        total_units = cfg.get("total_units")
+        daily_goal_units = cfg.get("daily_goal_units")
+        start_unit = cfg.get("start_unit")
+        if total_units is None or int(total_units) <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="total_units is required for milestone habits.",
+            )
+        if daily_goal_units is None or int(daily_goal_units) <= 0:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="daily_goal_units is required for milestone habits.",
+            )
+        effective_start_unit = int(start_unit) if start_unit is not None else 1
+        if effective_start_unit < 1 or effective_start_unit > int(total_units):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="start_unit must be between 1 and total_units.",
+            )
+        updates["config_json"] = json.dumps(
+            {
+                "unit_label": unit_label,
+                "total_units": int(total_units),
+                "daily_goal_units": int(daily_goal_units),
+                "start_unit": effective_start_unit,
+            }
+        )
+        if "habit_type" in updates:
+            updates["total_pages"] = None
+            updates["pages_per_day"] = None
+            updates["starting_page"] = 1
 
     if updates:
         assignments = ", ".join(f"{col} = ?" for col in updates)
@@ -395,7 +541,7 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
     habits = [
         dict(row)
         for row in conn.execute(
-            "SELECT * FROM habits WHERE habit_type IN ('positive', 'book') ORDER BY id ASC"
+            "SELECT * FROM habits WHERE habit_type IN ('positive', 'book', 'scheduled', 'milestone') ORDER BY id ASC"
         ).fetchall()
     ]
     completions = [
@@ -433,7 +579,7 @@ def toggle_log(
         )
 
     habit = conn.execute(
-        "SELECT id, habit_type FROM habits WHERE id = ? AND archived_at IS NULL AND habit_type IN ('positive', 'book')",
+        "SELECT id, habit_type FROM habits WHERE id = ? AND archived_at IS NULL AND habit_type IN ('positive', 'book', 'scheduled', 'milestone')",
         (payload.habit_id,),
     ).fetchone()
     if habit is None:
@@ -719,6 +865,8 @@ def get_widget_summary(
     top_streak = 0
     top_streak_habit = ""
 
+    current_week_keys = {d.isoformat() for d in get_week_dates(ref_date, 0)}
+
     for row in all_habits:
         hid = row["id"]
         dates = all_logs.get(hid, set())
@@ -726,23 +874,64 @@ def get_widget_summary(
         if completed_today:
             today_completed += 1
 
-        streaks = calculate_streaks(dates, reference_date=ref_date)
+        raw_type = row["habit_type"]
+        habit_type = (
+            raw_type
+            if raw_type in ("positive", "book", "scheduled", "milestone")
+            else "positive"
+        )
+        streak_unit: Literal["days", "weeks"] = "days"
+        display_badge: str | None = None
+        book_progress = None
+        is_finished = False
+
+        if habit_type == "scheduled":
+            streak_unit = "weeks"
+            target_per_week = int(row["target_per_week"])
+            streaks = calculate_scheduled_streaks(
+                dates,
+                reference_date=ref_date,
+                weekly_target=target_per_week,
+            )
+            week_completed = sum(1 for d in dates if d in current_week_keys)
+            display_badge = f"{week_completed}/{target_per_week} wk"
+        else:
+            streaks = calculate_streaks(dates, reference_date=ref_date)
+
         if streaks.current > top_streak:
             top_streak = streaks.current
             top_streak_habit = f"{row['emoji']} {row['name']}"
 
-        habit_type = row["habit_type"] if row["habit_type"] in ("positive", "book") else "positive"
-        book_progress = (
-            compute_book_progress(
+        if habit_type == "book":
+            book_progress = compute_book_progress(
                 dates,
                 today_key,
                 row["total_pages"],
                 row["pages_per_day"],
                 int(row["starting_page"] or 1),
             )
-            if habit_type == "book"
-            else None
-        )
+            is_finished = book_progress.is_finished
+            display_badge = book_progress.book_range_label
+        elif habit_type == "milestone":
+            cfg = _parse_config_json(row["config_json"])
+            raw_label = cfg.get("unit_label")
+            unit_label = str(raw_label).strip() if raw_label else "Lesson"
+            raw_total = cfg.get("total_units")
+            raw_goal = cfg.get("daily_goal_units")
+            raw_start = cfg.get("start_unit")
+            mp = compute_progress_range(
+                dates,
+                today_key,
+                int(raw_total) if raw_total is not None else None,
+                int(raw_goal) if raw_goal is not None else None,
+                int(raw_start) if raw_start is not None else 1,
+                finished_label="Completed",
+                range_prefix=unit_label,
+            )
+            is_finished = mp.is_finished
+            display_badge = format_milestone_badge(
+                unit_label, mp.book_start_page, mp.book_end_page, is_finished
+            )
 
         items.append(
             WidgetHabitItem(
@@ -753,10 +942,12 @@ def get_widget_summary(
                 habit_type=habit_type,  # type: ignore[arg-type]
                 completed_today=completed_today,
                 current_streak=streaks.current,
+                streak_unit=streak_unit,
+                display_badge=display_badge,
                 book_range_label=book_progress.book_range_label if book_progress else None,
                 pages_read=book_progress.pages_read if book_progress else None,
                 total_pages=row["total_pages"] if habit_type == "book" else None,
-                is_finished=book_progress.is_finished if book_progress else False,
+                is_finished=is_finished,
             )
         )
 

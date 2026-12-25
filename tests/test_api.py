@@ -765,3 +765,249 @@ def test_scriptable_widget_readonly_and_cache_invariants() -> None:
 
     for required in ("w.url = BASE_URL", "FileManager.local()", "orbit-widget-cache.json"):
         assert required in content
+
+
+def test_scheduled_habit_weekly_quota_streak_and_validation(client: TestClient) -> None:
+    """Scheduled habits enforce 1..7 weekly targets, track Mon-Sun quotas, and roll back on uncheck."""
+    assert (
+        client.post(
+            "/api/habits",
+            json={"name": "Bad Zero", "habit_type": "scheduled", "target_per_week": 0},
+        ).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/habits",
+            json={"name": "Bad Eight", "habit_type": "scheduled", "target_per_week": 8},
+        ).status_code
+        == 422
+    )
+
+    created = client.post(
+        "/api/habits",
+        params={"today": "2026-11-28"},
+        json={
+            "name": "Strength Training",
+            "category": "Health",
+            "emoji": "🏋️",
+            "color": "emerald",
+            "habit_type": "scheduled",
+            "target_per_week": 3,
+        },
+    )
+    assert created.status_code == 201
+    habit = created.json()
+    hid = habit["id"]
+    assert habit["habit_type"] == "scheduled"
+    assert habit["streak_unit"] == "weeks"
+    assert habit["week_completed"] == 0
+    assert habit["week_target"] == 3
+    assert habit["display_badge"] == "0/3 wk"
+
+    # Log 3 non-consecutive days in previous week (2026-11-16 Mon - 2026-11-22 Sun).
+    for d in ("2026-11-16", "2026-11-18", "2026-11-20"):
+        assert (
+            client.post(
+                "/api/logs",
+                json={"habit_id": hid, "completed_date": d, "today": "2026-11-25"},
+            ).status_code
+            == 200
+        )
+
+    # Current week (2026-11-23..2026-11-29) has 0 logs so far -> grace keeps current_streak=1.
+    mid_week = client.get("/api/habits", params={"today": "2026-11-25"}).json()[0]
+    assert mid_week["current_streak"] == 1
+    assert mid_week["best_streak"] == 1
+    assert mid_week["week_completed"] == 0
+    assert mid_week["display_badge"] == "0/3 wk"
+
+    # Log 3 days in current week with rest days between them -> streak advances to 2 weeks.
+    for d in ("2026-11-23", "2026-11-25", "2026-11-27"):
+        client.post(
+            "/api/logs",
+            json={"habit_id": hid, "completed_date": d, "today": "2026-11-28"},
+        )
+
+    after_quota = client.get("/api/habits", params={"today": "2026-11-28"}).json()[0]
+    assert after_quota["current_streak"] == 2
+    assert after_quota["best_streak"] == 2
+    assert after_quota["week_completed"] == 3
+    assert after_quota["display_badge"] == "3/3 wk"
+
+    # Uncheck one log -> drops back to 2/3 wk and streak falls back to 1 (grace on prior week).
+    client.post(
+        "/api/logs",
+        json={"habit_id": hid, "completed_date": "2026-11-27", "today": "2026-11-28"},
+    )
+    rolled_back = client.get("/api/habits", params={"today": "2026-11-28"}).json()[0]
+    assert rolled_back["week_completed"] == 2
+    assert rolled_back["display_badge"] == "2/3 wk"
+    assert rolled_back["current_streak"] == 1
+
+    # PATCH target_per_week=0 / 8 -> 422; valid edit to 2 meets current week's quota again.
+    assert client.patch(f"/api/habits/{hid}", json={"target_per_week": 0}).status_code == 422
+    assert client.patch(f"/api/habits/{hid}", json={"target_per_week": 8}).status_code == 422
+    edited = client.patch(
+        f"/api/habits/{hid}",
+        params={"today": "2026-11-28"},
+        json={"target_per_week": 2},
+    )
+    assert edited.status_code == 200
+    assert edited.json()["week_target"] == 2
+    assert edited.json()["display_badge"] == "2/2 wk"
+    assert edited.json()["current_streak"] == 2
+
+
+def test_milestone_habit_lifecycle_and_range_math(client: TestClient) -> None:
+    """Milestone habits persist config_json, advance daily ranges, cap final units, and roll back."""
+    assert (
+        client.post("/api/habits", json={"name": "Bad Milestone", "habit_type": "milestone"}).status_code
+        == 422
+    )
+    assert (
+        client.post(
+            "/api/habits",
+            json={
+                "name": "Bad Start",
+                "habit_type": "milestone",
+                "total_units": 10,
+                "daily_goal_units": 2,
+                "start_unit": 11,
+            },
+        ).status_code
+        == 422
+    )
+
+    created = client.post(
+        "/api/habits",
+        params={"today": "2026-11-28"},
+        json={
+            "name": "Rust Course",
+            "category": "Growth",
+            "emoji": "🦀",
+            "color": "indigo",
+            "habit_type": "milestone",
+            "unit_label": "Lesson",
+            "total_units": 11,
+            "daily_goal_units": 2,
+            "start_unit": 1,
+        },
+    )
+    assert created.status_code == 201
+    ms = created.json()
+    mid = ms["id"]
+    assert ms["habit_type"] == "milestone"
+    assert ms["unit_label"] == "Lesson"
+    assert ms["total_units"] == 11
+    assert ms["daily_goal_units"] == 2
+    assert ms["start_unit"] == 1
+    assert ms["units_read"] == 0
+    assert ms["milestone_range_label"] == "Lesson 1–2"
+    assert ms["display_badge"] == "L1–2"
+    assert ms["is_finished"] is False
+
+    # Check Day 1 -> units_read=2, view Day 2 -> Lesson 3–4
+    client.post(
+        "/api/logs",
+        json={"habit_id": mid, "completed_date": "2026-11-28", "today": "2026-11-28"},
+    )
+    day1_done = client.get("/api/habits", params={"today": "2026-11-28"}).json()[0]
+    assert day1_done["units_read"] == 2
+    assert day1_done["milestone_range_label"] == "Lesson 1–2"
+
+    day2 = client.get("/api/habits", params={"today": "2026-11-29"}).json()[0]
+    assert day2["milestone_start"] == 3
+    assert day2["milestone_end"] == 4
+    assert day2["milestone_range_label"] == "Lesson 3–4"
+    assert day2["display_badge"] == "L3–4"
+
+    # Uncheck Day 1 -> rolls back to 0/11
+    client.post(
+        "/api/logs",
+        json={"habit_id": mid, "completed_date": "2026-11-28", "today": "2026-11-28"},
+    )
+    rolled = client.get("/api/habits", params={"today": "2026-11-28"}).json()[0]
+    assert rolled["units_read"] == 0
+    assert rolled["milestone_range_label"] == "Lesson 1–2"
+
+    # Custom start_unit near end: start=10 of 11 -> Lesson 10–11; check -> Completed / Done
+    patched = client.patch(
+        f"/api/habits/{mid}",
+        params={"today": "2026-11-28"},
+        json={"start_unit": 10},
+    )
+    assert patched.status_code == 200
+    assert patched.json()["units_read"] == 9
+    assert patched.json()["milestone_range_label"] == "Lesson 10–11"
+    assert patched.json()["display_badge"] == "L10–11"
+
+    client.post(
+        "/api/logs",
+        json={"habit_id": mid, "completed_date": "2026-11-28", "today": "2026-11-28"},
+    )
+    finished = client.get("/api/habits", params={"today": "2026-11-28"}).json()[0]
+    assert finished["units_read"] == 11
+    assert finished["milestone_progress_pct"] == 100
+    assert finished["milestone_range_label"] == "Completed"
+    assert finished["display_badge"] == "Done"
+    assert finished["is_finished"] is True
+
+
+def test_widget_summary_display_badges(client: TestClient) -> None:
+    """GET /api/widget/summary returns generic display_badge and streak_unit for all habit types."""
+    today = "2026-11-28"
+
+    pos_id = client.post("/api/habits", json={"name": "Stretch"}).json()["id"]
+    book_id = client.post(
+        "/api/habits",
+        json={
+            "name": "Atomic Habits",
+            "habit_type": "book",
+            "total_pages": 200,
+            "pages_per_day": 20,
+            "starting_page": 1,
+        },
+    ).json()["id"]
+    sched_id = client.post(
+        "/api/habits",
+        json={
+            "name": "Gym",
+            "habit_type": "scheduled",
+            "target_per_week": 4,
+        },
+    ).json()["id"]
+    ms_id = client.post(
+        "/api/habits",
+        json={
+            "name": "System Design",
+            "habit_type": "milestone",
+            "unit_label": "Module",
+            "total_units": 12,
+            "daily_goal_units": 2,
+            "start_unit": 7,
+        },
+    ).json()["id"]
+
+    # Log Gym once this week (2026-11-27 Fri)
+    client.post(
+        "/api/logs",
+        json={"habit_id": sched_id, "completed_date": "2026-11-27", "today": today},
+    )
+
+    resp = client.get("/api/widget/summary", params={"today": today})
+    assert resp.status_code == 200
+    assert resp.headers.get("cache-control") == "no-store, no-cache, must-revalidate"
+    by_id = {h["id"]: h for h in resp.json()["habits"]}
+
+    assert by_id[pos_id]["display_badge"] is None
+    assert by_id[pos_id]["streak_unit"] == "days"
+
+    assert by_id[book_id]["display_badge"] == "p. 1–20"
+    assert by_id[book_id]["streak_unit"] == "days"
+
+    assert by_id[sched_id]["display_badge"] == "1/4 wk"
+    assert by_id[sched_id]["streak_unit"] == "weeks"
+
+    assert by_id[ms_id]["display_badge"] == "M7–8"
+    assert by_id[ms_id]["streak_unit"] == "days"

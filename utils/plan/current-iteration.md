@@ -1,29 +1,25 @@
-# Iteration Plan: `iter-2026-12-25-15` (M6 / I15 — Remove Time/Pomodoro & Add `book` Reading Habit Type)
+# Iteration Plan: `iter-2026-12-25-16` (M7 / I16 — `scheduled` + `milestone` + Generic Widget `display_badge`)
+
+*(Note: Follows committed `f6e3f2e`, which was `I15` — Time/Pomodoro removal & `book`.)*
 
 ## Goal
-Completely remove all `focus_timer`, `limit`, Time-Evolution, and Pomodoro features across `backend/`, `frontend/`, `mobile/`, and `tests/`, and introduce a clean, deterministic **`book` (Reading Tracker)** habit type with automatic daily page-range calculation (`p. 41–60`, final-page cap, `Finished`, custom starting page, uncheck rollback) across the web app, API, and Scriptable 2-column Large widget.
+Add **`scheduled`** (frequency-based `X×/week` with week-based streak that never punishes rest days) and **`milestone`** (course/study progress reusing the `book` deterministic range engine) plus a generic **`display_badge`** field on `GET /api/widget/summary` consumed by `mobile/scriptable/habit-widget.js`.
 
-## Product & Schema Design (`ADR-023`)
-- **Allowed `habit_type` values:** `Literal["positive", "book"]`. Removed `focus_timer` and `limit` are rejected with HTTP `422`.
-- **SQLite migration (`backend/database.py`, zero data loss):**
-  - Idempotent `ALTER TABLE habits ADD COLUMN ...` for:
-    - `total_pages INTEGER`
-    - `pages_per_day INTEGER`
-    - `starting_page INTEGER NOT NULL DEFAULT 1`
-  - Fresh schemas create only `habits`, `categories`, and `completions`. Existing legacy tables/columns on deployed DBs are ignored safely (no destructive `DROP TABLE` or wipe of `positive` habits/logs).
-- **Deterministic page-range math (`compute_book_progress` in `backend/models.py`):**
-  - `base_read = starting_page - 1`
-  - `completed_before_today = count(d in completed_dates where d < today_key)`
-  - `completed_total = count(completed_dates)`
-  - `pages_read = min(total_pages, base_read + completed_total * pages_per_day)`
-  - `is_finished = pages_read >= total_pages`
-  - `book_progress_pct = min(100, round((pages_read / total_pages) * 100))`
-  - `raw_start = base_read + completed_before_today * pages_per_day + 1`
-  - If `raw_start > total_pages`: `book_start_page = None`, `book_end_page = None`, `book_range_label = "Finished"`
-  - Else: `book_start_page = raw_start`, `book_end_page = min(total_pages, raw_start + pages_per_day - 1)`; `book_range_label = "Finished"` if `is_finished` else (`f"p. {start}"` if `start == end` else `f"p. {start}–{end}"`).
-
-## Scoped Execution
-1. **`fullstack-engineer`:** `backend/database.py`, `backend/models.py`, `backend/main.py`, `tests/test_api.py`, `tests/test_streaks.py`.
-2. **`ui-design-architect`:** Delete `frontend/js/pomodoro.js` & `frontend/js/mini_window.js`; clean/update `frontend/index.html`, `frontend/styles.css`, `frontend/js/{api,state,charts,main}.js`, `frontend/js/ui/{modal,matrix}.js`, `mobile/scriptable/habit-widget.js`.
-3. **`orchestrator-agent`:** Update `GEMINI.md`, `README.md`, `utils/memory/decisions.md` (`ADR-023`), `utils/memory/known-issues.md`, `utils/plan/`.
-4. **`independent-critic-verifier`:** Syntax checks, grep zero-leftover check, `verify-iteration.sh`, `docker compose up -d --build`, live HTTPS probes (`/api/health`, `/api/widget/summary`, `/`), and adversarial diff review.
+## Scoped Changes
+1. **`fullstack-engineer` (`backend/database.py`, `backend/models.py`, `backend/main.py`, `tests/test_api.py`, `tests/test_streaks.py`):**
+   - Add nullable `config_json TEXT` column to `habits` via idempotent `ALTER TABLE` (zero destructive wipe).
+   - Set `HabitType = Literal["positive", "book", "scheduled", "milestone"]`.
+   - Extract shared `compute_progress_range(...)` in `backend/models.py` used by both `book` and `milestone`.
+   - Add `calculate_scheduled_streaks(completed_dates, ref_date, weekly_target)` in `backend/models.py` (Monday-anchored ISO weeks; current week grace period if not yet met; rest days don't break streak).
+   - Extend `HabitCreate`, `HabitUpdate`, `HabitResponse`:
+     - `scheduled`: uses `target_per_week` (`1..7`, HTTP `422` for `0` / `8`); returns `week_completed`, `week_target`, `display_badge` (`"3/4 wk"`), and weekly streak in `current_streak` / `best_streak` (with `streak_unit: "days" | "weeks"`).
+     - `milestone`: accepts `unit_label` (1..24 chars, default `"Lesson"`), `total_units` (1..50000), `daily_goal_units` (1..10000), `start_unit` (1..total_units, default `1`); persisted cleanly in `config_json`; returns `unit_label`, `total_units`, `daily_goal_units`, `start_unit`, `units_read`, `milestone_start`, `milestone_end`, `milestone_range_label`, `milestone_progress_pct`, `is_finished`, `display_badge` (`"L7–8"` / `"Done"`).
+   - Add `display_badge: str | None = None` to `WidgetHabitItem` (`GET /api/widget/summary`).
+   - Add unit & API tests for `scheduled`, `milestone`, validation (`weekly_target` `0`/`8` -> `422`), rollback, and widget `display_badge`.
+2. **`ui-design-architect` (`frontend/index.html`, `frontend/js/ui/modal.js`, `frontend/js/ui/matrix.js`, `frontend/js/main.js`, `mobile/scriptable/habit-widget.js`):**
+   - Modal: Add `Scheduled (X×/week)` and `Milestone (Course / Units)` options to `#habitTypeInput`, plus `#milestoneFieldsGroup` (`Unit Label`, `Total Units`, `Goal / Day`, `Start Unit` — all `16px` mobile-safe, `autocomplete="off"`).
+   - Matrix (desktop table & phone `#habitMobileCards` Week/Month):
+     - `scheduled`: show compact **`3/4 this week`** badge and **`Xw`** streak pill (emerald when week quota met).
+     - `milestone`: show compact **`Lesson 7–8`** / **`Completed`** pill and **`12 / 24 (50%)`** progress subtitle, patched in place on optimistic toggle & refresh.
+   - Scriptable widget (`mobile/scriptable/habit-widget.js`): read generic `habit.display_badge || habit.book_range_label` cleanly in Large 2-col cards and Medium rows (zero per-type branching bloat, strict JSC safety).
+3. **`independent-critic-verifier`:** Syntax checks, Node VM widget smoke test, Docker rebuild, live Tailscale HTTPS probes, `verify-iteration.sh`, and adversarial diff review.

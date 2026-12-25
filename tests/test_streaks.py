@@ -7,8 +7,11 @@ from datetime import date
 import pytest
 
 from backend.models import (
+    calculate_scheduled_streaks,
     calculate_streaks,
     compute_book_progress,
+    compute_progress_range,
+    format_milestone_badge,
     get_month_dates,
     get_week_dates,
     parse_local_date,
@@ -184,3 +187,96 @@ def test_compute_book_progress_edge_cases() -> None:
     future_ignored = compute_book_progress({"2026-11-29"}, "2026-11-28", 295, 20, starting_page=1)
     assert future_ignored.pages_read == 0
     assert future_ignored.book_range_label == "p. 1–20"
+
+
+def test_calculate_scheduled_streaks_rest_days_and_grace() -> None:
+    """Scheduled weekly streaks ignore rest days, honor current-week grace, and deduplicate dates."""
+    # Empty set -> 0 / 0
+    assert calculate_scheduled_streaks([], date(2026, 11, 25), weekly_target=3).current == 0
+    assert calculate_scheduled_streaks([], date(2026, 11, 25), weekly_target=3).best == 0
+
+    # Week of 2026-11-09 (3 logs), 2026-11-16 (3 logs), current week 2026-11-23 (only 1 log on Wed 25th).
+    # Grace period keeps current streak = 2 because prior 2 weeks met target=3.
+    dates = [
+        "2026-11-09",
+        "2026-11-11",
+        "2026-11-13",
+        "2026-11-13",  # duplicate should not double count
+        "2026-11-16",
+        "2026-11-18",
+        "2026-11-20",
+        "2026-11-25",
+    ]
+    grace = calculate_scheduled_streaks(dates, date(2026, 11, 25), weekly_target=3)
+    assert grace.current == 2
+    assert grace.best == 2
+
+    # Meeting current week's quota bumps current & best to 3.
+    dates_met = dates + ["2026-11-23", "2026-11-24"]
+    met = calculate_scheduled_streaks(dates_met, date(2026, 11, 25), weekly_target=3)
+    assert met.current == 3
+    assert met.best == 3
+
+    # Missed prior week resets current to 0 (even with logs in current week not yet meeting quota), keeps best.
+    broken_dates = [
+        "2026-11-02",
+        "2026-11-04",
+        "2026-11-06",
+        "2026-11-09",
+        "2026-11-11",
+        "2026-11-13",
+        # 2026-11-16 week missed (only 1 log)
+        "2026-11-17",
+        # current week 2026-11-23 only 1 log
+        "2026-11-24",
+    ]
+    broken = calculate_scheduled_streaks(broken_dates, date(2026, 11, 25), weekly_target=3)
+    assert broken.current == 0
+    assert broken.best == 2
+
+
+def test_compute_progress_range_milestone_edge_cases() -> None:
+    """Milestone range math uses shared compute_progress_range with custom prefix and finished label."""
+    # Day 1 unchecked: Lesson 1–2, 0/11
+    d1 = compute_progress_range(
+        set(),
+        "2026-11-28",
+        total_units=11,
+        daily_goal_units=2,
+        start_unit=1,
+        finished_label="Completed",
+        range_prefix="Lesson",
+    )
+    assert d1.pages_read == 0
+    assert d1.book_range_label == "Lesson 1–2"
+    assert d1.is_finished is False
+    assert format_milestone_badge("Lesson", d1.book_start_page, d1.book_end_page, d1.is_finished) == "L1–2"
+
+    # Single final unit: start=11, total=11 -> "Lesson 11" and badge "L11"
+    single = compute_progress_range(
+        set(),
+        "2026-11-28",
+        total_units=11,
+        daily_goal_units=2,
+        start_unit=11,
+        finished_label="Completed",
+        range_prefix="Lesson",
+    )
+    assert single.book_range_label == "Lesson 11"
+    assert format_milestone_badge("Lesson", single.book_start_page, single.book_end_page, single.is_finished) == "L11"
+
+    # Completed final unit -> "Completed" and badge "Done"
+    done = compute_progress_range(
+        {"2026-11-28"},
+        "2026-11-28",
+        total_units=11,
+        daily_goal_units=2,
+        start_unit=10,
+        finished_label="Completed",
+        range_prefix="Lesson",
+    )
+    assert done.pages_read == 11
+    assert done.book_progress_pct == 100
+    assert done.book_range_label == "Completed"
+    assert done.is_finished is True
+    assert format_milestone_badge("Lesson", done.book_start_page, done.book_end_page, done.is_finished) == "Done"

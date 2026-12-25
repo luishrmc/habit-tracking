@@ -47,11 +47,24 @@ function getBookBadgeClasses(isFinished) {
         : 'bg-brand-500/10 text-brand-600 dark:text-brand-400';
 }
 
+function getScheduledBadgeClasses(quotaMet) {
+    return quotaMet
+        ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400'
+        : 'bg-sky-500/10 text-sky-600 dark:text-sky-400';
+}
+
 function formatBookProgressText(habit) {
     const pagesRead = habit.pages_read ?? 0;
     const totalPages = habit.total_pages ?? 0;
     const progressPct = habit.book_progress_pct ?? 0;
     return `${pagesRead} / ${totalPages} p. (${progressPct}%)`;
+}
+
+function formatMilestoneProgressText(habit) {
+    const unitsRead = habit.units_read ?? 0;
+    const totalUnits = habit.total_units ?? 0;
+    const progressPct = habit.milestone_progress_pct ?? 0;
+    return `${unitsRead} / ${totalUnits} (${progressPct}%)`;
 }
 
 function computeHabitViewModel(habit, periodDays, isMonth) {
@@ -68,10 +81,23 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         : weeklyTarget;
     const goalPct = target > 0 ? Math.min(100, Math.round((periodCompletedCount / target) * 100)) : 0;
 
+    const streakSuffix = habit.streak_unit === 'weeks' ? 'w' : 'd';
+
     const isBook = habit.habit_type === 'book';
     const isFinished = isBook && Boolean(habit.is_finished);
     const bookRangeLabel = isBook ? (habit.book_range_label || '') : '';
     const bookProgressText = isBook && habit.total_pages ? formatBookProgressText(habit) : '';
+
+    const isScheduled = habit.habit_type === 'scheduled';
+    const weekCompleted = habit.week_completed ?? 0;
+    const weekTarget = habit.week_target ?? weeklyTarget;
+    const scheduledQuotaMet = isScheduled && weekCompleted >= weekTarget;
+    const scheduledBadgeText = isScheduled ? `${weekCompleted}/${weekTarget} this week` : '';
+
+    const isMilestone = habit.habit_type === 'milestone';
+    const milestoneFinished = isMilestone && Boolean(habit.is_finished);
+    const milestoneRangeLabel = isMilestone ? (habit.milestone_range_label || '') : '';
+    const milestoneProgressText = isMilestone && habit.total_units ? formatMilestoneProgressText(habit) : '';
 
     const goalTextClass = periodCompletedCount >= target
         ? 'text-emerald-500'
@@ -87,10 +113,18 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         goalLabelText: `${periodCompletedCount}/${target}`,
         goalTextClass,
         goalFillClass,
+        streakSuffix,
         isBook,
         isFinished,
         bookRangeLabel,
-        bookProgressText
+        bookProgressText,
+        isScheduled,
+        scheduledQuotaMet,
+        scheduledBadgeText,
+        isMilestone,
+        milestoneFinished,
+        milestoneRangeLabel,
+        milestoneProgressText
     };
 }
 
@@ -146,6 +180,8 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
     const safeCategory = escapeHtml(habit.category);
     const safeEmoji = escapeHtml(habit.emoji);
     const safeBookRange = escapeHtml(vm.bookRangeLabel);
+    const safeScheduledBadge = escapeHtml(vm.scheduledBadgeText);
+    const safeMilestoneRange = escapeHtml(vm.milestoneRangeLabel);
 
     const streakClasses = habit.current_streak > 0
         ? 'bg-amber-500/15 text-amber-500'
@@ -210,15 +246,18 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth) {
                         <div class="flex flex-wrap items-center gap-1 mt-0.5">
                             <span class="text-[10px] font-medium px-1.5 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
                             ${vm.isBook && safeBookRange ? `<span data-mobile-book-range="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
-                            <span data-mobile-best-streak="${habit.id}" class="text-[10px] text-slate-400">Best: ${habit.best_streak}d</span>
+                            ${vm.isScheduled && safeScheduledBadge ? `<span data-mobile-scheduled-badge="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${safeScheduledBadge}</span>` : ''}
+                            ${vm.isMilestone && safeMilestoneRange ? `<span data-mobile-milestone-range="${habit.id}" class="text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
+                            <span data-mobile-best-streak="${habit.id}" class="text-[10px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
                         </div>
                         ${vm.isBook && vm.bookProgressText ? `<div data-mobile-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
+                        ${vm.isMilestone && vm.milestoneProgressText ? `<div data-mobile-milestone-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.milestoneProgressText)}</div>` : ''}
                     </div>
                 </div>
                 <div class="shrink-0 flex items-center gap-1.5">
                     <div data-mobile-streak-pill="${habit.id}" class="inline-flex items-center gap-1 px-2 py-1 rounded-xl text-xs font-bold ${streakClasses}">
                         <i data-lucide="flame" class="w-3.5 h-3.5 ${habit.current_streak > 0 ? 'fill-amber-500' : ''}"></i>
-                        <span>${habit.current_streak}d</span>
+                        <span>${habit.current_streak}${vm.streakSuffix}</span>
                     </div>
                     <button
                         type="button"
@@ -296,6 +335,24 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
                 bookProgressEl.textContent = vm.bookProgressText;
             }
         }
+        if (vm.isScheduled) {
+            const scheduledBadgeEl = card.querySelector(`[data-mobile-scheduled-badge="${habit.id}"]`);
+            if (scheduledBadgeEl) {
+                scheduledBadgeEl.textContent = vm.scheduledBadgeText;
+                scheduledBadgeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}`;
+            }
+        }
+        if (vm.isMilestone) {
+            const milestoneRangeEl = card.querySelector(`[data-mobile-milestone-range="${habit.id}"]`);
+            if (milestoneRangeEl) {
+                milestoneRangeEl.textContent = vm.milestoneRangeLabel;
+                milestoneRangeEl.className = `text-[10px] font-semibold px-1.5 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}`;
+            }
+            const milestoneProgressEl = card.querySelector(`[data-mobile-milestone-progress="${habit.id}"]`);
+            if (milestoneProgressEl) {
+                milestoneProgressEl.textContent = vm.milestoneProgressText;
+            }
+        }
 
         const streakPill = card.querySelector(`[data-mobile-streak-pill="${habit.id}"]`);
         if (streakPill) {
@@ -306,13 +363,13 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             }
             const streakSpan = streakPill.querySelector('span');
             if (streakSpan) {
-                streakSpan.textContent = `${habit.current_streak}d`;
+                streakSpan.textContent = `${habit.current_streak}${vm.streakSuffix}`;
             }
         }
 
         const bestStreakEl = card.querySelector(`[data-mobile-best-streak="${habit.id}"]`);
         if (bestStreakEl) {
-            bestStreakEl.textContent = `Best: ${habit.best_streak}d`;
+            bestStreakEl.textContent = `Best: ${habit.best_streak}${vm.streakSuffix}`;
         }
 
         periodDays.forEach((d, dayIdx) => {
@@ -399,6 +456,24 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
                 bookProgressEl.textContent = vm.bookProgressText;
             }
         }
+        if (vm.isScheduled) {
+            const scheduledBadgeEl = row.querySelector(`[data-scheduled-badge="${habit.id}"]`);
+            if (scheduledBadgeEl) {
+                scheduledBadgeEl.textContent = vm.scheduledBadgeText;
+                scheduledBadgeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}`;
+            }
+        }
+        if (vm.isMilestone) {
+            const milestoneRangeEl = row.querySelector(`[data-milestone-range="${habit.id}"]`);
+            if (milestoneRangeEl) {
+                milestoneRangeEl.textContent = vm.milestoneRangeLabel;
+                milestoneRangeEl.className = `text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}`;
+            }
+            const milestoneProgressEl = row.querySelector(`[data-milestone-progress="${habit.id}"]`);
+            if (milestoneProgressEl) {
+                milestoneProgressEl.textContent = vm.milestoneProgressText;
+            }
+        }
 
         const streakPill = row.querySelector(`[data-streak-pill="${habit.id}"]`);
         if (streakPill) {
@@ -409,13 +484,13 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             }
             const streakSpan = streakPill.querySelector('span');
             if (streakSpan) {
-                streakSpan.textContent = `${habit.current_streak}d`;
+                streakSpan.textContent = `${habit.current_streak}${vm.streakSuffix}`;
             }
         }
 
         const bestStreakEl = row.querySelector(`[data-best-streak="${habit.id}"]`);
         if (bestStreakEl) {
-            bestStreakEl.textContent = `Best: ${habit.best_streak}d`;
+            bestStreakEl.textContent = `Best: ${habit.best_streak}${vm.streakSuffix}`;
         }
 
         periodDays.forEach(d => {
@@ -526,6 +601,8 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
         const safeCategory = escapeHtml(habit.category);
         const safeEmoji = escapeHtml(habit.emoji);
         const safeBookRange = escapeHtml(vm.bookRangeLabel);
+        const safeScheduledBadge = escapeHtml(vm.scheduledBadgeText);
+        const safeMilestoneRange = escapeHtml(vm.milestoneRangeLabel);
 
         const cellPad = isMonth ? 'py-2.5 px-0.5 text-center' : 'py-2.5 px-1.5 sm:py-3 sm:px-2 text-center';
         const btnSize = isMonth ? 'w-7 h-7 rounded-lg' : 'w-9 h-9 rounded-xl';
@@ -566,9 +643,12 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                             <div class="flex flex-wrap items-center gap-1 sm:gap-2 mt-0.5">
                                 <span class="text-[10px] sm:text-[11px] font-medium px-1.5 sm:px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400">${safeCategory}</span>
                                 ${vm.isBook && safeBookRange ? `<span data-book-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.isFinished)}">${safeBookRange}</span>` : ''}
-                                <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}d</span>
+                                ${vm.isScheduled && safeScheduledBadge ? `<span data-scheduled-badge="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${safeScheduledBadge}</span>` : ''}
+                                ${vm.isMilestone && safeMilestoneRange ? `<span data-milestone-range="${habit.id}" class="text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md ${getBookBadgeClasses(vm.milestoneFinished)}">${safeMilestoneRange}</span>` : ''}
+                                <span data-best-streak="${habit.id}" class="text-[10px] sm:text-[11px] text-slate-400">Best: ${habit.best_streak}${vm.streakSuffix}</span>
                             </div>
                             ${vm.isBook && vm.bookProgressText ? `<div data-book-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.bookProgressText)}</div>` : ''}
+                            ${vm.isMilestone && vm.milestoneProgressText ? `<div data-milestone-progress="${habit.id}" class="text-[10px] text-slate-400 mt-0.5 tabular-nums">${escapeHtml(vm.milestoneProgressText)}</div>` : ''}
                         </div>
                     </div>
                 </td>
@@ -587,7 +667,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                 <td class="py-3.5 px-3 text-center">
                     <div data-streak-pill="${habit.id}" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl text-xs font-bold ${habit.current_streak > 0 ? 'bg-amber-500/15 text-amber-500' : 'bg-slate-100 dark:bg-slate-800 text-slate-400'}">
                         <i data-lucide="flame" class="w-3.5 h-3.5 ${habit.current_streak > 0 ? 'fill-amber-500' : ''}"></i>
-                        <span>${habit.current_streak}d</span>
+                        <span>${habit.current_streak}${vm.streakSuffix}</span>
                     </div>
                 </td>
                 <td class="py-3.5 pr-4 pl-2 text-right">

@@ -189,10 +189,9 @@ function addHabitRow(parent, habit, isSmall) {
 
   row.addSpacer(isSmall ? 3 : 5);
 
-  const isBook = habit.habit_type === "book" && Boolean(habit.book_range_label);
-  const rangeText = isBook ? String(habit.book_range_label) : "";
-  const displayName = !isSmall && isBook
-    ? truncateText(habit.name, 14) + " · " + rangeText
+  const badgeLabel = String(habit.display_badge || habit.book_range_label || "").trim();
+  const displayName = !isSmall && badgeLabel
+    ? truncateText(habit.name, 14) + " · " + badgeLabel
     : truncateText(habit.name, isSmall ? 14 : 24);
   const name = row.addText(displayName);
   name.font = Font.mediumSystemFont(nameSize);
@@ -202,8 +201,9 @@ function addHabitRow(parent, habit, isSmall) {
   row.addSpacer();
 
   const streak = Number(habit.current_streak) || 0;
+  const streakSuffix = habit.streak_unit === "weeks" ? "w" : "d";
   if (streak > 0) {
-    const streakLabel = row.addText(String(streak) + "d");
+    const streakLabel = row.addText(String(streak) + streakSuffix);
     streakLabel.font = Font.semiboldSystemFont(streakSize);
     streakLabel.textColor = habit.completed_today ? THEME.emerald : THEME.accent;
   }
@@ -231,10 +231,11 @@ function addHabitGridCard(parent, habit, cardWidth, cardHeight) {
   card.addSpacer(4);
 
   const streak = Number(habit.current_streak) || 0;
-  const isBook = habit.habit_type === "book" && Boolean(habit.book_range_label);
+  const streakSuffix = habit.streak_unit === "weeks" ? "w" : "d";
+  const badgeLabel = String(habit.display_badge || habit.book_range_label || "").trim();
   const maxNameLen = streak > 0 ? 12 : 15;
 
-  if (isBook) {
+  if (badgeLabel) {
     const textStack = card.addStack();
     textStack.layoutVertically();
     textStack.spacing = 1;
@@ -244,7 +245,7 @@ function addHabitGridCard(parent, habit, cardWidth, cardHeight) {
     name.textColor = habit.completed_today ? THEME.muted : THEME.text;
     name.lineLimit = 1;
 
-    const sub = textStack.addText(String(habit.book_range_label));
+    const sub = textStack.addText(badgeLabel);
     sub.font = Font.semiboldSystemFont(9);
     sub.textColor = habit.is_finished ? THEME.emerald : THEME.accent;
     sub.lineLimit = 1;
@@ -258,7 +259,7 @@ function addHabitGridCard(parent, habit, cardWidth, cardHeight) {
   card.addSpacer();
 
   if (streak > 0) {
-    const streakLabel = card.addText(String(streak) + "d");
+    const streakLabel = card.addText(String(streak) + streakSuffix);
     streakLabel.font = Font.semiboldSystemFont(10);
     streakLabel.textColor = habit.completed_today ? THEME.emerald : THEME.accent;
     streakLabel.lineLimit = 1;

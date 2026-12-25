@@ -307,6 +307,10 @@ async function handleSaveHabit(event) {
     const totalPagesInput = document.getElementById('habitTotalPagesInput');
     const pagesPerDayInput = document.getElementById('habitPagesPerDayInput');
     const startingPageInput = document.getElementById('habitStartingPageInput');
+    const unitLabelInput = document.getElementById('habitUnitLabelInput');
+    const totalUnitsInput = document.getElementById('habitTotalUnitsInput');
+    const dailyGoalUnitsInput = document.getElementById('habitDailyGoalUnitsInput');
+    const startUnitInput = document.getElementById('habitStartUnitInput');
     const name = nameInput.value.trim();
     if (!name) return;
 
@@ -338,6 +342,27 @@ async function handleSaveHabit(event) {
         payload.total_pages = totalPages;
         payload.pages_per_day = pagesPerDay;
         payload.starting_page = startingPage;
+    } else if (habitType === 'milestone') {
+        const unitLabel = (unitLabelInput ? unitLabelInput.value : '').trim() || 'Lesson';
+        const totalUnits = parseInt(totalUnitsInput ? totalUnitsInput.value : '', 10);
+        const dailyGoalUnits = parseInt(dailyGoalUnitsInput ? dailyGoalUnitsInput.value : '', 10);
+        const startUnit = parseInt(startUnitInput ? startUnitInput.value : '1', 10) || 1;
+        if (!Number.isFinite(totalUnits) || totalUnits < 1) {
+            showToast('Total units must be at least 1.', 'amber');
+            return;
+        }
+        if (!Number.isFinite(dailyGoalUnits) || dailyGoalUnits < 1) {
+            showToast('Daily goal units must be at least 1.', 'amber');
+            return;
+        }
+        if (startUnit < 1 || startUnit > totalUnits) {
+            showToast('Start unit must be between 1 and total units.', 'amber');
+            return;
+        }
+        payload.unit_label = unitLabel;
+        payload.total_units = totalUnits;
+        payload.daily_goal_units = dailyGoalUnits;
+        payload.start_unit = startUnit;
     }
 
     try {

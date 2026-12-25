@@ -1,26 +1,26 @@
 {
-  "iteration_id": "iter-2026-12-25-15",
-  "goal": "M6/I15: Remove focus_timer/limit/Pomodoro features and add deterministic book reading habit type across backend, frontend, widget, and tests",
+  "iteration_id": "iter-2026-12-25-16",
+  "goal": "M7/I16: Add scheduled (X/week) and milestone (course/unit progress) habit types plus generic display_badge on widget summary",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-15",
+      "iteration_id": "iter-2026-12-25-16",
       "status": "completed",
-      "summary": "Surveyed full Time/Pomodoro footprint, drafted ADR-023 and deterministic book page-range math contract in utils/plan/current-iteration.md."
+      "summary": "Recorded M7 (I16-I18) roadmap in milestones.md, drafted ADR-024 (config_json + generic display_badge), and scoped I16 contract in current-iteration.md."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-15",
+      "iteration_id": "iter-2026-12-25-16",
       "status": "completed",
-      "summary": "Deleted pomodoro.js and mini_window.js; removed all Time/Pomodoro UI, CSS, API, state, and chart code; added book habit modal inputs, unified matrix/mobile card badges & in-place patching (p. X–Y / Finished + pages progress), and Scriptable widget book subtitles. All node --check, 0-leftover grep, and widget smoke tests passed."
+      "summary": "Added scheduled and milestone options to #habitTypeInput, #milestoneFieldsGroup, and 1-2 day/wk targets in modal; updated modal.js and main.js state/payload handling; added weekly quota badge, milestone range/progress, and streak_unit ('w'/'d') rendering + in-place patching in matrix.js; generalized Scriptable widget to display_badge + streak_unit. Syntax checks and Large grid Node VM smoke test passed."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-25-15",
+      "iteration_id": "iter-2026-12-25-16",
       "status": "completed",
-      "summary": "Removed limit/focus_timer/Pomodoro/domain_usage/focus_logs/habit_target_history from backend/ and tests/, added book habit schema migration (total_pages, pages_per_day, starting_page), deterministic compute_book_progress math, widget book fields, and book/removal tests. 34/34 pytest passed."
+      "summary": "Added idempotent config_json column, scheduled (weekly quota + grace-period streak) and milestone (shared compute_progress_range + format_milestone_badge) habit types, generic display_badge/streak_unit on HabitResponse & WidgetHabitItem, and 5 new unit/API tests. .venv/bin/pytest -v: 39 passed, 0 failed."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-15",
+      "iteration_id": "iter-2026-12-25-16",
       "status": "completed",
-      "summary": "APPROVE: 0 leftover grep matches; deleted pomodoro.js/mini_window.js confirmed; data-safe migration & legacy filtering verified; compute_book_progress edge cases verified; frontend Rate|Streaks tabs, #bookFieldsGroup 16px mobile-safe inputs, unified toggle-date & in-place book patching verified; Scriptable widget JSC safety verified; all node --check, docker compose rebuild, live Tailscale HTTPS probes, and 34/34 pytest passed."
+      "summary": "APPROVE: Verified DB migration (config_json only, 0 DROP TABLE), shared compute_progress_range, Monday-anchored scheduled streaks with grace period, target_per_week 1..7, widget display_badge/streak_unit + no-store headers, JSC safety (0 unsafe matches), 16px autocomplete=off modal inputs, matrix.js in-place patching, 0 Pomodoro/Time leftovers, pytest 39 passed, Docker rebuild, and live Tailscale HTTPS probes."
     }
   }
 }
