@@ -61,6 +61,21 @@ CREATE TABLE IF NOT EXISTS habit_log_meta (
 
 CREATE INDEX IF NOT EXISTS idx_habit_log_meta_habit_date
     ON habit_log_meta(habit_id, log_date);
+
+CREATE TABLE IF NOT EXISTS medal_history (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    habit_id INTEGER,
+    habit_name TEXT NOT NULL,
+    habit_emoji TEXT,
+    habit_type TEXT NOT NULL,
+    theme TEXT NOT NULL,
+    tier_id TEXT NOT NULL,
+    material TEXT NOT NULL,
+    threshold INTEGER NOT NULL,
+    first_unlocked_at TEXT NOT NULL,
+    times_earned INTEGER NOT NULL DEFAULT 1,
+    UNIQUE(habit_id, tier_id)
+);
 """
 
 HABIT_MIGRATION_COLUMNS: tuple[tuple[str, str], ...] = (

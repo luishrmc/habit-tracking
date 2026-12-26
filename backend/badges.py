@@ -43,6 +43,128 @@ TIER_LADDER: tuple[TierSpec, ...] = (
 TIER_BY_ID: dict[str, TierSpec] = {tier.tier_id: tier for tier in TIER_LADDER}
 TIER_INDEX: dict[str, int] = {tier.tier_id: idx for idx, tier in enumerate(TIER_LADDER)}
 
+COMEBACK_TIER_ID = "comeback"
+COMEBACK_MATERIAL = "Comeback"
+COMEBACK_LABEL = "Comeback"
+COMEBACK_THRESHOLD = 3
+
+
+def tier_rank_for_id(tier_id: str) -> int:
+    """Return descending sort rank: permanent (8) highest -> spark (1) lowest, comeback (0)."""
+    if tier_id in TIER_INDEX:
+        return TIER_INDEX[tier_id] + 1
+    if tier_id == COMEBACK_TIER_ID:
+        return 0
+    return -1
+
+
+def tier_label_for_id(tier_id: str) -> str:
+    """Return the human-readable label for an automaticity tier ID or comeback pin."""
+    if tier_id == COMEBACK_TIER_ID:
+        return COMEBACK_LABEL
+    spec = TIER_BY_ID.get(tier_id)
+    if spec is not None:
+        return spec.label
+    return tier_id.title()
+
+
+def qualifying_tiers_for_badge(badge: EvaluatedBadge) -> list[TierSpec]:
+    """Return all automaticity tiers up to and including best_tier_id and tier_id."""
+    max_idx = -1
+    for tid in (badge.best_tier_id, badge.tier_id):
+        if tid and tid in TIER_INDEX:
+            max_idx = max(max_idx, TIER_INDEX[tid])
+    if max_idx < 0:
+        return []
+    return list(TIER_LADDER[: max_idx + 1])
+
+
+def compute_tier_earned_cycles(
+    *,
+    habit_type: str,
+    tier_id: str,
+    threshold: int,
+    completed_dates: Iterable[str],
+    ref_date: date,
+    rest_dates: Iterable[str] | None = None,
+    slip_dates: Iterable[str] | None = None,
+    start_date_str: str | None = None,
+) -> int:
+    """Deterministically count how many distinct earned cycles qualified for tier_id."""
+    if habit_type == "scheduled":
+        return 1
+
+    rest_set = _parse_dates_le(rest_dates, ref_date)
+
+    if habit_type == "clean_streak":
+        slip_set = _parse_dates_le(slip_dates, ref_date)
+        try:
+            start = parse_local_date(start_date_str) if start_date_str else ref_date
+        except ValueError:
+            start = ref_date
+        if start > ref_date:
+            return 1
+        runs: list[int] = []
+        running = 0
+        had_prior_slip = False
+        comebacks = 0
+        cursor = start
+        while cursor <= ref_date:
+            if cursor in rest_set:
+                pass
+            elif cursor in slip_set:
+                if running > 0:
+                    runs.append(running)
+                    if had_prior_slip and running >= COMEBACK_THRESHOLD:
+                        comebacks += 1
+                running = 0
+                had_prior_slip = True
+            else:
+                running += 1
+            cursor += timedelta(days=1)
+        if running > 0:
+            runs.append(running)
+            if had_prior_slip and running >= COMEBACK_THRESHOLD:
+                comebacks += 1
+        if tier_id == COMEBACK_TIER_ID:
+            return max(1, comebacks)
+        return max(1, sum(1 for length in runs if length >= threshold))
+
+    comp_set = _parse_dates_le(completed_dates, ref_date)
+    if not comp_set:
+        return 1
+
+    sorted_comp = sorted(comp_set)
+    runs_with_gaps: list[tuple[int, int]] = []
+    run_len = 1
+    prior_gap = 0
+    for idx in range(1, len(sorted_comp)):
+        prev_day = sorted_comp[idx - 1]
+        cur_day = sorted_comp[idx]
+        gap = 0
+        probe = prev_day + timedelta(days=1)
+        while probe < cur_day:
+            if probe not in rest_set:
+                gap += 1
+            probe += timedelta(days=1)
+        if gap == 0:
+            run_len += 1
+        else:
+            runs_with_gaps.append((prior_gap, run_len))
+            prior_gap = gap
+            run_len = 1
+    runs_with_gaps.append((prior_gap, run_len))
+
+    if tier_id == COMEBACK_TIER_ID:
+        comebacks = sum(
+            1
+            for gap_before, length in runs_with_gaps
+            if gap_before >= 3 and length >= COMEBACK_THRESHOLD
+        )
+        return max(1, comebacks)
+
+    return max(1, sum(1 for _gap, length in runs_with_gaps if length >= threshold))
+
 _THEME_RULES: tuple[tuple[BadgeTheme, tuple[str, ...], tuple[str, ...]], ...] = (
     (
         "read",

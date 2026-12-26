@@ -366,3 +366,117 @@ def test_api_badges_and_widget_summary_contract(client: TestClient) -> None:
     assert len(wdata["habits"]) == 5
     for item in wdata["habits"]:
         assert len(item) == 13
+
+
+def test_medal_history_idempotent_across_repeated_reads(client: TestClient) -> None:
+    """Repeated GET /api/badges calls preserve first_unlocked_at and never inflate times_earned."""
+    first_day = "2026-11-28"
+    later_day = "2026-11-29"
+    hid = client.post(
+        "/api/habits",
+        params={"today": first_day},
+        json={"name": "Morning Run", "category": "Health", "emoji": "🏃", "color": "emerald"},
+    ).json()["id"]
+
+    # Build a 7-day streak ending 2026-11-28 -> spark (3) and seed (7).
+    for d_str in _date_range(date(2026, 11, 28), 7):
+        assert (
+            client.post(
+                "/api/logs",
+                json={"habit_id": hid, "completed_date": d_str, "today": first_day},
+            ).status_code
+            == 200
+        )
+
+    first = client.get("/api/badges", params={"today": first_day})
+    assert first.status_code == 200
+    trophy_1 = {m["tier_id"]: m for m in first.json()["trophy_room"]}
+    assert set(trophy_1.keys()) == {"spark", "seed"}
+    assert trophy_1["spark"]["first_unlocked_at"] == first_day
+    assert trophy_1["spark"]["times_earned"] == 1
+    assert trophy_1["seed"]["first_unlocked_at"] == first_day
+    assert trophy_1["seed"]["times_earned"] == 1
+
+    # Repeat read on the same day AND on the next day.
+    second = client.get("/api/badges", params={"today": first_day})
+    assert second.status_code == 200
+    third = client.get("/api/badges", params={"today": later_day})
+    assert third.status_code == 200
+    trophy_3 = {m["tier_id"]: m for m in third.json()["trophy_room"]}
+    assert set(trophy_3.keys()) == {"spark", "seed"}
+    assert trophy_3["spark"]["first_unlocked_at"] == first_day
+    assert trophy_3["spark"]["times_earned"] == 1
+    assert trophy_3["seed"]["first_unlocked_at"] == first_day
+    assert trophy_3["seed"]["times_earned"] == 1
+
+
+def test_comeback_pin_recorded_after_lost_cycle(client: TestClient) -> None:
+    """Completing 3 consecutive days after a >=3 missed-day gap records a comeback pin in trophy_room."""
+    today_str = REF_DATE.isoformat()
+    hid = client.post(
+        "/api/habits",
+        params={"today": today_str},
+        json={"name": "Evening Walk", "category": "Health", "emoji": "🚶", "color": "sky"},
+    ).json()["id"]
+
+    # Prior 7-day run ending 10 days ago, then 3-day comeback run ending today.
+    prior_run = _date_range(REF_DATE - timedelta(days=10), 7)
+    comeback_run = _date_range(REF_DATE, 3)
+    for d_str in prior_run + comeback_run:
+        assert (
+            client.post(
+                "/api/logs",
+                json={"habit_id": hid, "completed_date": d_str, "today": today_str},
+            ).status_code
+            == 200
+        )
+
+    resp = client.get("/api/badges", params={"today": today_str})
+    assert resp.status_code == 200
+    data = resp.json()
+    badge = next(b for b in data["badges"] if b["habit_id"] == hid)
+    assert badge["comeback_progress"] == 3
+
+    trophy_by_tier = {m["tier_id"]: m for m in data["trophy_room"] if m["habit_id"] == hid}
+    assert "comeback" in trophy_by_tier
+    assert trophy_by_tier["comeback"]["material"] == "Comeback"
+    assert trophy_by_tier["comeback"]["threshold"] == 3
+    assert trophy_by_tier["comeback"]["times_earned"] == 1
+    assert trophy_by_tier["comeback"]["first_unlocked_at"] == today_str
+    assert trophy_by_tier["comeback"]["is_archived_habit"] is False
+
+
+def test_archived_habit_medals_remain_visible_in_trophy_room(client: TestClient) -> None:
+    """Soft-archiving a habit keeps its earned medals visible with is_archived_habit=True."""
+    today_str = REF_DATE.isoformat()
+    hid = client.post(
+        "/api/habits",
+        params={"today": today_str},
+        json={"name": "Floss Daily", "category": "Health", "emoji": "🪥", "color": "emerald"},
+    ).json()["id"]
+
+    for d_str in _date_range(REF_DATE, 3):
+        assert (
+            client.post(
+                "/api/logs",
+                json={"habit_id": hid, "completed_date": d_str, "today": today_str},
+            ).status_code
+            == 200
+        )
+
+    before = client.get("/api/badges", params={"today": today_str}).json()
+    assert len(before["trophy_room"]) == 1
+    assert before["trophy_room"][0]["habit_id"] == hid
+    assert before["trophy_room"][0]["is_archived_habit"] is False
+
+    # Soft-archive the habit.
+    assert client.delete(f"/api/habits/{hid}").status_code == 200
+
+    after = client.get("/api/badges", params={"today": today_str}).json()
+    assert after["badges"] == []
+    assert len(after["trophy_room"]) == 1
+    medal = after["trophy_room"][0]
+    assert medal["habit_id"] == hid
+    assert medal["habit_name"] == "Floss Daily"
+    assert medal["tier_id"] == "spark"
+    assert medal["is_archived_habit"] is True

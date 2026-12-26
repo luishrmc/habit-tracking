@@ -1,4 +1,4 @@
-import { escapeHtml } from './toast.js?v=i31';
+import { escapeHtml } from './toast.js?v=i32';
 
 const VISUAL_STATUS_META = {
     thriving: { label: 'Thriving', icon: 'sparkles' },
@@ -21,6 +21,23 @@ const THEME_META = {
     hygiene: { label: 'Hygiene', icon: 'droplets' },
     orbit: { label: 'Orbit', icon: 'orbit' }
 };
+
+const BADGES_TABS = ['active', 'at_risk', 'trophy'];
+
+const TROPHY_GROUP_ORDER = [
+    'Diamond',
+    'Obsidian',
+    'Platinum',
+    'Gold',
+    'Silver',
+    'Copper',
+    'Bronze',
+    'Iron',
+    'Comeback'
+];
+
+let activeBadgesTab = 'active';
+let lastBadgesData = null;
 
 function formatProgressText(badge) {
     const unitSuffix = badge.unit === 'completions' ? ' completions' : 'd';
@@ -155,20 +172,109 @@ function renderBadgeCard(badge) {
     `;
 }
 
-export function renderBadgesModal(data) {
-    const visualEl = document.getElementById('badgesVisualState');
-    const summaryEl = document.getElementById('badgesSummaryBar');
+function renderTrophyCard(item) {
+    const safeName = escapeHtml(item?.habit_name || 'Habit');
+    const safeEmoji = escapeHtml(item?.habit_emoji || '🎯');
+    const material = String(item?.material || 'Iron');
+    const safeMaterial = escapeHtml(material);
+    const tierLabel = escapeHtml(item?.tier_label || material);
+    const pillLabel = material === 'Comeback' ? 'Comeback' : `${safeMaterial} · ${tierLabel}`;
+    const unlockedAt = escapeHtml(item?.first_unlocked_at || '');
+    const timesEarned = Math.max(1, Number(item?.times_earned ?? 1));
+    const isArchived = Boolean(item?.is_archived_habit);
+
+    const timesChipHtml = timesEarned > 1
+        ? `<span class="orbit-trophy-count tabular-nums">×${timesEarned}</span>`
+        : '';
+    const archivedTagHtml = isArchived
+        ? '<span class="orbit-trophy-archived">Archived</span>'
+        : '';
+
+    return `
+        <article class="orbit-trophy-card" data-trophy-id="${escapeHtml(String(item?.id ?? ''))}" data-material="${safeMaterial}" data-archived="${isArchived ? 'true' : 'false'}">
+            <div class="flex items-start justify-between gap-2">
+                <div class="text-sm font-bold text-slate-900 dark:text-slate-100 truncate">${safeEmoji} ${safeName}</div>
+                <span class="orbit-material-pill shrink-0" data-material="${safeMaterial}">${pillLabel}</span>
+            </div>
+            <div class="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                <span class="tabular-nums font-medium">Earned ${unlockedAt}</span>
+                <div class="flex items-center gap-1.5">
+                    ${timesChipHtml}
+                    ${archivedTagHtml}
+                </div>
+            </div>
+        </article>
+    `;
+}
+
+function renderTrophyRoom(trophyItems) {
+    if (trophyItems.length === 0) {
+        return '<div class="sm:col-span-2 py-8 text-center text-xs text-slate-400">No medals unlocked yet. Reach a 3-day streak to earn your first Spark (Iron) medal.</div>';
+    }
+
+    const groups = new Map();
+    for (const item of trophyItems) {
+        const key = String(item?.material || 'Iron');
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(item);
+    }
+
+    const orderedKeys = [
+        ...TROPHY_GROUP_ORDER.filter(k => groups.has(k)),
+        ...Array.from(groups.keys()).filter(k => !TROPHY_GROUP_ORDER.includes(k))
+    ];
+
+    return orderedKeys.map(material => {
+        const items = groups.get(material);
+        const safeMaterial = escapeHtml(material);
+        return `
+            <section class="sm:col-span-2 orbit-trophy-group" data-trophy-group="${safeMaterial}">
+                <div class="orbit-trophy-group-header">
+                    <span class="orbit-material-pill" data-material="${safeMaterial}">${safeMaterial}</span>
+                    <span class="text-[11px] font-semibold text-slate-400 tabular-nums">${items.length}</span>
+                </div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    ${items.map(renderTrophyCard).join('')}
+                </div>
+            </section>
+        `;
+    }).join('');
+}
+
+function syncBadgesTabButtons() {
+    const tabsEl = document.getElementById('badgesTabs');
+    if (!tabsEl) return;
+    tabsEl.querySelectorAll('[data-action="set-badges-tab"]').forEach(btn => {
+        const isActive = btn.dataset.tab === activeBadgesTab;
+        btn.dataset.active = isActive ? 'true' : 'false';
+        btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
+        btn.classList.toggle('is-active', isActive);
+    });
+}
+
+function renderBadgesListForTab(data) {
     const listEl = document.getElementById('badgesList');
-    if (!visualEl || !summaryEl || !listEl) return;
+    if (!listEl) return;
 
     const badges = Array.isArray(data?.badges) ? data.badges : [];
-    visualEl.innerHTML = renderVisualStateBanner(data?.visual_state);
-    summaryEl.innerHTML = renderSummaryStrip(data?.summary);
+    const trophyRoom = Array.isArray(data?.trophy_room) ? data.trophy_room : [];
 
-    if (badges.length === 0) {
-        listEl.innerHTML = '<div class="sm:col-span-2 py-8 text-center text-xs text-slate-400">No active habits yet. Add a habit to start earning automaticity badges.</div>';
+    if (activeBadgesTab === 'trophy') {
+        listEl.innerHTML = renderTrophyRoom(trophyRoom);
+    } else if (activeBadgesTab === 'at_risk') {
+        const atRisk = badges.filter(b => b.state === 'cracked' || b.state === 'lost');
+        listEl.innerHTML = atRisk.length === 0
+            ? '<div class="sm:col-span-2 py-8 text-center text-xs text-slate-400">All habits are on track</div>'
+            : atRisk.map(renderBadgeCard).join('');
     } else {
-        listEl.innerHTML = badges.map(renderBadgeCard).join('');
+        const active = badges.filter(b => b.state === 'active');
+        if (badges.length === 0) {
+            listEl.innerHTML = '<div class="sm:col-span-2 py-8 text-center text-xs text-slate-400">No active habits yet. Add a habit to start earning automaticity badges.</div>';
+        } else if (active.length === 0) {
+            listEl.innerHTML = '<div class="sm:col-span-2 py-8 text-center text-xs text-slate-400">No active badges right now. Check At Risk / Lost to reclaim your momentum.</div>';
+        } else {
+            listEl.innerHTML = active.map(renderBadgeCard).join('');
+        }
     }
 
     if (typeof window.lucide !== 'undefined') {
@@ -176,9 +282,36 @@ export function renderBadgesModal(data) {
     }
 }
 
+export function setBadgesTab(tab) {
+    const nextTab = BADGES_TABS.includes(tab) ? tab : 'active';
+    activeBadgesTab = nextTab;
+    syncBadgesTabButtons();
+    if (lastBadgesData) {
+        renderBadgesListForTab(lastBadgesData);
+    }
+}
+
+export function renderBadgesModal(data, tab = null) {
+    const visualEl = document.getElementById('badgesVisualState');
+    const summaryEl = document.getElementById('badgesSummaryBar');
+    const listEl = document.getElementById('badgesList');
+    if (!visualEl || !summaryEl || !listEl) return;
+
+    lastBadgesData = data || {};
+    if (tab && BADGES_TABS.includes(tab)) {
+        activeBadgesTab = tab;
+    }
+
+    visualEl.innerHTML = renderVisualStateBanner(lastBadgesData.visual_state);
+    summaryEl.innerHTML = renderSummaryStrip(lastBadgesData.summary);
+    syncBadgesTabButtons();
+    renderBadgesListForTab(lastBadgesData);
+}
+
 export function openBadgesModal() {
     const modal = document.getElementById('badgesModal');
     if (!modal) return;
+    syncBadgesTabButtons();
     modal.classList.remove('hidden');
     modal.classList.add('flex');
     document.body.classList.add('overflow-hidden');

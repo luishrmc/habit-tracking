@@ -21,18 +21,18 @@ import {
     updateHabit,
     updateRatingLog,
     updateSlipLog
-} from './api.js?v=i31';
-import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i31';
-import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i31';
-import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i31';
-import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i31';
-import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i31';
-import { closeBadgesModal, openBadgesModal, renderBadgesModal } from './ui/badges_modal.js?v=i31';
-import { renderKPIs } from './ui/kpis.js?v=i31';
-import { renderMatrix } from './ui/matrix.js?v=i31';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i31';
-import { initCustomSelects } from './ui/select.js?v=i31';
-import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i31';
+} from './api.js?v=i32';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i32';
+import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i32';
+import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i32';
+import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i32';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i32';
+import { closeBadgesModal, openBadgesModal, renderBadgesModal, setBadgesTab } from './ui/badges_modal.js?v=i32';
+import { renderKPIs } from './ui/kpis.js?v=i32';
+import { renderMatrix } from './ui/matrix.js?v=i32';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i32';
+import { initCustomSelects } from './ui/select.js?v=i32';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i32';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
@@ -1182,6 +1182,8 @@ function bindEvents() {
             handleOpenBadges();
         } else if (action === 'close-badges') {
             closeBadgesModal();
+        } else if (action === 'set-badges-tab') {
+            setBadgesTab(target.dataset.tab || 'active');
         } else if (action === 'restore-habit') {
             handleRestoreHabit(Number(target.dataset.habitId), target.dataset.habitName || 'Habit');
         } else if (action === 'permanent-delete-habit') {

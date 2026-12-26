@@ -20,10 +20,17 @@ from dataclasses import asdict
 
 from backend import gcal_sync
 from backend.badges import (
+    COMEBACK_MATERIAL,
+    COMEBACK_THRESHOLD,
+    COMEBACK_TIER_ID,
+    compute_tier_earned_cycles,
     compute_visual_state,
     evaluate_habit_badge,
+    qualifying_tiers_for_badge,
     select_featured_badges,
     summarize_badges,
+    tier_label_for_id,
+    tier_rank_for_id,
 )
 from backend.database import get_db, init_db
 from backend.models import (
@@ -50,6 +57,7 @@ from backend.models import (
     ImportBackupResponse,
     LogToggleRequest,
     LogToggleResponse,
+    MedalHistoryItem,
     RatingUpdateRequest,
     RatingUpdateResponse,
     ReminderHabitItem,
@@ -1181,7 +1189,7 @@ def _is_completed_on_date(
 
 @app.get("/api/export")
 def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
-    """Export categories, habits, completions, and habit_log_meta as a JSON backup."""
+    """Export categories, habits, completions, habit_log_meta, and medal_history as a JSON backup."""
     placeholders = ",".join("?" for _ in SUPPORTED_HABIT_TYPES)
     categories = [
         dict(row)
@@ -1208,6 +1216,17 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
             "SELECT id, habit_id, log_date, value, meta_json, updated_at FROM habit_log_meta ORDER BY log_date ASC, habit_id ASC"
         ).fetchall()
     ]
+    medal_history = [
+        dict(row)
+        for row in conn.execute(
+            """
+            SELECT id, habit_id, habit_name, habit_emoji, habit_type, theme,
+                   tier_id, material, threshold, first_unlocked_at, times_earned
+            FROM medal_history
+            ORDER BY id ASC
+            """
+        ).fetchall()
+    ]
     now = datetime.now()
     payload = {
         "schema_version": 1,
@@ -1216,6 +1235,7 @@ def export_backup(conn: sqlite3.Connection = Depends(get_db)) -> JSONResponse:
         "habits": habits,
         "completions": completions,
         "habit_log_meta": habit_log_meta,
+        "medal_history": medal_history,
     }
     filename = f"orbit-habits-backup-{now.date().isoformat()}.json"
     return JSONResponse(
@@ -1242,6 +1262,7 @@ def import_backup(
         conn.execute("BEGIN")
 
         # Clear child-to-parent to satisfy foreign keys.
+        conn.execute("DELETE FROM medal_history")
         conn.execute("DELETE FROM habit_log_meta")
         conn.execute("DELETE FROM completions")
         conn.execute("DELETE FROM habits")
@@ -1394,6 +1415,75 @@ def import_backup(
                     (int(habit_id), log_date, value, meta_json_str, updated_at),
                 )
 
+        for medal in payload.medal_history:
+            habit_name = medal.get("habit_name")
+            habit_type = str(medal.get("habit_type") or "positive")
+            theme = str(medal.get("theme") or "orbit")
+            tier_id = medal.get("tier_id")
+            material = medal.get("material")
+            threshold = medal.get("threshold")
+            first_unlocked_at = medal.get("first_unlocked_at")
+            if not isinstance(habit_name, str) or not habit_name.strip():
+                raise ValueError("medal_history row missing valid 'habit_name'.")
+            if not isinstance(tier_id, str) or not tier_id.strip():
+                raise ValueError("medal_history row missing valid 'tier_id'.")
+            if not isinstance(material, str) or not material.strip():
+                raise ValueError("medal_history row missing valid 'material'.")
+            if threshold is None:
+                raise ValueError("medal_history row missing 'threshold'.")
+            if not isinstance(first_unlocked_at, str):
+                raise ValueError("medal_history row missing 'first_unlocked_at'.")
+            parse_local_date(first_unlocked_at)
+            raw_hid = medal.get("habit_id")
+            medal_habit_id = int(raw_hid) if raw_hid is not None else None
+            raw_emoji = medal.get("habit_emoji")
+            medal_emoji = str(raw_emoji) if raw_emoji is not None else None
+            times_earned = max(1, int(medal["times_earned"]) if medal.get("times_earned") is not None else 1)
+            medal_id = medal.get("id")
+            if medal_id is not None:
+                conn.execute(
+                    """
+                    INSERT INTO medal_history (
+                        id, habit_id, habit_name, habit_emoji, habit_type,
+                        theme, tier_id, material, threshold, first_unlocked_at, times_earned
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        int(medal_id),
+                        medal_habit_id,
+                        habit_name.strip(),
+                        medal_emoji,
+                        habit_type,
+                        theme,
+                        tier_id.strip(),
+                        material.strip(),
+                        int(threshold),
+                        first_unlocked_at,
+                        times_earned,
+                    ),
+                )
+            else:
+                conn.execute(
+                    """
+                    INSERT INTO medal_history (
+                        habit_id, habit_name, habit_emoji, habit_type,
+                        theme, tier_id, material, threshold, first_unlocked_at, times_earned
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        medal_habit_id,
+                        habit_name.strip(),
+                        medal_emoji,
+                        habit_type,
+                        theme,
+                        tier_id.strip(),
+                        material.strip(),
+                        int(threshold),
+                        first_unlocked_at,
+                        times_earned,
+                    ),
+                )
+
         conn.commit()
     except (sqlite3.Error, ValueError, TypeError, KeyError) as exc:
         if conn.in_transaction:
@@ -1409,6 +1499,7 @@ def import_backup(
         habits_imported=len(payload.habits),
         completions_imported=len(payload.completions),
         habit_log_meta_imported=len(payload.habit_log_meta),
+        medal_history_imported=len(payload.medal_history),
     )
 
 
@@ -2492,15 +2583,211 @@ def _evaluate_badges(conn: sqlite3.Connection, ref_date: date):
     )
 
 
+def _sync_medal_history(
+    conn: sqlite3.Connection,
+    evaluated_badges,
+    ref_date_iso: str,
+    *,
+    all_logs: dict[int, set[str]] | None = None,
+    slips_map: dict[int, dict[str, str | None]] | None = None,
+    rest_map: dict[int, set[str]] | None = None,
+    habits_by_id: dict[int, sqlite3.Row] | None = None,
+) -> None:
+    """Idempotently upsert qualifying automaticity medals and comeback pins into medal_history."""
+    if not evaluated_badges:
+        return
+
+    ref_date = parse_local_date(ref_date_iso)
+    habit_ids = [b.habit_id for b in evaluated_badges]
+    placeholders = ",".join("?" for _ in habit_ids)
+    existing_rows = conn.execute(
+        f"""
+        SELECT habit_id, tier_id, habit_name, habit_emoji, habit_type, theme,
+               material, threshold, times_earned
+        FROM medal_history
+        WHERE habit_id IN ({placeholders})
+        """,
+        habit_ids,
+    ).fetchall()
+    existing_map: dict[tuple[int, str], sqlite3.Row] = {
+        (int(row["habit_id"]), str(row["tier_id"])): row for row in existing_rows
+    }
+
+    changed = False
+    for badge in evaluated_badges:
+        desired: list[tuple[str, str, int]] = [
+            (tier.tier_id, tier.material, tier.threshold)
+            for tier in qualifying_tiers_for_badge(badge)
+        ]
+        if badge.comeback_progress >= COMEBACK_THRESHOLD:
+            desired.append((COMEBACK_TIER_ID, COMEBACK_MATERIAL, COMEBACK_THRESHOLD))
+
+        if not desired:
+            continue
+
+        comp_dates = (all_logs or {}).get(badge.habit_id, set())
+        rest_dates = (rest_map or {}).get(badge.habit_id, set())
+        slip_dates = set((slips_map or {}).get(badge.habit_id, {}).keys())
+        start_date_str: str | None = None
+        if badge.habit_type == "clean_streak" and habits_by_id and badge.habit_id in habits_by_id:
+            row = habits_by_id[badge.habit_id]
+            cfg = _parse_config_json(row["config_json"])
+            raw_start = cfg.get("start_date")
+            start_date_str = str(raw_start).strip() if raw_start else str(row["created_at"])[:10]
+
+        for tier_id, material, threshold in desired:
+            computed_cycles = compute_tier_earned_cycles(
+                habit_type=badge.habit_type,
+                tier_id=tier_id,
+                threshold=threshold,
+                completed_dates=comp_dates,
+                ref_date=ref_date,
+                rest_dates=rest_dates,
+                slip_dates=slip_dates,
+                start_date_str=start_date_str,
+            )
+            key = (badge.habit_id, tier_id)
+            prev = existing_map.get(key)
+            if prev is None:
+                conn.execute(
+                    """
+                    INSERT INTO medal_history (
+                        habit_id, habit_name, habit_emoji, habit_type,
+                        theme, tier_id, material, threshold, first_unlocked_at, times_earned
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(habit_id, tier_id) DO NOTHING
+                    """,
+                    (
+                        badge.habit_id,
+                        badge.name,
+                        badge.emoji,
+                        badge.habit_type,
+                        badge.theme,
+                        tier_id,
+                        material,
+                        threshold,
+                        ref_date_iso,
+                        max(1, computed_cycles),
+                    ),
+                )
+                changed = True
+            else:
+                new_times_earned = max(int(prev["times_earned"] or 1), computed_cycles)
+                needs_update = (
+                    prev["habit_name"] != badge.name
+                    or prev["habit_emoji"] != badge.emoji
+                    or prev["habit_type"] != badge.habit_type
+                    or prev["theme"] != badge.theme
+                    or prev["material"] != material
+                    or int(prev["threshold"]) != threshold
+                    or new_times_earned != int(prev["times_earned"] or 1)
+                )
+                if needs_update:
+                    conn.execute(
+                        """
+                        UPDATE medal_history
+                        SET habit_name = ?,
+                            habit_emoji = ?,
+                            habit_type = ?,
+                            theme = ?,
+                            material = ?,
+                            threshold = ?,
+                            times_earned = ?
+                        WHERE habit_id = ? AND tier_id = ?
+                        """,
+                        (
+                            badge.name,
+                            badge.emoji,
+                            badge.habit_type,
+                            badge.theme,
+                            material,
+                            threshold,
+                            new_times_earned,
+                            badge.habit_id,
+                            tier_id,
+                        ),
+                    )
+                    changed = True
+
+    if changed:
+        conn.commit()
+
+
+def _fetch_trophy_room(conn: sqlite3.Connection) -> list[MedalHistoryItem]:
+    """Load persistent medal_history sorted Diamond -> Iron (plus comeback), newest first."""
+    rows = conn.execute(
+        """
+        SELECT
+            mh.id,
+            mh.habit_id,
+            mh.habit_name,
+            mh.habit_emoji,
+            mh.habit_type,
+            mh.theme,
+            mh.tier_id,
+            mh.material,
+            mh.threshold,
+            mh.first_unlocked_at,
+            mh.times_earned,
+            h.id AS live_habit_id,
+            h.archived_at AS live_archived_at
+        FROM medal_history mh
+        LEFT JOIN habits h ON h.id = mh.habit_id
+        ORDER BY mh.first_unlocked_at DESC, mh.id DESC
+        """
+    ).fetchall()
+
+    items = [
+        MedalHistoryItem(
+            id=int(row["id"]),
+            habit_id=int(row["habit_id"]) if row["habit_id"] is not None else None,
+            habit_name=str(row["habit_name"]),
+            habit_emoji=str(row["habit_emoji"]) if row["habit_emoji"] is not None else None,
+            habit_type=str(row["habit_type"]),
+            theme=str(row["theme"]),
+            tier_id=str(row["tier_id"]),
+            tier_label=tier_label_for_id(str(row["tier_id"])),
+            material=str(row["material"]),
+            threshold=int(row["threshold"]),
+            first_unlocked_at=str(row["first_unlocked_at"]),
+            times_earned=int(row["times_earned"] or 1),
+            is_archived_habit=(
+                row["live_habit_id"] is None or row["live_archived_at"] is not None
+            ),
+        )
+        for row in rows
+    ]
+    items.sort(key=lambda item: -tier_rank_for_id(item.tier_id))
+    return items
+
+
 @app.get("/api/badges", response_model=BadgesResponse)
 def get_badges(
     response: Response,
     today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
     conn: sqlite3.Connection = Depends(get_db),
 ) -> BadgesResponse:
-    """Return computed automaticity badges, decay/comeback state, and visual orbit integrity."""
+    """Return computed automaticity badges, decay/comeback state, orbit integrity, and trophy room."""
     today_key, ref_date = _parse_today_param(today)
-    evaluated, visual_state_eval, summary_eval = _evaluate_badges(conn, ref_date)
+    all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
+    habit_ids = [int(row["id"]) for row in all_habits]
+    values_map, _ = _fetch_log_meta_by_habit(conn, habit_ids)
+    slips_map = _fetch_slip_meta_by_habit(conn, habit_ids)
+    rest_map = _fetch_rest_dates_by_habit(conn, habit_ids)
+    evaluated, visual_state_eval, summary_eval = _evaluate_badges_from_rows(
+        all_habits, all_logs, values_map, slips_map, rest_map, ref_date
+    )
+    habits_by_id = {int(row["id"]): row for row in all_habits}
+    _sync_medal_history(
+        conn,
+        evaluated,
+        today_key,
+        all_logs=all_logs,
+        slips_map=slips_map,
+        rest_map=rest_map,
+        habits_by_id=habits_by_id,
+    )
+    trophy_room = _fetch_trophy_room(conn)
 
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
     response.headers["Pragma"] = "no-cache"
@@ -2511,6 +2798,7 @@ def get_badges(
         visual_state=VisualState(**asdict(visual_state_eval)),
         summary=BadgesSummaryResponse(**asdict(summary_eval)),
         badges=[BadgeItem(**asdict(b)) for b in evaluated],
+        trophy_room=trophy_room,
     )
 
 

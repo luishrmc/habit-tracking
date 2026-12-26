@@ -1,22 +1,27 @@
 {
-  "iteration_id": "iter-2026-12-26-36",
-  "goal": "Phase 1 — Documentation & Memory Sync (Docs-Only, Close Out M9-M11 against baseline d453c25, ?v=i31, 88 pytest, 12/12 frontend, 14/14 Scriptable widget tests)",
+  "iteration_id": "iter-2026-12-26-37",
+  "goal": "Phase 2 — M12 (I34): Trophy Room & Persistent Medal Archive",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-26-36",
+      "iteration_id": "iter-2026-12-26-37",
       "status": "completed",
-      "summary": "Audited live backend/main.py @app.* routes (26 endpoints), README.md, docs/google-calendar-setup.md, mobile/scriptable/README.md, docs/operations.md, utils/memory/INDEX.md, utils/memory/known-issues.md, utils/plan/STATUS.md, and utils/plan/milestones.md against baseline d453c25 (?v=i31, 88 pytest, 12/12 frontend, 14/14 widget tests)."
+      "summary": "Audited backend/database.py, backend/badges.py, backend/models.py, backend/main.py, frontend/index.html, frontend/js/ui/badges_modal.js, and frontend/js/main.js. Located 25 ?v=i31 references across 6 frontend files. Wrote scoped M12 (I34) contract to utils/plan/current-iteration.md covering medal_history schema, idempotent GET /api/badges sync with deterministic times_earned, export/import round-trip, 13-key WidgetHabitItem lock, 3-tab #badgesModal Trophy Room UI, ?v=i32 cache-buster bump, and Check #13."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-26-36",
+      "iteration_id": "iter-2026-12-26-37",
       "status": "completed",
-      "summary": "Updated README.md (26 verified API routes, M9-M11 features, retired/dropped list), mobile/scriptable/README.md (3 sizes + extraLarge fallback, 2x LoL-crests with real emojis, adaptive +N more scaling, 5 visual_state themes, try/catch fallback), docs/operations.md (I24/I28/I33 behavioral & import-graph verification lessons), utils/memory/INDEX.md, utils/memory/known-issues.md, utils/plan/STATUS.md, and utils/plan/milestones.md (including I33.1 and I33.2). Verified docs/google-calendar-setup.md already matches live Console flow and troubleshooting. Zero edits to backend/, frontend/, tests/, mobile/scriptable/habit-widget.js, or the 9 unstaged harness files."
+      "summary": "Implemented M12 (I34) backend in backend/database.py (idempotent non-cascading medal_history table), backend/badges.py (comeback constants, tier_rank_for_id, tier_label_for_id, qualifying_tiers_for_badge, deterministic compute_tier_earned_cycles), backend/models.py (MedalHistoryItem, BadgesResponse.trophy_room, ImportBackupRequest.medal_history, ImportBackupResponse.medal_history_imported; WidgetHabitItem locked at 13 keys), and backend/main.py (idempotent _sync_medal_history, _fetch_trophy_room with LEFT JOIN habits archived check and Diamond->Iron->comeback sort, GET /api/badges integration, GET /api/export & atomic POST /api/import support). Smoke check passed; 86/88 pytest passed (only 2 pre-existing exact-key assertions in tests/test_api.py need medal_history/medal_history_imported updates)."
+    },
+    "ui-design-architect": {
+      "iteration_id": "iter-2026-12-26-37",
+      "status": "completed",
+      "summary": "Implemented 3-tab #badgesModal UI (Active, At Risk / Lost, Trophy Room) with min-h-[44px] touch targets, --orbit-* dark tokens, Diamond->Iron+Comeback grouped Trophy Room cards (Earned YYYY-MM-DD, ×N chip when times_earned > 1, Archived tag when is_archived_habit is true), setBadgesTab() export, and set-badges-tab wiring in frontend/js/main.js. Bumped all 25 ?v=i31 references to ?v=i32 across frontend/index.html and frontend/js/**/*.js (zero ?v=i31 remaining). Verified with node --check (OK) and design_audit_gate.py (OK)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-26-36",
+      "iteration_id": "iter-2026-12-26-37",
       "status": "completed",
       "verdict": "APPROVE",
-      "summary": "Verified git status --short: zero edits to backend/, frontend/, tests/, mobile/scriptable/habit-widget.js, or the 9 unstaged Hydrogen->Helium harness files. Grep over README.md, docs/, and mobile/scriptable/README.md confirmed zero stale instructions for extension/, Pomodoro/focus_timer/limit, or /api/review (only README.md:41-45 under Retired / Dropped Features). Gate check passed."
+      "summary": "Verified M12 (I34) Trophy Room & Persistent Medal Archive. git diff confirms mobile/scriptable/habit-widget.js and the 9 unstaged Hydrogen->Helium harness files are untouched, and frontend/js/ui/matrix.js only changed 3 ?v=i31->?v=i32 imports. Zero DROP TABLE, toISOString(), M10.2 leakage, or stale ?v=i31. WidgetHabitItem locked at 13 keys; Cache-Control: no-store, no-cache, must-revalidate present on /api/badges, /api/widget/summary, /api/reminders, and /api/gcal/status. pytest 93/93 passed, frontend checks 13/13 passed (Check #9 ?v=i32), design_audit_gate.py OK."
     }
   }
 }

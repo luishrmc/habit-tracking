@@ -1095,6 +1095,24 @@ class BadgesSummaryResponse(BaseModel):
     highest_tier_label: str | None = None
 
 
+class MedalHistoryItem(BaseModel):
+    """Persistent earned medal record for the Trophy Room."""
+
+    id: int
+    habit_id: int | None = None
+    habit_name: str
+    habit_emoji: str | None = None
+    habit_type: str
+    theme: str
+    tier_id: str
+    tier_label: str
+    material: str
+    threshold: int
+    first_unlocked_at: str
+    times_earned: int = 1
+    is_archived_habit: bool = False
+
+
 class BadgesResponse(BaseModel):
     """Full response payload for GET /api/badges."""
 
@@ -1102,6 +1120,7 @@ class BadgesResponse(BaseModel):
     visual_state: VisualState
     summary: BadgesSummaryResponse
     badges: list[BadgeItem]
+    trophy_room: list[MedalHistoryItem] = Field(default_factory=list)
 
 
 class WidgetSummaryResponse(BaseModel):
@@ -1148,6 +1167,7 @@ class ImportBackupRequest(BaseModel):
     habits: list[dict[str, object]]
     completions: list[dict[str, object]]
     habit_log_meta: list[dict[str, object]] = Field(default_factory=list)
+    medal_history: list[dict[str, object]] = Field(default_factory=list)
 
 
 class ImportBackupResponse(BaseModel):
@@ -1158,6 +1178,7 @@ class ImportBackupResponse(BaseModel):
     habits_imported: int
     completions_imported: int
     habit_log_meta_imported: int
+    medal_history_imported: int = 0
 
 
 class GCalStatusResponse(BaseModel):

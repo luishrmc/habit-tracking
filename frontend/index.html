@@ -40,7 +40,7 @@
             }
         }
     </script>
-    <link rel="stylesheet" href="styles.css?v=i31">
+    <link rel="stylesheet" href="styles.css?v=i32">
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans min-h-screen transition-colors duration-300 selection:bg-brand-500 selection:text-white pb-28">
 
@@ -659,6 +659,17 @@
             <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 space-y-4">
                 <div id="badgesVisualState"></div>
                 <div id="badgesSummaryBar"></div>
+                <div id="badgesTabs" class="orbit-segmented orbit-badges-tabs w-full" role="tablist" aria-label="Badge views">
+                    <button id="badgesTabActive" type="button" role="tab" aria-selected="true" data-action="set-badges-tab" data-tab="active" data-active="true" class="orbit-segmented-btn orbit-badges-tab-btn is-active flex-1 min-h-[44px] touch-manipulation">
+                        Active
+                    </button>
+                    <button id="badgesTabAtRisk" type="button" role="tab" aria-selected="false" data-action="set-badges-tab" data-tab="at_risk" data-active="false" class="orbit-segmented-btn orbit-badges-tab-btn flex-1 min-h-[44px] touch-manipulation">
+                        At Risk / Lost
+                    </button>
+                    <button id="badgesTabTrophy" type="button" role="tab" aria-selected="false" data-action="set-badges-tab" data-tab="trophy" data-active="false" class="orbit-segmented-btn orbit-badges-tab-btn flex-1 min-h-[44px] touch-manipulation">
+                        Trophy Room
+                    </button>
+                </div>
                 <div id="badgesList" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
             </div>
 
@@ -670,6 +681,6 @@
         </div>
     </div>
 
-    <script type="module" src="js/main.js?v=i31"></script>
+    <script type="module" src="js/main.js?v=i32"></script>
 </body>
 </html>

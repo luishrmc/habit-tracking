@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from fastapi.testclient import TestClient
@@ -357,7 +357,7 @@ def test_archive_restore_and_permanent_delete(client: TestClient) -> None:
 
 
 def test_export_backup_returns_json_attachment(client: TestClient) -> None:
-    """GET /api/export returns schema_version, categories, habits, completions, and habit_log_meta."""
+    """GET /api/export returns schema_version, categories, habits, completions, habit_log_meta, and medal_history."""
     hid = client.post("/api/habits", json={"name": "Walk"}).json()["id"]
     client.post(
         "/api/logs",
@@ -375,12 +375,14 @@ def test_export_backup_returns_json_attachment(client: TestClient) -> None:
         "habits",
         "completions",
         "habit_log_meta",
+        "medal_history",
     }
     assert data["schema_version"] == 1
     assert len(data["categories"]) == 3
     assert len(data["habits"]) == 1
     assert len(data["completions"]) == 1
     assert data["habit_log_meta"] == []
+    assert data["medal_history"] == []
     assert data["habits"][0]["name"] == "Walk"
 
 
@@ -1736,10 +1738,13 @@ def test_export_import_round_trip(client: TestClient) -> None:
     assert len(exported["categories"]) == 4
     assert len(exported["habits"]) == 4
     assert len(exported["habit_log_meta"]) == 4
+    assert "medal_history" in exported
+    assert exported["medal_history"] == []
 
     # Wipe DB completely via direct SQL before importing.
     conn = get_connection()
     try:
+        conn.execute("DELETE FROM medal_history")
         conn.execute("DELETE FROM habit_log_meta")
         conn.execute("DELETE FROM completions")
         conn.execute("DELETE FROM habits")
@@ -1759,6 +1764,7 @@ def test_export_import_round_trip(client: TestClient) -> None:
         "habits_imported": 4,
         "completions_imported": 2,
         "habit_log_meta_imported": 4,
+        "medal_history_imported": 0,
     }
 
     cats = client.get("/api/categories").json()
@@ -2388,3 +2394,78 @@ def test_rest_day_neutral_in_stats_reminders_complete_all_and_widget(
     assert set(by_id[h1].keys()) == expected_keys
     assert set(by_id[h2].keys()) == expected_keys
     assert by_id[h2]["display_badge"] == "Rest"
+
+
+def test_export_import_medal_history_round_trip_and_legacy_backup(client: TestClient) -> None:
+    """GET /api/export and POST /api/import round-trip medal_history and accept legacy backups without it."""
+    today = "2026-11-28"
+    hid = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Read Daily", "emoji": "📚", "color": "indigo"},
+    ).json()["id"]
+
+    # Build a 7-day streak so Spark (3) and Seed (7) are recorded in medal_history.
+    for offset in range(7):
+        d_str = (date(2026, 11, 28) - timedelta(days=offset)).isoformat()
+        assert (
+            client.post(
+                "/api/logs",
+                json={"habit_id": hid, "completed_date": d_str, "today": today},
+            ).status_code
+            == 200
+        )
+
+    badges_resp = client.get("/api/badges", params={"today": today})
+    assert badges_resp.status_code == 200
+    trophy_before = badges_resp.json()["trophy_room"]
+    assert {m["tier_id"] for m in trophy_before} == {"spark", "seed"}
+
+    exported = client.get("/api/export").json()
+    assert len(exported["medal_history"]) == 2
+    assert {m["tier_id"] for m in exported["medal_history"]} == {"spark", "seed"}
+
+    # Wipe DB and round-trip import with medal_history.
+    conn = get_connection()
+    try:
+        conn.execute("DELETE FROM medal_history")
+        conn.execute("DELETE FROM habit_log_meta")
+        conn.execute("DELETE FROM completions")
+        conn.execute("DELETE FROM habits")
+        conn.execute("DELETE FROM categories")
+        conn.commit()
+    finally:
+        conn.close()
+
+    imp = client.post("/api/import", json=exported)
+    assert imp.status_code == 200
+    assert imp.json()["medal_history_imported"] == 2
+
+    re_exported = client.get("/api/export").json()
+    assert len(re_exported["medal_history"]) == 2
+    assert {(m["habit_id"], m["tier_id"], m["first_unlocked_at"], m["times_earned"]) for m in re_exported["medal_history"]} == {
+        (m["habit_id"], m["tier_id"], m["first_unlocked_at"], m["times_earned"]) for m in exported["medal_history"]
+    }
+
+    # Backward compatibility: older backup JSON without medal_history key imports cleanly.
+    legacy = dict(exported)
+    legacy.pop("medal_history", None)
+    imp_legacy = client.post("/api/import", json=legacy)
+    assert imp_legacy.status_code == 200
+    assert imp_legacy.json()["medal_history_imported"] == 0
+    assert client.get("/api/export").json()["medal_history"] == []
+
+
+def test_no_store_cache_headers_on_dynamic_read_endpoints(client: TestClient) -> None:
+    """/api/badges, /api/widget/summary, /api/reminders, and /api/gcal/status return no-store headers."""
+    for path in (
+        "/api/badges",
+        "/api/widget/summary",
+        "/api/reminders",
+        "/api/gcal/status",
+    ):
+        resp = client.get(path)
+        assert resp.status_code == 200, path
+        assert resp.headers.get("cache-control") == "no-store, no-cache, must-revalidate", path
+        assert resp.headers.get("pragma") == "no-cache", path
+        assert resp.headers.get("expires") == "0", path

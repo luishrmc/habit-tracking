@@ -1,6 +1,6 @@
-import { COLOR_PALETTES, TIME_SLOT_META, TIME_SLOT_ORDER } from '../config.js?v=i31';
-import { toDateKey } from '../dates.js?v=i31';
-import { escapeHtml } from './toast.js?v=i31';
+import { COLOR_PALETTES, TIME_SLOT_META, TIME_SLOT_ORDER } from '../config.js?v=i32';
+import { toDateKey } from '../dates.js?v=i32';
+import { escapeHtml } from './toast.js?v=i32';
 
 function normalizeTimeSlot(slot) {
     return TIME_SLOT_ORDER.includes(slot) ? slot : 'anytime';

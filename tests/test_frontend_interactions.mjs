@@ -145,6 +145,9 @@ class MockElement {
                 return el;
             });
         }
+        if (selector === '[data-action="set-badges-tab"]') {
+            return this.children.filter(c => c.dataset.action === 'set-badges-tab');
+        }
         return [];
     }
 }
@@ -354,8 +357,8 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i31');
-const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i31');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i32');
+const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i32');
 
 const todayKey = toDateKey(getTodayNoon());
 const weekDays = makeWeekDays(todayKey);
@@ -403,7 +406,7 @@ assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState 
 
 // 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i31');
+await import('../frontend/js/main.js?v=i32');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -469,7 +472,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i31');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i32');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -513,11 +516,11 @@ for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptySta
     assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
 }
 
-// 6. Cache-buster ?v=i31 & #habitTimeSlotInput static checks
-assert.match(indexHtml, /styles\.css\?v=i31/, 'index.html should reference styles.css?v=i31');
-assert.match(indexHtml, /js\/main\.js\?v=i31/, 'index.html should reference js/main.js?v=i31');
-assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i31/, 'main.js should import matrix.js?v=i31');
-assert.match(mainJs, /\.\/ui\/modal\.js\?v=i31/, 'main.js should import modal.js?v=i31');
+// 6. Cache-buster ?v=i32 & #habitTimeSlotInput static checks
+assert.match(indexHtml, /styles\.css\?v=i32/, 'index.html should reference styles.css?v=i32');
+assert.match(indexHtml, /js\/main\.js\?v=i32/, 'index.html should reference js/main.js?v=i32');
+assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i32/, 'main.js should import matrix.js?v=i32');
+assert.match(mainJs, /\.\/ui\/modal\.js\?v=i32/, 'main.js should import modal.js?v=i32');
 assert.match(indexHtml, /<select[^>]*id="habitTimeSlotInput"[^>]*class="[^"]*\borbit-select\b[^"]*min-h-\[44px\][^"]*text-base sm:text-sm/, '#habitTimeSlotInput should use .orbit-select, min-h-[44px], and text-base sm:text-sm');
 
 // 7. Time-slot grouping hides empty sections & orders morning -> afternoon -> evening -> anytime
@@ -593,7 +596,7 @@ const frontendJsDir = join(frontendDir, 'js');
 const canonicalVersionMatch = indexHtml.match(/href="styles\.css\?v=([^"&]+)"/);
 assert.ok(canonicalVersionMatch, 'index.html must define canonical styles.css?v=<token>');
 const canonicalVersion = canonicalVersionMatch[1];
-assert.equal(canonicalVersion, 'i31', 'canonical cache-buster version must be i31');
+assert.equal(canonicalVersion, 'i32', 'canonical cache-buster version must be i32');
 
 const isExternalOrSkipped = ref => (
     /^(?:https?:)?\/\//i.test(ref) || ref.split('?')[0] === 'manifest.webmanifest'
@@ -951,7 +954,7 @@ const badgesVisualState = ensureElement('badgesVisualState', 'div');
 const badgesSummaryBar = ensureElement('badgesSummaryBar', 'div');
 const badgesList = ensureElement('badgesList', 'div');
 
-const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i31');
+const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i32');
 assert.equal(typeof badgesMod.renderBadgesModal, 'function', 'badges_modal.js must export renderBadgesModal');
 assert.equal(typeof badgesMod.openBadgesModal, 'function', 'badges_modal.js must export openBadgesModal');
 assert.equal(typeof badgesMod.closeBadgesModal, 'function', 'badges_modal.js must export closeBadgesModal');
@@ -1025,12 +1028,16 @@ assert.match(badgesSummaryBar.innerHTML, /Gold · Brushed Gold/, 'summary bar mu
 
 assert.match(badgesList.innerHTML, /Bronze \(Copper\)/, 'card must render tier and material');
 assert.match(badgesList.innerHTML, /data-state="active">Active</, 'card must render active decay state pill');
-assert.match(badgesList.innerHTML, /data-state="cracked">Cracked</, 'card must render cracked decay state pill');
 assert.match(badgesList.innerHTML, /14 \/ 21d → Silver/, 'card must render days unit progress bar text');
-assert.match(badgesList.innerHTML, /8 \/ 10 completions → Bronze/, 'card must render completions unit progress bar text');
 assert.match(badgesList.innerHTML, /Best: Silver/, 'card must render Best: chip');
 assert.match(badgesList.innerHTML, /Comeback 2\/3/, 'card must render Comeback X/3 chip');
 assert.match(badgesList.innerHTML, /orbit-rest-badge">Rest</, 'card must render Rest chip');
+
+// Cracked card renders on the At Risk / Lost tab
+badgesMod.setBadgesTab('at_risk');
+assert.match(badgesList.innerHTML, /data-state="cracked">Cracked</, 'card must render cracked decay state pill');
+assert.match(badgesList.innerHTML, /8 \/ 10 completions → Bronze/, 'card must render completions unit progress bar text');
+badgesMod.setBadgesTab('active');
 
 // Verify cracking and shielded visual_state banners
 badgesMod.renderBadgesModal({
@@ -1059,6 +1066,165 @@ assert.equal(badgesModal.classList.contains('hidden'), true, 'closeBadgesModal s
 // Zero Check-in board clutter introduced in matrix.js
 assert.equal(/badges/i.test(matrixJs), false, 'matrix.js must not inject badges markup into the check-in board');
 
+// 13. M12 (I34) Trophy Room & Persistent Medal Archive 3-tab modal
+const badgesTabsMatch = badgesModalHtml.match(/<div[^>]*id="badgesTabs"[\s\S]*?<\/div>/i);
+assert.ok(badgesTabsMatch, '#badgesTabs must exist inside #badgesModal');
+const badgesTabsHtml = badgesTabsMatch[0];
+const tabButtons = [...badgesTabsHtml.matchAll(/<button\b[^>]*>/gi)].map(m => m[0]);
+assert.equal(tabButtons.length, 3, '#badgesTabs must contain exactly 3 tab buttons');
+const expectedTabs = ['active', 'at_risk', 'trophy'];
+for (const tab of expectedTabs) {
+    const btnTag = tabButtons.find(tag => tag.includes(`data-tab="${tab}"`));
+    assert.ok(btnTag, `#badgesTabs must contain button with data-tab="${tab}"`);
+    assert.match(btnTag, /data-action="set-badges-tab"/, `tab "${tab}" must wire data-action="set-badges-tab"`);
+    assert.match(btnTag, /min-h-\[44px\]/, `tab "${tab}" must use min-h-[44px] touch target`);
+}
+
+assert.equal(typeof badgesMod.setBadgesTab, 'function', 'badges_modal.js must export setBadgesTab');
+assert.match(mainJs, /setBadgesTab/, 'main.js must import and wire setBadgesTab');
+assert.match(mainJs, /action\s*===\s*'set-badges-tab'/, 'main.js must handle set-badges-tab click action');
+
+// Register mock #badgesTabs with 3 buttons to verify active/aria-selected syncing
+const badgesTabsEl = ensureElement('badgesTabs', 'div');
+badgesTabsEl.children = [];
+const mockTabButtons = {};
+for (const tab of expectedTabs) {
+    const btn = new MockElement('button');
+    btn.dataset.action = 'set-badges-tab';
+    btn.dataset.tab = tab;
+    badgesTabsEl.appendChild(btn);
+    mockTabButtons[tab] = btn;
+}
+
+const trophyPayload = {
+    ...sampleBadgesPayload,
+    badges: [
+        ...sampleBadgesPayload.badges,
+        {
+            habit_id: 3,
+            name: 'Cold Shower',
+            emoji: '🥶',
+            theme: 'hygiene',
+            state: 'lost',
+            unit: 'days',
+            current_value: 1,
+            next_threshold: 3,
+            next_tier_label: 'Spark',
+            tier_label: 'Unranked',
+            material: 'Iron',
+            best_tier_label: 'Bronze',
+            progress_pct: 33,
+            comeback_progress: 2,
+            missed_days: 6,
+            is_rest_today: false
+        }
+    ],
+    trophy_room: [
+        {
+            id: 101,
+            habit_id: 1,
+            habit_name: 'Morning Run',
+            habit_emoji: '🏃',
+            material: 'Iron',
+            tier_label: 'Spark',
+            first_unlocked_at: '2026-10-01',
+            times_earned: 2,
+            is_archived_habit: false
+        },
+        {
+            id: 102,
+            habit_id: 9,
+            habit_name: 'Old Stretch',
+            habit_emoji: '🧘',
+            material: 'Diamond',
+            tier_label: 'Legend',
+            first_unlocked_at: '2026-08-15',
+            times_earned: 1,
+            is_archived_habit: true
+        },
+        {
+            id: 103,
+            habit_id: 3,
+            habit_name: 'Cold Shower',
+            habit_emoji: '🥶',
+            material: 'Comeback',
+            tier_label: 'Comeback',
+            first_unlocked_at: '2026-11-20',
+            times_earned: 3,
+            is_archived_habit: false
+        },
+        {
+            id: 104,
+            habit_id: 2,
+            habit_name: 'Strength Session',
+            habit_emoji: '🏋️',
+            material: 'Gold',
+            tier_label: 'Beacon',
+            first_unlocked_at: '2026-09-10',
+            times_earned: 1,
+            is_archived_habit: false
+        }
+    ]
+};
+
+badgesMod.renderBadgesModal(trophyPayload, 'active');
+assert.equal(mockTabButtons.active.getAttribute('aria-selected'), 'true', 'Active tab should be aria-selected');
+assert.equal(mockTabButtons.active.classList.contains('is-active'), true, 'Active tab should have is-active');
+assert.equal(mockTabButtons.trophy.getAttribute('aria-selected'), 'false', 'Trophy tab should not be aria-selected');
+assert.equal(badgesList.innerHTML.includes('data-habit-id="1"'), true, 'Active tab must render active badge');
+assert.equal(badgesList.innerHTML.includes('data-habit-id="2"'), false, 'Active tab must exclude cracked badge');
+assert.equal(badgesList.innerHTML.includes('data-habit-id="3"'), false, 'Active tab must exclude lost badge');
+
+// Active tab empty state when no badges are active
+badgesMod.renderBadgesModal({
+    ...trophyPayload,
+    badges: trophyPayload.badges.filter(b => b.state !== 'active')
+}, 'active');
+assert.match(badgesList.innerHTML, /No active badges right now/, 'Active tab must render empty state when none active');
+
+// Active tab empty state when there are zero habits
+badgesMod.renderBadgesModal({ ...trophyPayload, badges: [] }, 'active');
+assert.match(badgesList.innerHTML, /No active habits yet/, 'Active tab must render zero-habits empty state');
+
+// At Risk / Lost tab shows cracked and lost badges with Comeback X/3
+badgesMod.renderBadgesModal(trophyPayload, 'at_risk');
+assert.equal(mockTabButtons.at_risk.getAttribute('aria-selected'), 'true', 'At Risk tab should be aria-selected');
+assert.equal(badgesList.innerHTML.includes('data-habit-id="1"'), false, 'At Risk tab must exclude active badge');
+assert.equal(badgesList.innerHTML.includes('data-habit-id="2"'), true, 'At Risk tab must render cracked badge');
+assert.equal(badgesList.innerHTML.includes('data-habit-id="3"'), true, 'At Risk tab must render lost badge');
+assert.match(badgesList.innerHTML, /Comeback 1\/3/, 'At Risk tab must show Comeback X/3 for cracked badge');
+assert.match(badgesList.innerHTML, /Comeback 2\/3/, 'At Risk tab must show Comeback X/3 for lost badge');
+
+// At Risk / Lost tab empty state
+badgesMod.renderBadgesModal({
+    ...trophyPayload,
+    badges: trophyPayload.badges.filter(b => b.state === 'active')
+}, 'at_risk');
+assert.match(badgesList.innerHTML, /All habits are on track/, 'At Risk tab must show "All habits are on track" when empty');
+
+// Click delegation through main.js switches to Trophy Room
+const trophyTabClickBtn = new MockElement('button');
+trophyTabClickBtn.dataset.action = 'set-badges-tab';
+trophyTabClickBtn.dataset.tab = 'trophy';
+badgesMod.renderBadgesModal(trophyPayload, 'active');
+document.dispatchClick(trophyTabClickBtn);
+assert.equal(mockTabButtons.trophy.getAttribute('aria-selected'), 'true', 'click delegation should select trophy tab');
+const trophyGroups = [...badgesList.innerHTML.matchAll(/data-trophy-group="([^"]+)"/g)].map(m => m[1]);
+assert.deepEqual(trophyGroups, ['Diamond', 'Gold', 'Iron', 'Comeback'], 'Trophy Room must order groups Diamond -> Iron (+ Comeback)');
+assert.match(badgesList.innerHTML, /Earned 2026-08-15/, 'Trophy Room must display Earned YYYY-MM-DD');
+assert.match(badgesList.innerHTML, /Earned 2026-10-01/, 'Trophy Room must display Earned date for Iron medal');
+assert.match(badgesList.innerHTML, /×2/, 'Trophy Room must render ×N chip when times_earned > 1');
+assert.match(badgesList.innerHTML, /×3/, 'Trophy Room must render ×3 chip for Comeback medal');
+assert.equal(badgesList.innerHTML.includes('×1'), false, 'Trophy Room must omit ×1 chip when times_earned === 1');
+assert.match(badgesList.innerHTML, /orbit-trophy-archived">Archived</, 'Trophy Room must render Archived tag for archived habits');
+
+// Trophy Room empty state
+badgesMod.renderBadgesModal({ ...trophyPayload, trophy_room: [] }, 'trophy');
+assert.match(badgesList.innerHTML, /No medals unlocked yet/, 'Trophy Room must render empty state when trophy_room is empty');
+
+// Restore default active tab
+badgesMod.setBadgesTab('active');
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 12 frontend interaction & static checks succeeded.');
+console.log('PASS: all 13 frontend interaction & static checks succeeded.');
