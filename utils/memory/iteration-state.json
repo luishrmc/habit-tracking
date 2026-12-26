@@ -1,22 +1,22 @@
 {
-  "iteration_id": "iter-2026-12-26-32",
-  "goal": "M11.2 (I32): Dynamic DrawContext Scriptable Widget Themes, Cracks & Themed Medals (mobile/scriptable/habit-widget.js + README + tests/test_scriptable_widget.mjs + docs sync; zero edits to backend/, frontend/, tests/test_frontend_interactions.mjs, or the 9 unstaged harness files)",
+  "iteration_id": "iter-2026-12-26-33",
+  "goal": "M11.3 (I33): Add iOS Medium Widget Support + Per-Habit Status Cards & Medal Progress (mobile/scriptable/habit-widget.js + README + tests/test_scriptable_widget.mjs + docs sync; zero edits to backend/, frontend/, tests/test_frontend_interactions.mjs, or the 9 unstaged harness files)",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-26-32",
+      "iteration_id": "iter-2026-12-26-33",
       "status": "completed",
-      "summary": "Audited mobile/scriptable/habit-widget.js, mobile/scriptable/README.md, and backend/models.py (VisualState, BadgeItem, WidgetSummaryResponse). Wrote M11.2 (I32) contract to utils/plan/current-iteration.md covering pure DrawContext backgrounds for all 5 visual_state statuses (no LinearGradient), drawMedalImage(badge, size) for 8 tier materials + unearned/lost greyed slate, 5 theme emblems, active/cracked/lost overlays, Large headline + slim 4-badge Medal Shelf footer, Small single-habit top-right medal, offline/legacy safety, README update, tests/test_scriptable_widget.mjs, and docs sync. Enforced zero-edit boundaries on backend/, frontend/, tests/test_frontend_interactions.mjs, and the 9 unstaged harness files."
+      "summary": "Audited mobile/scriptable/habit-widget.js, mobile/scriptable/README.md, and tests/test_scriptable_widget.mjs. Wrote M11.3 (I33) contract to utils/plan/current-iteration.md specifying first-class medium widget (658x308 canvas, compact single-row header with urgent status pill, 2x2 per-habit visual cards with DrawContext medals + motivational sub-lines, slim highlight footer), shared getHabitCardTheme(habit, badge) helper (done/urgent/cracked/lost/rest), formatMedalProgressSubline & selectHighlightBadge helpers, upgraded large widget cards with mini themed medals/cues, crisp small single-habit cues (DONE/TODAY/CRACKING/LOST/REST) + next-medal progress, README update, and expanded test_scriptable_widget.mjs coverage. Enforced zero-edit boundaries on backend/ (WidgetHabitItem stays 13 keys), frontend/, tests/test_frontend_interactions.mjs, and the 9 unstaged harness files."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-26-32",
+      "iteration_id": "iter-2026-12-26-33",
       "status": "completed",
-      "summary": "Implemented M11.2 (I32) in mobile/scriptable/habit-widget.js and mobile/scriptable/README.md: pure DrawContext drawBackgroundImage(status, width, height) for all 5 visual_state themes (thriving, at_risk, cracking, broken, shielded), drawMedalImage(badge, size) for 8 tier materials + greyed slate fallback, 5 vector theme emblems (read, run, sleep, hygiene, orbit), active/cracked/lost overlays, Large headline pill + slim 4-badge Medal Shelf footer, Small single-habit top-right medal with habit_id matching and orbit fallback, legacy/offline payload guards, zero banned APIs/syntax (no LinearGradient, fetch, DOM, toISOString, ?., ??). Verified with node --input-type=module --check < mobile/scriptable/habit-widget.js."
+      "summary": "Implemented M11.3 (I33) in mobile/scriptable/habit-widget.js and mobile/scriptable/README.md with strict Scriptable 1.8+/JSC compatibility. Added shared getHabitCardTheme(habit, badge) (rest/done/lost/cracked/urgent), formatMedalProgressSubline(badge, habit) (with Momentum->Mom. shortening), and selectHighlightBadge(featuredBadges) helpers while preserving formatMedalLabel. Built first-class medium widget (658x308 DrawContext canvas, compact single-row header with urgent status pill + KPI ratio, 2x2 per-habit visual cards up to 4 with 22x22 themed medals + progress sub-lines, slim highlight/timestamp footer). Upgraded large widget cards to reuse getHabitCardTheme with 18x18 mini medals + cues + progress lines (up to 12 habits + Medal Shelf footer up to 4). Sharpened small single-habit widget with DONE/TODAY/CRACKING/LOST/REST cue pill and concise next-medal progress line. Updated README documenting Small, Medium (recommended), and Large sizes plus per-habit status cues. Verified `node --input-type=module --check < mobile/scriptable/habit-widget.js` and `node tests/test_scriptable_widget.mjs` both exit 0 (6/6 tests passing). Zero edits to backend/, frontend/, tests/, or harness files."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-26-32",
+      "iteration_id": "iter-2026-12-26-33",
       "status": "completed",
       "verdict": "APPROVE",
-      "summary": "APPROVE: Verified git status/diff confirm backend/, frontend/, tests/test_frontend_interactions.mjs, and the 9 unstaged harness files are untouched. Confirmed mobile/scriptable/habit-widget.js has zero banned tokens (fetch(, toISOString(, window., document., LinearGradient, ?., ??), single const BASE_URL =, const OPEN_URL_ON_TAP = false;, and safe null/missing defaults for visual_state and featured_badges. Passed node --input-type=module --check < mobile/scriptable/habit-widget.js and node tests/test_scriptable_widget.mjs (ALL 6 SCRIPTABLE WIDGET TESTS PASSED)."
+      "summary": "Verified M11.3 (I33) scope, JSC safety invariants, legacy fallbacks, and test results. Confirmed backend/, frontend/, tests/test_frontend_interactions.mjs, and all 9 unstaged harness files are untouched. Confirmed zero forbidden patterns (fetch(, toISOString(, window., document., LinearGradient, ?., ??), single BASE_URL, and OPEN_URL_ON_TAP = false. Syntax check (`node --input-type=module --check`) and all 9 tests in `node tests/test_scriptable_widget.mjs` pass including legacy payload fallback across small, medium, and large."
     }
   }
 }

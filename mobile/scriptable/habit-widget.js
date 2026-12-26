@@ -145,6 +145,241 @@ function findBadgeForHabit(featuredBadges, habit) {
   return null;
 }
 
+const MATERIAL_RANK = {
+  iron: 1,
+  bronze: 2,
+  copper: 3,
+  silver: 4,
+  gold: 5,
+  platinum: 6,
+  obsidian: 7,
+  diamond: 8,
+};
+
+function isRestDay(habit, badge) {
+  if (badge && badge.is_rest_today) return true;
+  const badgeText = String((habit && (habit.display_badge || habit.book_range_label)) || "")
+    .trim()
+    .toLowerCase();
+  return badgeText === "rest";
+}
+
+function getHabitCardTheme(habit, badge) {
+  if (isRestDay(habit, badge)) {
+    return {
+      key: "rest",
+      cue: "REST",
+      cueText: "REST",
+      bgColor: new Color("#0c2438", 0.88),
+      borderColor: new Color("#38bdf8", 0.72),
+      borderWidth: 1.2,
+      cueColor: THEME.sky,
+      cueBg: new Color("#38bdf8", 0.16),
+      titleColor: THEME.text,
+      nameColor: THEME.text,
+      mutedColor: new Color("#7dd3fc", 0.88),
+      medalAlpha: 0.95,
+    };
+  }
+  if (habit && habit.completed_today) {
+    return {
+      key: "done",
+      cue: "DONE",
+      cueText: "DONE",
+      bgColor: new Color("#0d2820", 0.86),
+      borderColor: new Color("#10b981", 0.68),
+      borderWidth: 1.2,
+      cueColor: new Color("#34d399"),
+      cueBg: new Color("#10b981", 0.18),
+      titleColor: THEME.muted,
+      nameColor: THEME.muted,
+      mutedColor: new Color("#6ee7b7", 0.88),
+      medalAlpha: 1,
+    };
+  }
+  const state = String((badge && badge.state) || "").toLowerCase();
+  if (state === "lost") {
+    return {
+      key: "lost",
+      cue: "LOST",
+      cueText: "LOST",
+      bgColor: new Color("#141922", 0.88),
+      borderColor: new Color("#475569", 0.78),
+      borderWidth: 1.1,
+      cueColor: THEME.muted,
+      cueBg: new Color("#475569", 0.28),
+      titleColor: new Color("#cbd5e1", 0.78),
+      nameColor: new Color("#cbd5e1", 0.78),
+      mutedColor: THEME.muted,
+      medalAlpha: 0.62,
+    };
+  }
+  if (state === "cracked") {
+    return {
+      key: "cracked",
+      cue: "CRACK",
+      cueText: "CRACK",
+      bgColor: new Color("#271620", 0.88),
+      borderColor: new Color("#fb7185", 0.74),
+      borderWidth: 1.2,
+      cueColor: new Color("#fb7185"),
+      cueBg: new Color("#fb7185", 0.16),
+      titleColor: THEME.text,
+      nameColor: THEME.text,
+      mutedColor: new Color("#fda4af", 0.88),
+      medalAlpha: 0.92,
+    };
+  }
+  return {
+    key: "urgent",
+    cue: "TODAY",
+    cueText: "TODAY",
+    bgColor: new Color("#211b15", 0.86),
+    borderColor: new Color("#f59e0b", 0.68),
+    borderWidth: 1.2,
+    cueColor: new Color("#fbbf24"),
+    cueBg: new Color("#f59e0b", 0.16),
+    titleColor: THEME.text,
+    nameColor: THEME.text,
+    mutedColor: new Color("#fcd34d", 0.85),
+    medalAlpha: 1,
+  };
+}
+
+function shortenTierLabel(rawLabel) {
+  const label = String(rawLabel || "").trim();
+  if (!label) return "";
+  if (label.toLowerCase() === "momentum") return "Mom.";
+  return label;
+}
+
+function formatMedalProgressSubline(badge, habit) {
+  if (isRestDay(habit, badge)) {
+    return "Rest day active";
+  }
+  if (badge) {
+    const state = String(badge.state || "active").toLowerCase();
+    const comeback = Number(badge.comeback_progress) || 0;
+    if (state === "lost" && comeback > 0) {
+      return "Comeback " + comeback + "/3";
+    }
+    if (state === "lost") {
+      return "Lost · complete to rebuild";
+    }
+    if (state === "cracked" && comeback > 0) {
+      return "Comeback " + comeback + "/3";
+    }
+    const nextThreshold = Number(badge.next_threshold);
+    const currentVal = Number(badge.current_value) || 0;
+    const unit = badge.unit === "completions" ? "x" : "d";
+    const nextLabel = shortenTierLabel(badge.next_tier_label);
+    if (isFinite(nextThreshold) && nextThreshold > 0 && currentVal < nextThreshold) {
+      if (nextLabel) {
+        return currentVal + "/" + nextThreshold + unit + " → " + nextLabel;
+      }
+      return currentVal + "/" + nextThreshold + unit;
+    }
+    const tierLabel = String(badge.tier_label || "").trim();
+    if (tierLabel) {
+      const matRaw = String(badge.material || "Master").trim();
+      const mat = matRaw.charAt(0).toUpperCase() + matRaw.slice(1);
+      return tierLabel + " · " + mat;
+    }
+    const material = String(badge.material || "").trim();
+    if (material) {
+      return material.charAt(0).toUpperCase() + material.slice(1);
+    }
+  }
+  const displayBadge = String(
+    (habit && (habit.display_badge || habit.book_range_label)) || ""
+  ).trim();
+  if (displayBadge && displayBadge.toLowerCase() !== "rest") {
+    return displayBadge;
+  }
+  const streak = Number(habit && habit.current_streak) || 0;
+  const streakUnit = habit && habit.streak_unit === "weeks" ? "w" : "d";
+  if (streak > 0) {
+    return streak + streakUnit + " streak";
+  }
+  return "Start today";
+}
+
+function selectHighlightBadge(featuredBadges) {
+  if (!Array.isArray(featuredBadges) || featuredBadges.length === 0) {
+    return null;
+  }
+
+  let bestUpcoming = null;
+  let bestRemaining = Infinity;
+  let bestRatio = -1;
+
+  let bestEarned = null;
+  let bestRank = -1;
+  let bestEarnedVal = -1;
+
+  for (let i = 0; i < featuredBadges.length; i++) {
+    const b = featuredBadges[i];
+    if (!b || typeof b !== "object") continue;
+    const state = String(b.state || "active").toLowerCase();
+    const currentVal = Number(b.current_value) || 0;
+    const nextThreshold = Number(b.next_threshold);
+
+    if (
+      state !== "lost" &&
+      isFinite(nextThreshold) &&
+      nextThreshold > 0 &&
+      currentVal < nextThreshold
+    ) {
+      const remaining = nextThreshold - currentVal;
+      const ratio = currentVal / nextThreshold;
+      if (
+        remaining < bestRemaining ||
+        (remaining === bestRemaining && ratio > bestRatio)
+      ) {
+        bestUpcoming = b;
+        bestRemaining = remaining;
+        bestRatio = ratio;
+      }
+    }
+
+    if (state !== "lost") {
+      const matKey = String(b.material || "").trim().toLowerCase();
+      const rank = MATERIAL_RANK[matKey] || 0;
+      if (
+        rank > bestRank ||
+        (rank === bestRank && currentVal > bestEarnedVal)
+      ) {
+        bestEarned = b;
+        bestRank = rank;
+        bestEarnedVal = currentVal;
+      }
+    }
+  }
+
+  if (bestUpcoming) {
+    const unit = bestUpcoming.unit === "completions" ? "x" : "d";
+    const namePart = String(bestUpcoming.habit_name || "").trim();
+    const nextLabel = shortenTierLabel(bestUpcoming.next_tier_label) || "next";
+    const label = namePart
+      ? "Next: " + truncateText(namePart, 12) + " · " + bestRemaining + unit + " to " + truncateText(nextLabel, 10)
+      : "Next: " + bestRemaining + unit + " to " + truncateText(nextLabel, 12);
+    return { label: label, badge: bestUpcoming };
+  }
+
+  if (bestEarned && (bestRank > 0 || bestEarned.tier_label)) {
+    const matRaw = String(bestEarned.material || "").trim();
+    const matLabel = matRaw
+      ? matRaw.charAt(0).toUpperCase() + matRaw.slice(1)
+      : String(bestEarned.tier_label || "Badge").trim();
+    const val = Number(bestEarned.current_value) || 0;
+    const unit = bestEarned.unit === "completions" ? "x" : "d";
+    const label = val > 0 ? "Best: " + matLabel + " · " + val + unit : "Best: " + matLabel;
+    return { label: label, badge: bestEarned };
+  }
+
+  return null;
+}
+
 function strokePolyline(ctx, points, hex, alpha, lineWidth) {
   if (!Array.isArray(points) || points.length < 2) return;
   const p = new Path();
@@ -744,61 +979,122 @@ function addHabitRow(parent, habit, isSmall) {
   }
 }
 
-function addHabitGridCard(parent, habit, cardWidth, cardHeight) {
+function addHabitGridCard(parent, habit, cardWidth, cardHeight, badge) {
+  const theme = getHabitCardTheme(habit, badge);
+  const medalBadge = badge || {
+    habit_id: habit.id,
+    theme: "orbit",
+    material: null,
+    state: "active",
+  };
+
   const card = parent.addStack();
   card.layoutHorizontally();
   card.centerAlignContent();
-  card.setPadding(6, 9, 6, 9);
-  card.backgroundColor = THEME.surface;
+  card.setPadding(4, 7, 4, 7);
+  card.backgroundColor = theme.bgColor;
+  card.borderColor = theme.borderColor;
+  card.borderWidth = theme.borderWidth;
   card.cornerRadius = 10;
   card.size = new Size(cardWidth, cardHeight);
 
-  const dotColor = habit.completed_today ? THEME.emerald : accentColor(habit.color);
-  const indicator = card.addText(habit.completed_today ? "✓" : "○");
-  indicator.font = Font.boldSystemFont(11);
-  indicator.textColor = dotColor;
+  const medalEl = card.addImage(drawMedalImage(medalBadge, 18));
+  medalEl.imageSize = new Size(18, 18);
 
-  card.addSpacer(5);
+  card.addSpacer(6);
 
-  const emoji = card.addText(String(habit.emoji || "•"));
-  emoji.font = Font.systemFont(11);
+  const textStack = card.addStack();
+  textStack.layoutVertically();
+  textStack.spacing = 1;
 
-  card.addSpacer(4);
+  const topRow = textStack.addStack();
+  topRow.layoutHorizontally();
+  topRow.centerAlignContent();
 
-  const streak = Number(habit.current_streak) || 0;
-  const streakSuffix = habit.streak_unit === "weeks" ? "w" : "d";
-  const badgeLabel = String(habit.display_badge || habit.book_range_label || "").trim();
-  const maxNameLen = streak > 0 ? 12 : 15;
+  const name = topRow.addText(truncateText(habit.name, 11));
+  name.font = Font.semiboldSystemFont(10);
+  name.textColor = theme.nameColor;
+  name.lineLimit = 1;
 
-  if (badgeLabel) {
-    const textStack = card.addStack();
-    textStack.layoutVertically();
-    textStack.spacing = 1;
+  topRow.addSpacer();
 
-    const name = textStack.addText(truncateText(habit.name, maxNameLen));
-    name.font = Font.mediumSystemFont(11);
-    name.textColor = habit.completed_today ? THEME.muted : THEME.text;
-    name.lineLimit = 1;
+  const cuePill = topRow.addStack();
+  cuePill.layoutHorizontally();
+  cuePill.centerAlignContent();
+  cuePill.setPadding(1, 3, 1, 3);
+  cuePill.backgroundColor = theme.cueBg;
+  cuePill.cornerRadius = 4;
 
-    const sub = textStack.addText(badgeLabel);
-    sub.font = Font.semiboldSystemFont(9);
-    sub.textColor = habit.is_finished ? THEME.emerald : THEME.accent;
-    sub.lineLimit = 1;
-  } else {
-    const name = card.addText(truncateText(habit.name, maxNameLen));
-    name.font = Font.mediumSystemFont(11);
-    name.textColor = habit.completed_today ? THEME.muted : THEME.text;
-    name.lineLimit = 1;
-  }
+  const cueLbl = cuePill.addText(theme.cueText);
+  cueLbl.font = Font.boldSystemFont(6);
+  cueLbl.textColor = theme.cueColor;
+  cueLbl.lineLimit = 1;
 
-  card.addSpacer();
+  const subText = formatMedalProgressSubline(badge, habit);
+  const sub = textStack.addText(truncateText(subText, 19));
+  sub.font = Font.mediumSystemFont(8);
+  sub.textColor = theme.mutedColor;
+  sub.lineLimit = 1;
 
-  if (streak > 0) {
-    const streakLabel = card.addText(String(streak) + streakSuffix);
-    streakLabel.font = Font.semiboldSystemFont(10);
-    streakLabel.textColor = habit.completed_today ? THEME.emerald : THEME.accent;
-    streakLabel.lineLimit = 1;
-  }
+  return card;
+}
+
+function addMediumHabitCard(parent, habit, badge, cardWidth, cardHeight) {
+  const theme = getHabitCardTheme(habit, badge);
+  const medalBadge = badge || {
+    habit_id: habit.id,
+    theme: "orbit",
+    material: null,
+    state: "active",
+  };
+
+  const card = parent.addStack();
+  card.layoutHorizontally();
+  card.centerAlignContent();
+  card.setPadding(5, 7, 5, 7);
+  card.backgroundColor = theme.bgColor;
+  card.borderColor = theme.borderColor;
+  card.borderWidth = theme.borderWidth;
+  card.cornerRadius = 10;
+  card.size = new Size(cardWidth, cardHeight);
+
+  const medalEl = card.addImage(drawMedalImage(medalBadge, 22));
+  medalEl.imageSize = new Size(22, 22);
+
+  card.addSpacer(6);
+
+  const textStack = card.addStack();
+  textStack.layoutVertically();
+  textStack.spacing = 2;
+
+  const topRow = textStack.addStack();
+  topRow.layoutHorizontally();
+  topRow.centerAlignContent();
+
+  const name = topRow.addText(truncateText(habit.name, 11));
+  name.font = Font.semiboldSystemFont(10);
+  name.textColor = theme.nameColor;
+  name.lineLimit = 1;
+
+  topRow.addSpacer();
+
+  const cuePill = topRow.addStack();
+  cuePill.layoutHorizontally();
+  cuePill.centerAlignContent();
+  cuePill.setPadding(1, 4, 1, 4);
+  cuePill.backgroundColor = theme.cueBg;
+  cuePill.cornerRadius = 4;
+
+  const cueLbl = cuePill.addText(theme.cueText);
+  cueLbl.font = Font.boldSystemFont(6.5);
+  cueLbl.textColor = theme.cueColor;
+  cueLbl.lineLimit = 1;
+
+  const subText = formatMedalProgressSubline(badge, habit);
+  const sub = textStack.addText(truncateText(subText, 19));
+  sub.font = Font.mediumSystemFont(8);
+  sub.textColor = theme.mutedColor;
+  sub.lineLimit = 1;
 
   return card;
 }
@@ -855,6 +1151,8 @@ function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadg
   const isDone = !!habit.completed_today;
   const statusColor = isDone ? THEME.emerald : accentColor(habit.color);
   const matchedBadge = findBadgeForHabit(featuredBadges, habit);
+  const cardTheme = getHabitCardTheme(habit, matchedBadge);
+  const smallCueLabel = cardTheme.key === "cracked" ? "CRACKING" : cardTheme.cueText;
   const medalBadge = matchedBadge || {
     habit_id: habit.id,
     theme: "orbit",
@@ -879,12 +1177,12 @@ function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadg
   statusPill.layoutHorizontally();
   statusPill.centerAlignContent();
   statusPill.setPadding(1, 5, 1, 5);
-  statusPill.backgroundColor = THEME.surface;
+  statusPill.backgroundColor = cardTheme.cueBg;
   statusPill.cornerRadius = 5;
 
-  const statusText = statusPill.addText(isDone ? "✓ Done" : "○ Pending");
-  statusText.font = Font.semiboldSystemFont(8);
-  statusText.textColor = statusColor;
+  const statusText = statusPill.addText(smallCueLabel);
+  statusText.font = Font.boldSystemFont(8);
+  statusText.textColor = cardTheme.cueColor;
   statusText.lineLimit = 1;
 
   header.addSpacer();
@@ -911,14 +1209,21 @@ function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadg
 
   w.addSpacer(6);
 
-  // Badge (if present)
+  // Concise medal progress sub-line
+  const progressLine = formatMedalProgressSubline(matchedBadge, habit);
   const badgeLabel = String(habit.display_badge || habit.book_range_label || "").trim();
-  if (badgeLabel) {
+  if (matchedBadge) {
+    const progressEl = w.addText(truncateText(progressLine, 24));
+    progressEl.font = Font.semiboldSystemFont(10);
+    progressEl.textColor = cardTheme.mutedColor;
+    progressEl.lineLimit = 1;
+    w.addSpacer(3);
+  } else if (badgeLabel) {
     const badgeText = w.addText(badgeLabel);
     badgeText.font = Font.semiboldSystemFont(11);
     badgeText.textColor = habit.is_finished ? THEME.emerald : THEME.accent;
     badgeText.lineLimit = 1;
-    w.addSpacer(4);
+    w.addSpacer(3);
   }
 
   // Streak line with proper d/w unit
@@ -946,6 +1251,128 @@ function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadg
   return w;
 }
 
+function buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges) {
+  const habits = Array.isArray(safeData.habits) ? safeData.habits : [];
+  const visualStatus = visualState ? visualState.status : "thriving";
+  const statusHex = VISUAL_STATUS_COLORS[visualStatus] || "#94a3b8";
+
+  const w = createBaseWidget(visualStatus, 658, 308);
+  if (OPEN_URL_ON_TAP) {
+    w.url = BASE_URL;
+  }
+  w.setPadding(10, 12, 9, 12);
+
+  const todayCompleted = Number(safeData.today_completed) || 0;
+  const todayTotal = Number(safeData.today_total) || 0;
+  const todayPct = Math.max(0, Math.min(100, Number(safeData.today_pct) || 0));
+  const isComplete = todayTotal > 0 && todayPct >= 100;
+  const kpiColor = isComplete ? THEME.emerald : THEME.text;
+  const visibleHabits = habits.slice(0, 4);
+
+  // Compact single-row header: Orbit + urgent status pill + KPI ratio
+  const header = w.addStack();
+  header.layoutHorizontally();
+  header.centerAlignContent();
+
+  const brand = header.addText("Orbit");
+  brand.font = Font.boldSystemFont(13);
+  brand.textColor = THEME.text;
+
+  if (visualState && visualState.headline) {
+    header.addSpacer(6);
+    const pill = header.addStack();
+    pill.layoutHorizontally();
+    pill.centerAlignContent();
+    pill.setPadding(2, 6, 2, 6);
+    pill.backgroundColor = new Color(statusHex, 0.16);
+    pill.cornerRadius = 6;
+
+    const dot = pill.addText("●");
+    dot.font = Font.systemFont(6);
+    dot.textColor = new Color(statusHex);
+
+    pill.addSpacer(3);
+
+    const pillText = pill.addText(truncateText(visualState.headline, 30));
+    pillText.font = Font.semiboldSystemFont(8.5);
+    pillText.textColor = new Color(statusHex);
+    pillText.lineLimit = 1;
+  }
+
+  header.addSpacer();
+
+  const kpi = header.addText(todayCompleted + "/" + todayTotal);
+  kpi.font = Font.boldSystemFont(12);
+  kpi.textColor = kpiColor;
+
+  w.addSpacer(7);
+
+  // 2x2 per-habit visual cards (up to 4 habits)
+  if (visibleHabits.length === 0) {
+    const empty = w.addText("No active habits yet");
+    empty.font = Font.systemFont(11);
+    empty.textColor = THEME.muted;
+  } else {
+    const gridStack = w.addStack();
+    gridStack.layoutVertically();
+    gridStack.spacing = 6;
+
+    const cardWidth = 148;
+    const cardHeight = 40;
+    for (let i = 0; i < visibleHabits.length; i += 2) {
+      const pairRow = gridStack.addStack();
+      pairRow.layoutHorizontally();
+      pairRow.spacing = 8;
+
+      const leftHabit = visibleHabits[i];
+      const leftBadge = findBadgeForHabit(featuredBadges, leftHabit);
+      addMediumHabitCard(pairRow, leftHabit, leftBadge, cardWidth, cardHeight);
+
+      if (i + 1 < visibleHabits.length) {
+        const rightHabit = visibleHabits[i + 1];
+        const rightBadge = findBadgeForHabit(featuredBadges, rightHabit);
+        addMediumHabitCard(pairRow, rightHabit, rightBadge, cardWidth, cardHeight);
+      } else {
+        const placeholder = pairRow.addStack();
+        placeholder.layoutHorizontally();
+        placeholder.size = new Size(cardWidth, cardHeight);
+        placeholder.addSpacer();
+      }
+    }
+  }
+
+  w.addSpacer();
+
+  // Slim single-line footer: medal highlight + timestamp
+  const footer = w.addStack();
+  footer.layoutHorizontally();
+  footer.centerAlignContent();
+
+  const highlight = selectHighlightBadge(featuredBadges);
+  if (highlight && highlight.label) {
+    const hlText = footer.addText(truncateText(highlight.label, 34));
+    hlText.font = Font.semiboldSystemFont(9);
+    hlText.textColor = THEME.muted;
+    hlText.lineLimit = 1;
+  } else {
+    const topStreak = Number(safeData.top_streak) || 0;
+    const topStreakUnit = safeData.top_streak_unit === "w" ? "w" : "d";
+    const topHabit = String(safeData.top_streak_habit || "").trim();
+    const fallbackMsg = topStreak > 0
+      ? "🔥 " + topStreak + topStreakUnit + " · " + truncateText(topHabit, 22)
+      : "Start a streak today";
+    const fText = footer.addText(fallbackMsg);
+    fText.font = Font.mediumSystemFont(9);
+    fText.textColor = isComplete ? THEME.emerald : THEME.muted;
+    fText.lineLimit = 1;
+  }
+
+  footer.addSpacer();
+  addWidgetFooterTimestamp(footer, false, cacheMeta);
+
+  return w;
+}
+
 function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
   const safeData = data && typeof data === "object" ? data : {};
   const habits = Array.isArray(safeData.habits) ? safeData.habits : [];
@@ -960,7 +1387,11 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
     }
   }
 
-  const bgWidth = isLarge ? 680 : isSmall ? 320 : 680;
+  if (!isSmall && !isLarge) {
+    return buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges);
+  }
+
+  const bgWidth = isLarge ? 680 : 320;
   const bgHeight = isLarge ? 720 : 320;
   const w = createBaseWidget(visualStatus, bgWidth, bgHeight);
   if (OPEN_URL_ON_TAP) {
@@ -1064,10 +1495,22 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
       pairRow.layoutHorizontally();
       pairRow.spacing = 8;
 
-      addHabitGridCard(pairRow, visibleHabits[i], cardWidth, cardHeight);
+      addHabitGridCard(
+        pairRow,
+        visibleHabits[i],
+        cardWidth,
+        cardHeight,
+        findBadgeForHabit(featuredBadges, visibleHabits[i])
+      );
 
       if (i + 1 < visibleHabits.length) {
-        addHabitGridCard(pairRow, visibleHabits[i + 1], cardWidth, cardHeight);
+        addHabitGridCard(
+          pairRow,
+          visibleHabits[i + 1],
+          cardWidth,
+          cardHeight,
+          findBadgeForHabit(featuredBadges, visibleHabits[i + 1])
+        );
       } else {
         const placeholder = pairRow.addStack();
         placeholder.layoutHorizontally();

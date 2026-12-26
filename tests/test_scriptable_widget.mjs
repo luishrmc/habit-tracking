@@ -40,6 +40,19 @@ function collectImages(node, out = []) {
   return out;
 }
 
+function collectStacks(node, out = []) {
+  if (!node) return out;
+  if (node.kind === "stack") {
+    out.push(node);
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      collectStacks(child, out);
+    }
+  }
+  return out;
+}
+
 function makeHarness({
   widgetFamily = "large",
   widgetParameter = "",
@@ -576,7 +589,230 @@ await runTest("All 5 medal themes and badge states render cleanly with expected 
   assert.equal(orbitMedals.length, 1, "orbit theme medal must draw cleanly");
 });
 
-await runTest("Legacy cached payload missing visual_state and featured_badges renders on Large and Small", async () => {
+await runTest("Medium widget renders 658x308 canvas across all 5 statuses, caps cards at 4, draws 22x22 medals, and renders highlight footer", async () => {
+  const headline = "2 habits left today";
+  for (const status of ["thriving", "at_risk", "cracking", "broken", "shielded"]) {
+    const res = await makeHarness({
+      widgetFamily: "medium",
+      responseSummary: makeSummary({
+        habits: makeHabits(7),
+        today_completed: 5,
+        today_total: 7,
+        visual_state: {
+          status,
+          missed_days: status === "broken" ? 3 : status === "cracking" ? 1 : 0,
+          completion_ratio_today: 5 / 7,
+          headline,
+        },
+        featured_badges: [
+          {
+            habit_id: 101,
+            habit_name: "Habit 1",
+            theme: "read",
+            material: "bronze",
+            state: "active",
+            tier_label: "Bronze",
+            unit: "days",
+            current_value: 2,
+            next_threshold: 3,
+            next_tier_label: "Spark",
+          },
+          {
+            habit_id: 102,
+            habit_name: "Morning Run",
+            theme: "run",
+            material: "gold",
+            state: "active",
+            tier_label: "Gold",
+            unit: "days",
+            current_value: 30,
+          },
+        ],
+      }),
+    }).run();
+
+    assert.equal(res.consoleErrors.length, 0, `medium ${status} had console errors: ${res.consoleErrors.join("; ")}`);
+    assert.equal(res.completed, true, `medium ${status} did not call Script.complete()`);
+    assert.ok(res.widget.backgroundImage, `medium ${status} must assign backgroundImage`);
+    assert.equal(res.widget.backgroundImage.width, 658, `medium ${status} canvas width must be 658`);
+    assert.equal(res.widget.backgroundImage.height, 308, `medium ${status} canvas height must be 308`);
+
+    const texts = collectTexts(res.widget);
+    assert.ok(texts.includes("Orbit"), `medium ${status} must render Orbit header`);
+    assert.ok(texts.includes(headline), `medium ${status} must render visual_state.headline`);
+    assert.ok(texts.includes("5/7"), `medium ${status} must render KPI ratio`);
+    assert.ok(texts.includes("Habit 1"), `medium ${status} must include 1st habit`);
+    assert.ok(texts.includes("Habit 4"), `medium ${status} must include 4th habit`);
+    assert.equal(texts.includes("Habit 5"), false, `medium ${status} must cap at 4 habits`);
+    assert.equal(texts.includes("Habit 6"), false, `medium ${status} must cap at 4 habits`);
+
+    const medals = collectImages(res.widget).filter(
+      (img) => img.imageSize && img.imageSize.width === 22 && img.imageSize.height === 22
+    );
+    assert.equal(medals.length, 4, `medium ${status} must draw 4 22x22 themed medals`);
+
+    assert.ok(
+      texts.some((t) => t.startsWith("Next:")),
+      `medium ${status} must render 'Next:' highlight footer when upcoming badge exists`
+    );
+  }
+
+  // Verify 'Best:' highlight footer when all badges are earned with no upcoming threshold
+  const bestRes = await makeHarness({
+    widgetFamily: "medium",
+    responseSummary: makeSummary({
+      habits: makeHabits(4),
+      featured_badges: [
+        {
+          habit_id: 101,
+          theme: "read",
+          material: "platinum",
+          state: "active",
+          tier_label: "Platinum",
+          unit: "days",
+          current_value: 60,
+        },
+        {
+          habit_id: 102,
+          theme: "run",
+          material: "gold",
+          state: "active",
+          tier_label: "Gold",
+          unit: "days",
+          current_value: 30,
+        },
+      ],
+    }),
+  }).run();
+
+  const bestTexts = collectTexts(bestRes.widget);
+  assert.ok(
+    bestTexts.some((t) => t.startsWith("Best:")),
+    "medium widget must render 'Best:' highlight footer when no upcoming threshold exists"
+  );
+});
+
+await runTest("Per-habit status cards differentiate DONE, TODAY, CRACK, LOST, and REST on medium and large", async () => {
+  const mixedHabits = [
+    { id: 201, name: "Read", emoji: "📚", color: "indigo", completed_today: true, current_streak: 5, streak_unit: "days" },
+    { id: 202, name: "Walk", emoji: "🚶", color: "amber", completed_today: false, current_streak: 2, streak_unit: "days" },
+    { id: 203, name: "Stretch", emoji: "🧘", color: "rose", completed_today: false, current_streak: 14, streak_unit: "days" },
+    { id: 204, name: "Journal", emoji: "📓", color: "sky", completed_today: false, current_streak: 0, streak_unit: "days" },
+    { id: 205, name: "Gym", emoji: "🏋️", color: "emerald", completed_today: false, current_streak: 10, streak_unit: "days", display_badge: "Rest" },
+  ];
+  const mixedBadges = [
+    { habit_id: 201, theme: "read", material: "bronze", state: "active", tier_label: "Bronze", unit: "days", current_value: 5, next_threshold: 7, next_tier_label: "Silver" },
+    { habit_id: 202, theme: "run", material: "iron", state: "active", tier_label: "Iron", unit: "days", current_value: 2, next_threshold: 3, next_tier_label: "Spark" },
+    { habit_id: 203, theme: "hygiene", material: "silver", state: "cracked", comeback_progress: 1, tier_label: "Silver", unit: "days", current_value: 14 },
+    { habit_id: 204, theme: "sleep", material: "bronze", state: "lost", comeback_progress: 2, tier_label: "Bronze", unit: "days", current_value: 0 },
+    { habit_id: 205, theme: "orbit", material: "gold", state: "active", is_rest_today: true, tier_label: "Gold", unit: "days", current_value: 10 },
+  ];
+
+  // Large displays all 5 status cards simultaneously
+  const largeRes = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: makeSummary({ habits: mixedHabits, featured_badges: mixedBadges }),
+  }).run();
+
+  const largeTexts = collectTexts(largeRes.widget);
+  for (const cue of ["DONE", "TODAY", "CRACK", "LOST", "REST"]) {
+    assert.ok(largeTexts.includes(cue), `large widget must render cue '${cue}'`);
+  }
+
+  const largeBorderHexes = new Set(
+    collectStacks(largeRes.widget)
+      .filter((s) => s.borderColor && s.borderColor.hex)
+      .map((s) => s.borderColor.hex.toLowerCase())
+  );
+  for (const hex of ["#10b981", "#f59e0b", "#fb7185", "#475569", "#38bdf8"]) {
+    assert.equal(largeBorderHexes.has(hex), true, `large widget must render border color ${hex}`);
+  }
+
+  // Medium displays first 4 (DONE, TODAY, CRACK, LOST), and REST when in top 4
+  const medRes1 = await makeHarness({
+    widgetFamily: "medium",
+    responseSummary: makeSummary({ habits: mixedHabits, featured_badges: mixedBadges }),
+  }).run();
+  const medTexts1 = collectTexts(medRes1.widget);
+  for (const cue of ["DONE", "TODAY", "CRACK", "LOST"]) {
+    assert.ok(medTexts1.includes(cue), `medium widget must render cue '${cue}'`);
+  }
+  const medBorders1 = new Set(
+    collectStacks(medRes1.widget)
+      .filter((s) => s.borderColor && s.borderColor.hex)
+      .map((s) => s.borderColor.hex.toLowerCase())
+  );
+  for (const hex of ["#10b981", "#f59e0b", "#fb7185", "#475569"]) {
+    assert.equal(medBorders1.has(hex), true, `medium widget must render border color ${hex}`);
+  }
+
+  const medRes2 = await makeHarness({
+    widgetFamily: "medium",
+    responseSummary: makeSummary({
+      habits: [mixedHabits[4], mixedHabits[0], mixedHabits[1], mixedHabits[2]],
+      featured_badges: mixedBadges,
+    }),
+  }).run();
+  assert.ok(collectTexts(medRes2.widget).includes("REST"), "medium widget must render cue 'REST'");
+  const medBorders2 = new Set(
+    collectStacks(medRes2.widget)
+      .filter((s) => s.borderColor && s.borderColor.hex)
+      .map((s) => s.borderColor.hex.toLowerCase())
+  );
+  assert.equal(medBorders2.has("#38bdf8"), true, "medium widget must render REST border color #38bdf8");
+});
+
+await runTest("Next-medal progress sublines and Small single-habit urgent cues render accurately", async () => {
+  const habits = [
+    { id: 301, name: "Spark Habit", emoji: "⚡", color: "emerald", completed_today: true, current_streak: 2, streak_unit: "days" },
+    { id: 302, name: "Mom Habit", emoji: "🚀", color: "indigo", completed_today: false, current_streak: 14, streak_unit: "days" },
+    { id: 303, name: "Crack Habit", emoji: "🩹", color: "rose", completed_today: false, current_streak: 10, streak_unit: "days" },
+    { id: 304, name: "Lost Habit", emoji: "🌑", color: "sky", completed_today: false, current_streak: 0, streak_unit: "days" },
+    { id: 305, name: "Rest Habit", emoji: "🛡️", color: "sky", completed_today: false, current_streak: 7, streak_unit: "days", display_badge: "Rest" },
+    { id: 306, name: "Max Habit", emoji: "💎", color: "violet", completed_today: true, current_streak: 180, streak_unit: "days" },
+  ];
+  const badges = [
+    { habit_id: 301, theme: "run", material: "iron", state: "active", tier_label: "Iron", unit: "days", current_value: 2, next_threshold: 3, next_tier_label: "Spark" },
+    { habit_id: 302, theme: "read", material: "silver", state: "active", tier_label: "Silver", unit: "days", current_value: 14, next_threshold: 21, next_tier_label: "Momentum" },
+    { habit_id: 303, theme: "hygiene", material: "gold", state: "cracked", comeback_progress: 2, tier_label: "Gold", unit: "days", current_value: 10 },
+    { habit_id: 304, theme: "sleep", material: "bronze", state: "lost", comeback_progress: 2, tier_label: "Bronze", unit: "days", current_value: 0 },
+    { habit_id: 305, theme: "orbit", material: "copper", state: "active", is_rest_today: true, tier_label: "Copper", unit: "days", current_value: 7 },
+    { habit_id: 306, theme: "orbit", material: "diamond", state: "active", tier_label: "Legend", unit: "days", current_value: 180 },
+  ];
+
+  // Large checks all progress sublines produced by formatMedalProgressSubline
+  const largeRes = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: makeSummary({ habits, featured_badges: badges }),
+  }).run();
+  const largeTexts = collectTexts(largeRes.widget);
+  assert.ok(largeTexts.includes("2/3d → Spark"), "Must render '2/3d → Spark'");
+  assert.ok(largeTexts.includes("14/21d → Mom."), "Must render '14/21d → Mom.'");
+  assert.ok(largeTexts.includes("Comeback 2/3"), "Must render 'Comeback 2/3'");
+  assert.ok(largeTexts.includes("Legend · Diamond"), "Must render earned max tier 'Legend · Diamond'");
+  assert.ok(largeTexts.includes("Rest day active"), "Must render 'Rest day active'");
+
+  // Small single-habit widget emits matching cue for each state
+  const cases = [
+    { param: "301", cue: "DONE", subline: "2/3d → Spark" },
+    { param: "302", cue: "TODAY", subline: "14/21d → Mom." },
+    { param: "303", cue: "CRACKING", subline: "Comeback 2/3" },
+    { param: "304", cue: "LOST", subline: "Comeback 2/3" },
+    { param: "305", cue: "REST", subline: "Rest day active" },
+  ];
+  for (const tc of cases) {
+    const res = await makeHarness({
+      widgetFamily: "small",
+      widgetParameter: tc.param,
+      responseSummary: makeSummary({ habits, featured_badges: badges }),
+    }).run();
+    const texts = collectTexts(res.widget);
+    assert.ok(texts.includes(tc.cue), `Small widget (${tc.param}) must emit cue '${tc.cue}'`);
+    assert.ok(texts.includes(tc.subline), `Small widget (${tc.param}) must emit subline '${tc.subline}'`);
+  }
+});
+
+await runTest("Legacy cached payload missing visual_state and featured_badges renders on Small, Medium, and Large", async () => {
   const legacy = {
     savedAt: Date.now() - 60_000,
     summary: {
@@ -593,6 +829,7 @@ await runTest("Legacy cached payload missing visual_state and featured_badges re
 
   for (const cfg of [
     { widgetFamily: "large", widgetParameter: "" },
+    { widgetFamily: "medium", widgetParameter: "" },
     { widgetFamily: "small", widgetParameter: "" },
     { widgetFamily: "small", widgetParameter: "102" },
   ]) {

@@ -14,7 +14,10 @@ A lightweight, read-only iOS Home Screen widget for **Habit Orbit** built for **
 ## Add to Home Screen
 
 1. Long-press your iPhone Home Screen → tap **+** (or **Edit → Add Widget**).
-2. Search for **Scriptable** and choose **Small** (3 habits, or 1 focused habit via `Parameter`), **Medium** (6 habits), or **Large** (up to **12 habits in a compact 2-column card grid**).
+2. Search for **Scriptable** and choose one of the 3 supported sizes:
+   - **Small** — 3 habits, or **1 focused habit** via `Parameter` with urgent status cue (`DONE` / `TODAY` / `CRACKING` / `LOST` / `REST`), top-right `28×28` medal, and next-medal progress line.
+   - **Medium** *(recommended for Home Screen with app rows below)* — horizontal `658×308` canvas with a compact single-row header (urgent status pill + KPI ratio), **2×2 per-habit visual status cards** (up to 4 habits with `22×22` themed medals + progress sub-lines), and a slim highlight footer showing the closest upcoming or highest earned medal.
+   - **Large** — up to **12 habits** in a 2-column grid of per-habit status-themed cards with mini `18×18` medals + progress cues, headline pill, progress bar, and the **Medal Shelf footer** (up to 4 `featured_badges`).
 3. Long-press the placed widget → **Edit Widget**:
    - **Script:** `Orbit Habits`
    - **When Interacting:** `Open URL`
@@ -36,8 +39,14 @@ A lightweight, read-only iOS Home Screen widget for **Habit Orbit** built for **
   - `sleep` — Crescent moon + star dot
   - `hygiene` — Water droplet silhouette
   - `orbit` — Planet core + orbital ring (default fallback)
-- **Large Widget Headline & Medal Shelf:** Displays a compact `visual_state.headline` pill beneath the header and a slim **Medal Shelf footer** showing up to **4 `featured_badges`** with tier/state labels (`Spark 3d`, `Lost`, `2/3`, `Rest`, or next threshold).
-- **Small Single-Habit Medal:** When `Parameter` matches a habit (by ID or case-insensitive name), the matching medal from `featured_badges` (or an `orbit` fallback ring) renders in the top-right corner.
+- **Per-Habit Status Card Themes (`getHabitCardTheme`):** On **Medium** and **Large** widgets, every habit card is individually tinted by its current status (priority order):
+  - **`REST`** (cool blue `#38bdf8`) — Rest Day shield active; protects streaks with zero cracks.
+  - **`DONE`** (emerald `#10b981`) — Completed today.
+  - **`LOST`** (faded charcoal / slate `#475569`) — Streak broken; shows comeback progress (`Comeback X/3`) or rebuild prompt.
+  - **`CRACK`** (`CRACKING` on Small, rose `#fb7185`) — One miss away from breaking; shows comeback progress when active.
+  - **`TODAY`** (amber `#f59e0b`) — Incomplete today; actionable reminder with next-medal progress (`X/Yd → Tier`).
+- **Medium Highlight Footer & Large Medal Shelf:** Medium displays a slim footer highlighting the **closest upcoming medal** (or **highest earned medal**) alongside the live/cached timestamp. Large preserves the slim **Medal Shelf footer** showing up to **4 `featured_badges`** with tier/state labels (`Spark 3d`, `Lost`, `2/3`, `Rest`, or next threshold).
+- **Small Single-Habit Card:** When `Parameter` matches a habit (by ID or case-insensitive name), the matching medal from `featured_badges` (or an `orbit` fallback ring) renders in the top-right corner with its urgent status pill (`DONE` / `TODAY` / `CRACKING` / `LOST` / `REST`) and concise next-medal progress line.
 - **Generic `display_badge` & `top_streak_unit`:** Works across all 8 habit types (`p. 41–60`, `3/4 wk`, `L7–8`, `5/8`, `2/3`, `12d`, `4/5`, `Rest`) while keeping `WidgetHabitItem` locked at 13 top-level keys. Footer streak displays `d` or `w` using `top_streak_unit`.
 - **Fast read-only dashboard:** Tapping anywhere on the widget opens Orbit at `BASE_URL` for instant check-ins (`OPEN_URL_ON_TAP = false` inside individual rows).
 - **Local snapshot cache & legacy safety:** On every successful fetch, the script saves `orbit-widget-cache.json` via `FileManager.local()`. If a request fails or times out (for example, while Tailscale is reconnecting), it renders the last snapshot with an amber **`Cached · HH:MM`** footer (`C HH:MM` on Small). Missing or `null` `visual_state` / `featured_badges` fields in legacy caches fall back safely without throwing. The **`OFFLINE`** screen appears only when no cache exists.
