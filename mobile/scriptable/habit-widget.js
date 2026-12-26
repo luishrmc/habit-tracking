@@ -34,17 +34,53 @@ const VISUAL_STATUS_COLORS = {
 };
 
 const MEDAL_MATERIALS = {
-  iron: { rim: "#64748b", face: "#334155", hi: "#94a3b8" },
-  bronze: { rim: "#b45309", face: "#78350f", hi: "#d97706" },
-  copper: { rim: "#c2410c", face: "#7c2d12", hi: "#fb923c" },
-  silver: { rim: "#cbd5e1", face: "#64748b", hi: "#f8fafc" },
-  gold: { rim: "#eab308", face: "#a16207", hi: "#fef08a" },
-  platinum: { rim: "#e2e8f0", face: "#94a3b8", hi: "#f1f5f9" },
-  obsidian: { rim: "#6366f1", face: "#1e1b4b", hi: "#a5b4fc" },
-  diamond: { rim: "#38bdf8", face: "#0369a1", hi: "#bae6fd" },
+  iron: { rim: "#64748b", face: "#1e293b", hi: "#94a3b8", wing: "#475569", inner: "#0f172a" },
+  bronze: { rim: "#b45309", face: "#451a03", hi: "#f59e0b", wing: "#92400e", inner: "#1c120b" },
+  copper: { rim: "#c2410c", face: "#431407", hi: "#fb923c", wing: "#9a3412", inner: "#1c0f0a" },
+  silver: { rim: "#cbd5e1", face: "#334155", hi: "#f8fafc", wing: "#64748b", inner: "#0f172a" },
+  gold: { rim: "#eab308", face: "#713f12", hi: "#fef08a", wing: "#ca8a04", inner: "#1a1407" },
+  platinum: { rim: "#e2e8f0", face: "#475569", hi: "#f1f5f9", wing: "#94a3b8", inner: "#0f172a" },
+  obsidian: { rim: "#6366f1", face: "#1e1b4b", hi: "#a5b4fc", wing: "#4338ca", inner: "#0b0a1f" },
+  diamond: { rim: "#38bdf8", face: "#0c4a6e", hi: "#bae6fd", wing: "#0284c7", inner: "#081c2b" },
 };
 
-const MEDAL_FALLBACK_MATERIAL = { rim: "#475569", face: "#1e293b", hi: "#64748b" };
+const TIER_TO_MATERIAL = {
+  spark: "iron",
+  seed: "bronze",
+  momentum: "copper",
+  groove: "silver",
+  automatic: "gold",
+  cemented: "platinum",
+  anchored: "obsidian",
+  permanent: "diamond",
+};
+
+const CREST_TIER_BRACKETS = {
+  spark: 1,
+  iron: 1,
+  seed: 1,
+  bronze: 1,
+  momentum: 2,
+  copper: 2,
+  groove: 2,
+  silver: 2,
+  automatic: 3,
+  gold: 3,
+  cemented: 3,
+  platinum: 3,
+  anchored: 4,
+  obsidian: 4,
+  permanent: 4,
+  diamond: 4,
+};
+
+const MEDAL_FALLBACK_MATERIAL = {
+  rim: "#475569",
+  face: "#1e293b",
+  hi: "#64748b",
+  wing: "#334155",
+  inner: "#0f172a",
+};
 
 const ACCENT_MAP = {
   indigo: "#6366f1",
@@ -408,10 +444,10 @@ function drawGlow(ctx, cx, cy, rx, ry, hex, alpha) {
 }
 
 function drawBackgroundImage(status, width, height) {
-  const w = Math.max(100, Math.min(338, Math.round(Number(width) || 338)));
-  const h = Math.max(100, Math.min(354, Math.round(Number(height) || 354)));
+  const w = Math.max(100, Math.min(676, Math.round(Number(width) || 676)));
+  const h = Math.max(100, Math.min(708, Math.round(Number(height) || 708)));
   const mode = normalizeVisualStatus(status);
-  const scale = Math.max(0.45, Math.min(1, Math.min(w, h) / 320));
+  const scale = Math.max(0.9, Math.min(2, Math.min(w, h) / 320));
   const cornerR = Math.round(Math.min(w, h) * 0.08);
   const inset = 1.5 * scale;
 
@@ -594,193 +630,315 @@ function drawBackgroundImage(status, width, height) {
   return ctx.getImage();
 }
 
+function buildPolygonPath(points) {
+  const p = new Path();
+  if (!Array.isArray(points) || points.length === 0) return p;
+  p.move(new Point(points[0][0], points[0][1]));
+  for (let i = 1; i < points.length; i++) {
+    p.addLine(new Point(points[i][0], points[i][1]));
+  }
+  p.closeSubpath();
+  return p;
+}
+
+function resolveCrestBracket(badge) {
+  const tierKey = String((badge && badge.tier_id) || "").trim().toLowerCase();
+  if (tierKey && CREST_TIER_BRACKETS[tierKey]) {
+    return CREST_TIER_BRACKETS[tierKey];
+  }
+  const matKey = String((badge && badge.material) || "").trim().toLowerCase();
+  if (matKey && CREST_TIER_BRACKETS[matKey]) {
+    return CREST_TIER_BRACKETS[matKey];
+  }
+  return 1;
+}
+
 function resolveMedalPalette(badge) {
   const state = String((badge && badge.state) || "active").toLowerCase();
   if (state === "lost") {
     return MEDAL_FALLBACK_MATERIAL;
   }
-  const key = String((badge && badge.material) || "").trim().toLowerCase();
-  return MEDAL_MATERIALS[key] || MEDAL_FALLBACK_MATERIAL;
+  const matKey = String((badge && badge.material) || "").trim().toLowerCase();
+  if (matKey && MEDAL_MATERIALS[matKey]) {
+    return MEDAL_MATERIALS[matKey];
+  }
+  const tierKey = String((badge && badge.tier_id) || "").trim().toLowerCase();
+  const mappedMat = TIER_TO_MATERIAL[tierKey];
+  if (mappedMat && MEDAL_MATERIALS[mappedMat]) {
+    return MEDAL_MATERIALS[mappedMat];
+  }
+  return MEDAL_FALLBACK_MATERIAL;
 }
 
-function drawMedalEmblem(ctx, theme, cx, cy, r, strokeHex, alpha) {
-  const t = String(theme || "orbit").trim().toLowerCase();
-  const strokeW = Math.max(1.2, r * 0.18);
-  ctx.setStrokeColor(new Color(strokeHex, alpha));
-  ctx.setFillColor(new Color(strokeHex, alpha));
-  ctx.setLineWidth(strokeW);
-
-  if (t === "read") {
-    // Open book: two angled pages + center spine
-    const leftPage = new Path();
-    leftPage.move(new Point(cx, cy - r * 0.42));
-    leftPage.addLine(new Point(cx - r * 0.62, cy - r * 0.28));
-    leftPage.addLine(new Point(cx - r * 0.62, cy + r * 0.42));
-    leftPage.addLine(new Point(cx, cy + r * 0.28));
-    ctx.addPath(leftPage);
-    ctx.strokePath();
-
-    const rightPage = new Path();
-    rightPage.move(new Point(cx, cy - r * 0.42));
-    rightPage.addLine(new Point(cx + r * 0.62, cy - r * 0.28));
-    rightPage.addLine(new Point(cx + r * 0.62, cy + r * 0.42));
-    rightPage.addLine(new Point(cx, cy + r * 0.28));
-    ctx.addPath(rightPage);
-    ctx.strokePath();
-
-    strokePolyline(ctx, [[cx, cy - r * 0.42], [cx, cy + r * 0.34]], strokeHex, alpha, strokeW);
-  } else if (t === "run") {
-    // Forward lightning/stride chevron
-    const bolt = new Path();
-    bolt.move(new Point(cx + r * 0.16, cy - r * 0.62));
-    bolt.addLine(new Point(cx - r * 0.36, cy + r * 0.05));
-    bolt.addLine(new Point(cx + r * 0.05, cy + r * 0.05));
-    bolt.addLine(new Point(cx - r * 0.18, cy + r * 0.62));
-    bolt.addLine(new Point(cx + r * 0.4, cy - r * 0.1));
-    bolt.addLine(new Point(cx - r * 0.02, cy - r * 0.1));
-    bolt.closeSubpath();
-    ctx.addPath(bolt);
-    ctx.fillPath();
-  } else if (t === "sleep") {
-    // Crescent moon + tiny star dot
-    const moon = new Path();
-    moon.move(new Point(cx + r * 0.14, cy - r * 0.56));
-    moon.addQuadCurve(
-      new Point(cx - r * 0.58, cy + r * 0.02),
-      new Point(cx + r * 0.18, cy + r * 0.56)
-    );
-    moon.addQuadCurve(
-      new Point(cx - r * 0.12, cy),
-      new Point(cx + r * 0.14, cy - r * 0.56)
-    );
-    moon.closeSubpath();
-    ctx.addPath(moon);
-    ctx.fillPath();
-
-    ctx.fillEllipse(new Rect(cx + r * 0.3, cy - r * 0.42, r * 0.24, r * 0.24));
-  } else if (t === "hygiene") {
-    // Water droplet silhouette
-    const drop = new Path();
-    drop.move(new Point(cx, cy - r * 0.62));
-    drop.addQuadCurve(
-      new Point(cx + r * 0.58, cy + r * 0.18),
-      new Point(cx, cy + r * 0.58)
-    );
-    drop.addQuadCurve(
-      new Point(cx - r * 0.58, cy + r * 0.18),
-      new Point(cx, cy - r * 0.62)
-    );
-    drop.closeSubpath();
-    ctx.addPath(drop);
-    ctx.strokePath();
-
-    ctx.fillEllipse(new Rect(cx - r * 0.14, cy + r * 0.06, r * 0.28, r * 0.28));
-  } else {
-    // orbit fallback: planet core + orbital ring
-    ctx.fillEllipse(new Rect(cx - r * 0.26, cy - r * 0.26, r * 0.52, r * 0.52));
-    const ring = new Path();
-    ring.move(new Point(cx - r * 0.66, cy + r * 0.16));
-    ring.addQuadCurve(new Point(cx, cy - r * 0.48), new Point(cx + r * 0.66, cy - r * 0.16));
-    ctx.addPath(ring);
-    ctx.strokePath();
-
-    const ring2 = new Path();
-    ring2.move(new Point(cx - r * 0.66, cy + r * 0.16));
-    ring2.addQuadCurve(new Point(cx, cy + r * 0.48), new Point(cx + r * 0.66, cy - r * 0.16));
-    ctx.addPath(ring2);
-    ctx.strokePath();
-  }
+function shieldPoints(cx, cy, rx, topY, shoulderY, lowerY, bottomY) {
+  return [
+    [cx, topY],
+    [cx + rx, shoulderY],
+    [cx + rx * 0.92, lowerY],
+    [cx, bottomY],
+    [cx - rx * 0.92, lowerY],
+    [cx - rx, shoulderY],
+  ];
 }
 
 const MEDAL_IMAGE_CACHE = {};
 
-function drawMedalImage(badge, size) {
-  const safeSize = Math.max(12, Math.min(44, Math.round(size || 24)));
-  const s = safeSize;
-  const theme = String((badge && badge.theme) || "orbit").trim().toLowerCase();
-  const tierId =
-    badge && badge.tier_id !== undefined && badge.tier_id !== null && String(badge.tier_id) !== ""
+function drawMedalImage(badge, size, fallbackEmoji) {
+  const pixelSize = Math.max(24, Math.min(88, Math.round(Number(size) || 88)));
+  const s = pixelSize;
+  const emoji = String((badge && badge.emoji) || fallbackEmoji || "⭐").trim() || "⭐";
+  const tierIdOrMaterial =
+    badge && badge.tier_id !== undefined && badge.tier_id !== null && String(badge.tier_id).trim() !== ""
       ? String(badge.tier_id).trim().toLowerCase()
       : String((badge && badge.material) || "").trim().toLowerCase();
   const state = String((badge && badge.state) || "active").trim().toLowerCase();
   const isRest = Boolean(badge && badge.is_rest_today);
-  const cacheKey = [theme, tierId, state, isRest ? "1" : "0", safeSize].join("|");
+  const cacheKey = [emoji, tierIdOrMaterial, state, isRest ? "1" : "0", pixelSize].join("|");
   if (Object.prototype.hasOwnProperty.call(MEDAL_IMAGE_CACHE, cacheKey)) {
     return MEDAL_IMAGE_CACHE[cacheKey];
   }
 
-  const isLost = state === "lost";
-  const isCracked = state === "cracked";
-  const palette = resolveMedalPalette(badge);
+  const isLost = state === "lost" && !isRest;
+  const isCracked = state === "cracked" && !isRest;
+  const bracket = resolveCrestBracket(badge);
+  const palette = isRest
+    ? resolveMedalPalette(badge)
+    : resolveMedalPalette(badge);
+  const strokeUnit = Math.max(1, s / 44);
+  const cx = s / 2;
+  const cy = s * 0.51;
 
   const ctx = new DrawContext();
   ctx.size = new Size(s, s);
   ctx.opaque = false;
   ctx.respectScreenScale = false;
 
-  const pad = Math.max(1.5, s * 0.06);
-  const outerD = s - pad * 2;
-  const ringThick = Math.max(2.5, s * 0.14);
+  // Rest-day cool-blue frosted bezel aura (zero cracks)
+  if (isRest) {
+    drawGlow(ctx, cx, cy, s * 0.44, s * 0.44, "#38bdf8", 0.24);
+    ctx.setStrokeColor(new Color("#7dd3fc", 0.48));
+    ctx.setLineWidth(1.4 * strokeUnit);
+    ctx.strokeEllipse(new Rect(s * 0.08, s * 0.09, s * 0.84, s * 0.84));
+  }
 
-  // Outer metallic rim
-  ctx.setFillColor(new Color(palette.rim, isLost ? 0.68 : 1));
-  ctx.fillEllipse(new Rect(pad, pad, outerD, outerD));
+  // Tier-escalating side accents / wings
+  const wingColor = isRest ? "#38bdf8" : (isLost ? "#334155" : palette.wing);
+  const wingHi = isRest ? "#bae6fd" : (isLost ? "#64748b" : palette.hi);
+  if (bracket === 2) {
+    // Double-beveled crest side corner flanges
+    const leftFlange = buildPolygonPath([
+      [cx - s * 0.36, cy - s * 0.14],
+      [cx - s * 0.45, cy - s * 0.08],
+      [cx - s * 0.43, cy + s * 0.08],
+      [cx - s * 0.34, cy + s * 0.12],
+    ]);
+    const rightFlange = buildPolygonPath([
+      [cx + s * 0.36, cy - s * 0.14],
+      [cx + s * 0.45, cy - s * 0.08],
+      [cx + s * 0.43, cy + s * 0.08],
+      [cx + s * 0.34, cy + s * 0.12],
+    ]);
+    ctx.addPath(leftFlange);
+    ctx.setFillColor(new Color(wingColor, isLost ? 0.65 : 0.95));
+    ctx.fillPath();
+    ctx.addPath(leftFlange);
+    ctx.setStrokeColor(new Color(wingHi, isLost ? 0.3 : 0.72));
+    ctx.setLineWidth(0.9 * strokeUnit);
+    ctx.strokePath();
 
-  // Inner face
-  const facePad = pad + ringThick;
-  const faceD = s - facePad * 2;
-  ctx.setFillColor(new Color(palette.face, isLost ? 0.72 : 1));
-  ctx.fillEllipse(new Rect(facePad, facePad, faceD, faceD));
+    ctx.addPath(rightFlange);
+    ctx.setFillColor(new Color(wingColor, isLost ? 0.65 : 0.95));
+    ctx.fillPath();
+    ctx.addPath(rightFlange);
+    ctx.setStrokeColor(new Color(wingHi, isLost ? 0.3 : 0.72));
+    ctx.setLineWidth(0.9 * strokeUnit);
+    ctx.strokePath();
+  } else if (bracket >= 3) {
+    // Ornate winged side accents (Gold / Platinum / Obsidian / Diamond)
+    const wingSpan = bracket === 4 ? 0.48 : 0.45;
+    const leftUpperWing = buildPolygonPath([
+      [cx - s * 0.28, cy - s * 0.18],
+      [cx - s * wingSpan, cy - s * 0.28],
+      [cx - s * (wingSpan - 0.04), cy - s * 0.06],
+      [cx - s * 0.3, cy + s * 0.04],
+    ]);
+    const rightUpperWing = buildPolygonPath([
+      [cx + s * 0.28, cy - s * 0.18],
+      [cx + s * wingSpan, cy - s * 0.28],
+      [cx + s * (wingSpan - 0.04), cy - s * 0.06],
+      [cx + s * 0.3, cy + s * 0.04],
+    ]);
+    const wings = [leftUpperWing, rightUpperWing];
+    if (bracket === 4) {
+      wings.push(
+        buildPolygonPath([
+          [cx - s * 0.31, cy - s * 0.02],
+          [cx - s * 0.47, cy + s * 0.02],
+          [cx - s * 0.4, cy + s * 0.18],
+          [cx - s * 0.27, cy + s * 0.18],
+        ]),
+        buildPolygonPath([
+          [cx + s * 0.31, cy - s * 0.02],
+          [cx + s * 0.47, cy + s * 0.02],
+          [cx + s * 0.4, cy + s * 0.18],
+          [cx + s * 0.27, cy + s * 0.18],
+        ])
+      );
+    }
+    for (let i = 0; i < wings.length; i++) {
+      ctx.addPath(wings[i]);
+      ctx.setFillColor(new Color(wingColor, isLost ? 0.55 : 0.96));
+      ctx.fillPath();
+      ctx.addPath(wings[i]);
+      ctx.setStrokeColor(new Color(wingHi, isLost ? 0.28 : 0.85));
+      ctx.setLineWidth(0.95 * strokeUnit);
+      ctx.strokePath();
+    }
+  }
 
-  // Specular rim highlight
-  const hiArc = new Path();
-  hiArc.addEllipse(new Rect(pad + 0.8, pad + 0.8, outerD - 1.6, outerD - 1.6));
-  ctx.addPath(hiArc);
-  ctx.setStrokeColor(new Color(palette.hi, isLost ? 0.28 : 0.75));
-  ctx.setLineWidth(Math.max(0.8, s * 0.04));
+  // Outer beveled hexagon / pointed shield crest
+  const topY = bracket === 4 ? cy - s * 0.36 : cy - s * 0.38;
+  const rx = s * (bracket >= 3 ? 0.34 : 0.36);
+  const shoulderY = cy - s * 0.2;
+  const lowerY = cy + s * 0.14;
+  const bottomY = cy + s * 0.4;
+
+  const outerPts = shieldPoints(cx, cy, rx, topY, shoulderY, lowerY, bottomY);
+  const outerPath = buildPolygonPath(outerPts);
+  ctx.addPath(outerPath);
+  ctx.setFillColor(new Color(isRest ? "#0ea5e9" : palette.rim, isLost ? 0.72 : 1));
+  ctx.fillPath();
+
+  // Metallic top-edge bevel highlight facets
+  const topLeftBevel = buildPolygonPath([
+    outerPts[0],
+    outerPts[5],
+    [cx - rx * 0.72, shoulderY + s * 0.03],
+    [cx, topY + s * 0.075],
+  ]);
+  ctx.addPath(topLeftBevel);
+  ctx.setFillColor(new Color(isRest ? "#e0f2fe" : palette.hi, isLost ? 0.25 : 0.65));
+  ctx.fillPath();
+
+  const topRightBevel = buildPolygonPath([
+    outerPts[0],
+    outerPts[1],
+    [cx + rx * 0.72, shoulderY + s * 0.03],
+    [cx, topY + s * 0.075],
+  ]);
+  ctx.addPath(topRightBevel);
+  ctx.setFillColor(new Color(isRest ? "#bae6fd" : palette.hi, isLost ? 0.18 : 0.4));
+  ctx.fillPath();
+
+  // Crisp outer rim stroke
+  ctx.addPath(outerPath);
+  ctx.setStrokeColor(new Color(isRest ? "#7dd3fc" : palette.hi, isLost ? 0.35 : 0.88));
+  ctx.setLineWidth(1.2 * strokeUnit);
   ctx.strokePath();
 
-  // Theme vector emblem
-  const cx = s / 2;
-  const cy = s / 2;
-  const emblemR = faceD * 0.42;
-  drawMedalEmblem(
-    ctx,
-    badge && badge.theme ? badge.theme : "orbit",
+  // Inner dark plate polygon
+  const innerPts = shieldPoints(
     cx,
     cy,
-    emblemR,
-    isLost ? "#94a3b8" : palette.hi,
-    isLost ? 0.55 : 0.95
+    rx * 0.76,
+    topY + s * 0.075,
+    shoulderY + s * 0.035,
+    lowerY - s * 0.02,
+    bottomY - s * 0.075
   );
+  const innerPath = buildPolygonPath(innerPts);
+  ctx.addPath(innerPath);
+  ctx.setFillColor(new Color(isRest ? "#082032" : palette.inner, isLost ? 0.88 : 0.96));
+  ctx.fillPath();
 
-  // Decay overlays
+  // Subtle double-bevel contour on Bracket 2+
+  if (bracket >= 2) {
+    ctx.addPath(innerPath);
+    ctx.setStrokeColor(new Color(isRest ? "#38bdf8" : palette.rim, isLost ? 0.3 : 0.72));
+    ctx.setLineWidth(0.95 * strokeUnit);
+    ctx.strokePath();
+  }
+
+  // Inner radiance ring on Bracket 3+ (Gold / Platinum / Obsidian / Diamond)
+  if (bracket >= 3 && !isLost) {
+    const ringR = s * 0.25;
+    ctx.setStrokeColor(new Color(isRest ? "#7dd3fc" : palette.hi, 0.36));
+    ctx.setLineWidth(1.0 * strokeUnit);
+    ctx.strokeEllipse(new Rect(cx - ringR, cy - ringR, ringR * 2, ringR * 2));
+  }
+
+  // Bracket 1 top notch; Bracket 4 crown / gem spike
+  if (bracket === 1) {
+    const notch = buildPolygonPath([
+      [cx, topY - s * 0.05],
+      [cx + s * 0.055, topY + s * 0.025],
+      [cx, topY + s * 0.07],
+      [cx - s * 0.055, topY + s * 0.025],
+    ]);
+    ctx.addPath(notch);
+    ctx.setFillColor(new Color(isRest ? "#bae6fd" : palette.hi, isLost ? 0.35 : 0.9));
+    ctx.fillPath();
+  } else if (bracket === 4) {
+    const crown = buildPolygonPath([
+      [cx, s * 0.03],
+      [cx + s * 0.085, topY + s * 0.035],
+      [cx, topY + s * 0.085],
+      [cx - s * 0.085, topY + s * 0.035],
+    ]);
+    ctx.addPath(crown);
+    ctx.setFillColor(new Color(isRest ? "#38bdf8" : palette.hi, isLost ? 0.4 : 0.98));
+    ctx.fillPath();
+    ctx.addPath(crown);
+    ctx.setStrokeColor(new Color("#ffffff", isLost ? 0.2 : 0.75));
+    ctx.setLineWidth(0.8 * strokeUnit);
+    ctx.strokePath();
+  }
+
+  // Real habit emoji centered dead-on inside the crest plate
+  const emojiFontSize = Math.max(12, Math.round(s * 0.38));
+  ctx.setFont(Font.systemFont(emojiFontSize));
+  ctx.setTextAlignedCenter();
+  ctx.setTextColor(new Color(isLost ? "#94a3b8" : "#f8fafc", isLost ? 0.48 : 1));
+  const boxH = Math.round(emojiFontSize * 1.25);
+  const boxY = Math.round(cy - boxH * 0.5);
+  ctx.drawTextInRect(emoji, new Rect(0, boxY, s, boxH));
+
+  // Status overlays (strictly suppressed on Rest day)
   if (isCracked) {
+    ctx.addPath(innerPath);
+    ctx.setFillColor(new Color("#090d16", 0.24));
+    ctx.fillPath();
+
     const crack = [
-      [s * 0.72, s * 0.14],
-      [s * 0.56, s * 0.36],
-      [s * 0.62, s * 0.5],
-      [s * 0.44, s * 0.7],
-      [s * 0.32, s * 0.86],
+      [cx + s * 0.2, topY + s * 0.04],
+      [cx + s * 0.05, cy - s * 0.1],
+      [cx + s * 0.11, cy + s * 0.02],
+      [cx - s * 0.06, cy + s * 0.18],
+      [cx - s * 0.14, bottomY - s * 0.05],
     ];
-    strokePolyline(ctx, crack, "#0f172a", 0.92, Math.max(1.8, s * 0.08));
-    strokePolyline(ctx, crack, "#fb7185", 0.85, Math.max(0.9, s * 0.036));
+    strokePolyline(ctx, crack, "#05070b", 0.92, 1.8 * strokeUnit);
+    strokePolyline(ctx, crack, "#fb7185", 0.88, 0.85 * strokeUnit);
   } else if (isLost) {
+    // Dimmed stone wash over center emoji
+    ctx.addPath(innerPath);
+    ctx.setFillColor(new Color("#0f172a", 0.42));
+    ctx.fillPath();
+
     const crackA = [
-      [s * 0.2, s * 0.2],
-      [s * 0.46, s * 0.48],
-      [s * 0.54, s * 0.56],
-      [s * 0.8, s * 0.8],
+      [cx - s * 0.24, shoulderY],
+      [cx - s * 0.03, cy - s * 0.02],
+      [cx + s * 0.06, cy + s * 0.08],
+      [cx + s * 0.24, lowerY + s * 0.08],
     ];
     const crackB = [
-      [s * 0.78, s * 0.22],
-      [s * 0.52, s * 0.52],
-      [s * 0.24, s * 0.78],
+      [cx + s * 0.22, shoulderY + s * 0.02],
+      [cx + s * 0.02, cy + s * 0.02],
+      [cx - s * 0.2, lowerY + s * 0.05],
     ];
-    strokePolyline(ctx, crackA, "#0f172a", 0.9, Math.max(1.8, s * 0.08));
-    strokePolyline(ctx, crackA, "#64748b", 0.75, Math.max(0.9, s * 0.036));
-    strokePolyline(ctx, crackB, "#0f172a", 0.85, Math.max(1.6, s * 0.065));
-    strokePolyline(ctx, crackB, "#f43f5e", 0.45, Math.max(0.8, s * 0.03));
+    strokePolyline(ctx, crackA, "#05070b", 0.92, 1.8 * strokeUnit);
+    strokePolyline(ctx, crackA, "#64748b", 0.78, 0.85 * strokeUnit);
+    strokePolyline(ctx, crackB, "#05070b", 0.88, 1.5 * strokeUnit);
+    strokePolyline(ctx, crackB, "#94a3b8", 0.55, 0.75 * strokeUnit);
   }
 
   const img = ctx.getImage();
@@ -826,14 +984,24 @@ function medalLabelColor(badge) {
   return THEME.text;
 }
 
-function addMedalShelf(parent, featuredBadges) {
+function addMedalShelf(parent, featuredBadges, habits) {
   const items = Array.isArray(featuredBadges) ? featuredBadges.slice(0, 4) : [];
   if (items.length === 0) return;
+
+  const emojiByHabitId = {};
+  if (Array.isArray(habits)) {
+    for (let h = 0; h < habits.length; h++) {
+      const habit = habits[h];
+      if (habit && habit.id !== undefined && habit.id !== null && habit.emoji) {
+        emojiByHabitId[String(habit.id)] = String(habit.emoji);
+      }
+    }
+  }
 
   const shelf = parent.addStack();
   shelf.layoutHorizontally();
   shelf.centerAlignContent();
-  shelf.setPadding(6, 8, 6, 8);
+  shelf.setPadding(5, 8, 5, 8);
   shelf.backgroundColor = new Color("#0f172a", 0.58);
   shelf.cornerRadius = 10;
   shelf.spacing = 6;
@@ -845,12 +1013,16 @@ function addMedalShelf(parent, featuredBadges) {
     slot.centerAlignContent();
     slot.spacing = 2;
 
-    const iconImg = drawMedalImage(badge, 24);
+    const fallbackEmoji =
+      badge && badge.habit_id !== undefined && badge.habit_id !== null
+        ? emojiByHabitId[String(badge.habit_id)]
+        : "";
+    const iconImg = drawMedalImage(badge, 64, fallbackEmoji);
     const iconRow = slot.addStack();
     iconRow.layoutHorizontally();
     iconRow.addSpacer();
     const imgEl = iconRow.addImage(iconImg);
-    imgEl.imageSize = new Size(24, 24);
+    imgEl.imageSize = new Size(26, 26);
     iconRow.addSpacer();
 
     const lblRow = slot.addStack();
@@ -864,12 +1036,61 @@ function addMedalShelf(parent, featuredBadges) {
   }
 }
 
+function buildBadgeByHabitId(featuredBadges) {
+  const map = {};
+  if (!Array.isArray(featuredBadges)) return map;
+  for (let i = 0; i < featuredBadges.length; i++) {
+    const b = featuredBadges[i];
+    if (b && b.habit_id !== undefined && b.habit_id !== null) {
+      map[String(b.habit_id)] = b;
+    }
+  }
+  return map;
+}
+
+function getHabitPriorityRank(habit, badge) {
+  if (isRestDay(habit, badge)) return 4;
+  if (habit && habit.completed_today) return 3;
+  const state = String((badge && badge.state) || "").trim().toLowerCase();
+  if (state === "lost") return 0;
+  if (state === "cracked") return 1;
+  return 2;
+}
+
+function prioritizeHabitsForWidget(habits, badgeByHabitId) {
+  if (!Array.isArray(habits) || habits.length === 0) return [];
+  const indexed = [];
+  for (let i = 0; i < habits.length; i++) {
+    const h = habits[i];
+    let badge = null;
+    if (Array.isArray(badgeByHabitId)) {
+      badge = findBadgeForHabit(badgeByHabitId, h);
+    } else if (badgeByHabitId && typeof badgeByHabitId === "object" && h && h.id !== undefined && h.id !== null) {
+      badge = badgeByHabitId[String(h.id)] || null;
+    }
+    indexed.push({
+      habit: h,
+      rank: getHabitPriorityRank(h, badge),
+      index: i,
+    });
+  }
+  indexed.sort(function (a, b) {
+    if (a.rank !== b.rank) return a.rank - b.rank;
+    return a.index - b.index;
+  });
+  const sorted = [];
+  for (let j = 0; j < indexed.length; j++) {
+    sorted.push(indexed[j].habit);
+  }
+  return sorted;
+}
+
 function createBaseWidget(visualStatus, width, height) {
   const w = new ListWidget();
   w.backgroundColor = THEME.bg;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   if (visualStatus) {
-    w.backgroundImage = drawBackgroundImage(visualStatus, width || 338, height || 354);
+    w.backgroundImage = drawBackgroundImage(visualStatus, width || 676, height || 708);
   }
   return w;
 }
@@ -999,40 +1220,44 @@ function addHabitRow(parent, habit, isSmall) {
   }
 }
 
-function addHabitGridCard(parent, habit, cardWidth, cardHeight, badge) {
+function addHabitGridCard(parent, habit, cardWidth, cardHeight, badge, compact) {
   const theme = getHabitCardTheme(habit, badge);
   const medalBadge = badge || {
     habit_id: habit.id,
     theme: "orbit",
     material: null,
     state: "active",
+    emoji: habit.emoji,
   };
+  const isCompact = !!compact;
+  const medalDisplay = isCompact ? 20 : 24;
+  const medalPx = isCompact ? 48 : 56;
 
   const card = parent.addStack();
   card.layoutHorizontally();
   card.centerAlignContent();
-  card.setPadding(4, 7, 4, 7);
+  card.setPadding(isCompact ? 3 : 4, 6, isCompact ? 3 : 4, 6);
   card.backgroundColor = theme.bgColor;
   card.borderColor = theme.borderColor;
   card.borderWidth = theme.borderWidth;
-  card.cornerRadius = 10;
+  card.cornerRadius = isCompact ? 9 : 10;
   card.size = new Size(cardWidth, cardHeight);
 
-  const medalEl = card.addImage(drawMedalImage(medalBadge, 18));
-  medalEl.imageSize = new Size(18, 18);
+  const medalEl = card.addImage(drawMedalImage(medalBadge, medalPx, habit.emoji));
+  medalEl.imageSize = new Size(medalDisplay, medalDisplay);
 
-  card.addSpacer(6);
+  card.addSpacer(isCompact ? 5 : 6);
 
   const textStack = card.addStack();
   textStack.layoutVertically();
-  textStack.spacing = 1;
+  textStack.spacing = isCompact ? 0.5 : 1;
 
   const topRow = textStack.addStack();
   topRow.layoutHorizontally();
   topRow.centerAlignContent();
 
   const name = topRow.addText(truncateText(habit.name, 11));
-  name.font = Font.semiboldSystemFont(10);
+  name.font = Font.semiboldSystemFont(isCompact ? 9.5 : 10);
   name.textColor = theme.nameColor;
   name.lineLimit = 1;
 
@@ -1052,7 +1277,7 @@ function addHabitGridCard(parent, habit, cardWidth, cardHeight, badge) {
 
   const subText = formatMedalProgressSubline(badge, habit);
   const sub = textStack.addText(truncateText(subText, 19));
-  sub.font = Font.mediumSystemFont(8);
+  sub.font = Font.mediumSystemFont(isCompact ? 7.5 : 8);
   sub.textColor = theme.mutedColor;
   sub.lineLimit = 1;
 
@@ -1066,6 +1291,7 @@ function addMediumHabitCard(parent, habit, badge, cardWidth, cardHeight) {
     theme: "orbit",
     material: null,
     state: "active",
+    emoji: habit.emoji,
   };
 
   const card = parent.addStack();
@@ -1078,8 +1304,8 @@ function addMediumHabitCard(parent, habit, badge, cardWidth, cardHeight) {
   card.cornerRadius = 10;
   card.size = new Size(cardWidth, cardHeight);
 
-  const medalEl = card.addImage(drawMedalImage(medalBadge, 22));
-  medalEl.imageSize = new Size(22, 22);
+  const medalEl = card.addImage(drawMedalImage(medalBadge, 56, habit.emoji));
+  medalEl.imageSize = new Size(24, 24);
 
   card.addSpacer(6);
 
@@ -1162,14 +1388,13 @@ function addWidgetFooterTimestamp(footer, isSmall, cacheMeta) {
 
 function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadges) {
   const status = visualState ? visualState.status : "thriving";
-  const w = createBaseWidget(status, 158, 158);
+  const w = createBaseWidget(status, 316, 316);
   if (OPEN_URL_ON_TAP) {
     w.url = BASE_URL;
   }
   w.setPadding(12, 12, 11, 12);
 
   const isDone = !!habit.completed_today;
-  const statusColor = isDone ? THEME.emerald : accentColor(habit.color);
   const matchedBadge = findBadgeForHabit(featuredBadges, habit);
   const cardTheme = getHabitCardTheme(habit, matchedBadge);
   const smallCueLabel = cardTheme.key === "cracked" ? "CRACKING" : cardTheme.cueText;
@@ -1178,9 +1403,10 @@ function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadg
     theme: "orbit",
     material: null,
     state: "active",
+    emoji: habit.emoji,
   };
 
-  // Header: Orbit label + status text on left, medal in top-right corner
+  // Header: Orbit label + status text on left, large crisp ranked crest top-right
   const header = w.addStack();
   header.layoutHorizontally();
   header.centerAlignContent();
@@ -1207,20 +1433,17 @@ function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadg
 
   header.addSpacer();
 
-  const medalImg = drawMedalImage(medalBadge, 28);
+  const medalImg = drawMedalImage(medalBadge, 88, habit.emoji);
   const medalEl = header.addImage(medalImg);
-  medalEl.imageSize = new Size(28, 28);
+  medalEl.imageSize = new Size(38, 38);
 
-  w.addSpacer(8);
+  w.addSpacer(6);
 
-  // Hero emoji + habit name
+  // Habit name (hero crest already displays the habit's real emoji)
   const titleRow = w.addStack();
   titleRow.layoutHorizontally();
   titleRow.centerAlignContent();
-  titleRow.spacing = 6;
-
-  const emoji = titleRow.addText(String(habit.emoji || "•"));
-  emoji.font = Font.systemFont(20);
+  titleRow.spacing = 4;
 
   const name = titleRow.addText(truncateText(habit.name, 26));
   name.font = Font.boldSystemFont(13);
@@ -1275,8 +1498,10 @@ function buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges) {
   const habits = Array.isArray(safeData.habits) ? safeData.habits : [];
   const visualStatus = visualState ? visualState.status : "thriving";
   const statusHex = VISUAL_STATUS_COLORS[visualStatus] || "#94a3b8";
+  const badgeByHabitId = buildBadgeByHabitId(featuredBadges);
+  const prioritizedHabits = prioritizeHabitsForWidget(habits, badgeByHabitId);
 
-  const w = createBaseWidget(visualStatus, 338, 158);
+  const w = createBaseWidget(visualStatus, 676, 316);
   if (OPEN_URL_ON_TAP) {
     w.url = BASE_URL;
   }
@@ -1287,9 +1512,10 @@ function buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges) {
   const todayPct = Math.max(0, Math.min(100, Number(safeData.today_pct) || 0));
   const isComplete = todayTotal > 0 && todayPct >= 100;
   const kpiColor = isComplete ? THEME.emerald : THEME.text;
-  const visibleHabits = habits.slice(0, 4);
+  const visibleHabits = prioritizedHabits.slice(0, 4);
+  const overflowCount = Math.max(0, habits.length - visibleHabits.length);
 
-  // Compact single-row header: Orbit + urgent status pill + KPI ratio
+  // Compact single-row header: Orbit + urgent status pill + overflow chip + KPI ratio
   const header = w.addStack();
   header.layoutHorizontally();
   header.centerAlignContent();
@@ -1313,13 +1539,29 @@ function buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges) {
 
     pill.addSpacer(3);
 
-    const pillText = pill.addText(truncateText(visualState.headline, 30));
+    const pillText = pill.addText(truncateText(visualState.headline, overflowCount > 0 ? 22 : 30));
     pillText.font = Font.semiboldSystemFont(8.5);
     pillText.textColor = new Color(statusHex);
     pillText.lineLimit = 1;
   }
 
   header.addSpacer();
+
+  if (overflowCount > 0) {
+    const morePill = header.addStack();
+    morePill.layoutHorizontally();
+    morePill.centerAlignContent();
+    morePill.setPadding(2, 5, 2, 5);
+    morePill.backgroundColor = new Color("#334155", 0.55);
+    morePill.cornerRadius = 5;
+
+    const moreText = morePill.addText("+" + overflowCount + " more");
+    moreText.font = Font.semiboldSystemFont(7.5);
+    moreText.textColor = THEME.muted;
+    moreText.lineLimit = 1;
+
+    header.addSpacer(6);
+  }
 
   const kpi = header.addText(todayCompleted + "/" + todayTotal);
   kpi.font = Font.boldSystemFont(12);
@@ -1411,14 +1653,14 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
     return buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges);
   }
 
-  const bgWidth = isLarge ? 338 : 158;
-  const bgHeight = isLarge ? 354 : 158;
+  const bgWidth = isLarge ? 676 : 316;
+  const bgHeight = isLarge ? 708 : 316;
   const w = createBaseWidget(visualStatus, bgWidth, bgHeight);
   if (OPEN_URL_ON_TAP) {
     w.url = BASE_URL;
   }
   if (isLarge) {
-    w.setPadding(13, 15, 11, 15);
+    w.setPadding(12, 14, 10, 14);
   } else {
     w.setPadding(isSmall ? 12 : 13, isSmall ? 12 : 16, isSmall ? 10 : 12, isSmall ? 12 : 16);
   }
@@ -1429,8 +1671,12 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
   const isComplete = todayTotal > 0 && todayPct >= 100;
   const barHex = isComplete ? THEME.emeraldHex : THEME.accentHex;
   const kpiColor = isComplete ? THEME.emerald : THEME.text;
-  const maxHabits = isLarge ? 12 : isSmall ? 3 : 6;
-  const visibleHabits = habits.slice(0, maxHabits);
+  const badgeByHabitId = buildBadgeByHabitId(featuredBadges);
+  const prioritizedHabits = prioritizeHabitsForWidget(habits, badgeByHabitId);
+  const isDenseLarge = isLarge && habits.length >= 7;
+  const maxHabits = isLarge ? (isDenseLarge ? 10 : 6) : isSmall ? 3 : 6;
+  const visibleHabits = prioritizedHabits.slice(0, maxHabits);
+  const overflowCount = Math.max(0, habits.length - visibleHabits.length);
 
   // Header
   const header = w.addStack();
@@ -1506,10 +1752,10 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
   } else if (isLarge) {
     const gridStack = w.addStack();
     gridStack.layoutVertically();
-    gridStack.spacing = 6;
+    gridStack.spacing = isDenseLarge ? 4 : 7;
 
-    const cardWidth = 146;
-    const cardHeight = 36;
+    const cardWidth = 148;
+    const cardHeight = isDenseLarge ? 32 : 42;
     for (let i = 0; i < visibleHabits.length; i += 2) {
       const pairRow = gridStack.addStack();
       pairRow.layoutHorizontally();
@@ -1520,7 +1766,8 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
         visibleHabits[i],
         cardWidth,
         cardHeight,
-        findBadgeForHabit(featuredBadges, visibleHabits[i])
+        findBadgeForHabit(featuredBadges, visibleHabits[i]),
+        isDenseLarge
       );
 
       if (i + 1 < visibleHabits.length) {
@@ -1529,7 +1776,8 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
           visibleHabits[i + 1],
           cardWidth,
           cardHeight,
-          findBadgeForHabit(featuredBadges, visibleHabits[i + 1])
+          findBadgeForHabit(featuredBadges, visibleHabits[i + 1]),
+          isDenseLarge
         );
       } else {
         const placeholder = pairRow.addStack();
@@ -1551,8 +1799,8 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
 
   // Slim Medal Shelf footer on Large widget (up to 4 featured badges)
   if (isLarge && featuredBadges.length > 0) {
-    addMedalShelf(w, featuredBadges);
-    w.addSpacer(5);
+    addMedalShelf(w, featuredBadges, habits);
+    w.addSpacer(4);
   }
 
   // Footer
@@ -1560,23 +1808,37 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
   footer.layoutHorizontally();
   footer.centerAlignContent();
 
-  const topStreak = Number(safeData.top_streak) || 0;
-  const topStreakUnit = safeData.top_streak_unit === "w" ? "w" : "d";
-  const topHabit = String(safeData.top_streak_habit || "").trim();
+  if (overflowCount > 0 && isLarge) {
+    const moreChip = footer.addStack();
+    moreChip.layoutHorizontally();
+    moreChip.centerAlignContent();
+    moreChip.setPadding(2, 6, 2, 6);
+    moreChip.backgroundColor = new Color("#334155", 0.6);
+    moreChip.cornerRadius = 6;
 
-  if (topStreak > 0) {
-    const footerMsg = isSmall
-      ? "🔥 " + topStreak + topStreakUnit + " best"
-      : "🔥 " + topStreak + topStreakUnit + " · " + truncateText(topHabit, 26);
-    const fText = footer.addText(footerMsg);
-    fText.font = Font.mediumSystemFont(isSmall ? 9 : 10);
-    fText.textColor = isComplete ? THEME.emerald : THEME.muted;
-    fText.lineLimit = 1;
+    const moreLbl = moreChip.addText("+" + overflowCount + " more in Orbit");
+    moreLbl.font = Font.semiboldSystemFont(8);
+    moreLbl.textColor = THEME.muted;
+    moreLbl.lineLimit = 1;
   } else {
-    const fText = footer.addText("Start a streak today");
-    fText.font = Font.mediumSystemFont(isSmall ? 9 : 10);
-    fText.textColor = THEME.muted;
-    fText.lineLimit = 1;
+    const topStreak = Number(safeData.top_streak) || 0;
+    const topStreakUnit = safeData.top_streak_unit === "w" ? "w" : "d";
+    const topHabit = String(safeData.top_streak_habit || "").trim();
+
+    if (topStreak > 0) {
+      const footerMsg = isSmall
+        ? "🔥 " + topStreak + topStreakUnit + " best"
+        : "🔥 " + topStreak + topStreakUnit + " · " + truncateText(topHabit, 26);
+      const fText = footer.addText(footerMsg);
+      fText.font = Font.mediumSystemFont(isSmall ? 9 : 10);
+      fText.textColor = isComplete ? THEME.emerald : THEME.muted;
+      fText.lineLimit = 1;
+    } else {
+      const fText = footer.addText("Start a streak today");
+      fText.font = Font.mediumSystemFont(isSmall ? 9 : 10);
+      fText.textColor = THEME.muted;
+      fText.lineLimit = 1;
+    }
   }
 
   footer.addSpacer();

@@ -159,10 +159,36 @@ function makeHarness({
       this.currentFill = null;
       this.currentStroke = null;
       this.currentLineWidth = 1;
+      this.currentFont = null;
+      this.currentTextColor = null;
+      this.textAlignedCenter = false;
       this.ops = [];
       this.strokes = [];
       this.fills = [];
+      this.textDraws = [];
       drawContexts.push(this);
+    }
+    setFont(font) {
+      this.currentFont = font;
+      this.ops.push({ op: "setFont", font });
+    }
+    setTextColor(color) {
+      this.currentTextColor = color;
+      this.ops.push({ op: "setTextColor", color });
+    }
+    setTextAlignedCenter() {
+      this.textAlignedCenter = true;
+      this.ops.push({ op: "setTextAlignedCenter" });
+    }
+    drawTextInRect(text, rect) {
+      this.textDraws.push({
+        text: String(text),
+        rect,
+        font: this.currentFont,
+        color: this.currentTextColor,
+        centered: this.textAlignedCenter,
+      });
+      this.ops.push({ op: "drawTextInRect", text: String(text), rect });
     }
     addPath(p) {
       this.currentPath = p;
@@ -465,14 +491,14 @@ await runTest("All 5 visual_state statuses render backgroundImage with expected 
   );
 });
 
-await runTest("Large 2-column widget caps habits at 12, renders headline, caps Medal Shelf at 4", async () => {
+await runTest("Large 2-column widget caps dense habits at 10, renders headline & overflow chip, caps Medal Shelf at 4", async () => {
   const badges = [
-    { habit_id: 101, theme: "read", material: "bronze", state: "active", tier_label: "Bronze", unit: "days", current_value: 7 },
-    { habit_id: 102, theme: "run", material: "silver", state: "active", tier_label: "Silver", unit: "days", current_value: 14 },
-    { habit_id: 103, theme: "sleep", material: "gold", state: "active", tier_label: "Gold", unit: "days", current_value: 30 },
-    { habit_id: 104, theme: "hygiene", material: "platinum", state: "active", tier_label: "Platinum", unit: "days", current_value: 60 },
-    { habit_id: 105, theme: "orbit", material: "obsidian", state: "active", tier_label: "Obsidian", unit: "days", current_value: 90 },
-    { habit_id: 106, theme: "read", material: "diamond", state: "active", tier_label: "Diamond", unit: "days", current_value: 180 },
+    { habit_id: 101, theme: "read", tier_id: "seed", material: "bronze", state: "active", tier_label: "Seed", unit: "days", current_value: 7 },
+    { habit_id: 102, theme: "run", tier_id: "groove", material: "silver", state: "active", tier_label: "Groove", unit: "days", current_value: 14 },
+    { habit_id: 103, theme: "sleep", tier_id: "automatic", material: "gold", state: "active", tier_label: "Auto", unit: "days", current_value: 30 },
+    { habit_id: 104, theme: "hygiene", tier_id: "cemented", material: "platinum", state: "active", tier_label: "Cemented", unit: "days", current_value: 60 },
+    { habit_id: 105, theme: "orbit", tier_id: "anchored", material: "obsidian", state: "active", tier_label: "Anchored", unit: "days", current_value: 90 },
+    { habit_id: 106, theme: "read", tier_id: "permanent", material: "diamond", state: "active", tier_label: "Permanent", unit: "days", current_value: 180 },
   ];
 
   const headline = "On fire — keep the orbit spinning";
@@ -485,16 +511,21 @@ await runTest("Large 2-column widget caps habits at 12, renders headline, caps M
     }),
   }).run();
 
+  assert.equal(res.consoleErrors.length, 0, `large 14-habit had console errors: ${res.consoleErrors.join("; ")}`);
   const texts = collectTexts(res.widget);
   assert.ok(texts.includes(headline), "Large widget must render visual_state.headline");
-  assert.ok(texts.includes("Habit 12"), "Large widget must include 12th habit");
-  assert.equal(texts.includes("Habit 13"), false, "Large widget must cap at 12 habits");
-  assert.equal(texts.includes("Habit 14"), false, "Large widget must cap at 12 habits");
+  assert.ok(texts.includes("+4 more in Orbit"), "Large widget with 14 habits must render '+4 more in Orbit'");
 
-  const medalImages = collectImages(res.widget).filter(
-    (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
+  // Count rendered habit card medal images (20x20 in dense large mode)
+  const cardMedals = collectImages(res.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 20 && img.imageSize.height === 20
   );
-  assert.equal(medalImages.length, 4, "Medal Shelf footer must cap at 4 medals");
+  assert.equal(cardMedals.length, 10, "Large dense widget must cap at 10 habit cards");
+
+  const shelfMedals = collectImages(res.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 26 && img.imageSize.height === 26
+  );
+  assert.equal(shelfMedals.length, 4, "Medal Shelf footer must cap at 4 medals");
 });
 
 await runTest("Small single-habit widget matches by exact ID and case-insensitive name, with orbit fallback", async () => {
@@ -508,13 +539,17 @@ await runTest("Small single-habit widget matches by exact ID and case-insensitiv
   const idTexts = collectTexts(byId.widget);
   assert.ok(idTexts.includes("Morning Run"), "Small widget must match habit by exact ID");
   const idMedals = collectImages(byId.widget).filter(
-    (img) => img.imageSize && img.imageSize.width === 28 && img.imageSize.height === 28
+    (img) => img.imageSize && img.imageSize.width === 38 && img.imageSize.height === 38
   );
-  assert.equal(idMedals.length, 1, "Small widget must draw 28x28 top-right medal");
+  assert.equal(idMedals.length, 1, "Small widget must draw 38x38 top-right medal");
   const platinumRim = idMedals[0].image.ctx.fills.some(
     (f) => f.color && f.color.hex.toLowerCase() === "#e2e8f0"
   );
   assert.equal(platinumRim, true, "Matched platinum badge must draw platinum rim");
+  assert.ok(
+    idMedals[0].image.ctx.textDraws.some((d) => d.text === "🏃" && d.centered === true),
+    "Matched small medal must draw real habit emoji centered via drawTextInRect"
+  );
 
   // Match by case-insensitive name
   const byName = await makeHarness({
@@ -532,16 +567,16 @@ await runTest("Small single-habit widget matches by exact ID and case-insensitiv
   }).run();
   assert.ok(collectTexts(fallback.widget).includes("Habit 5"), "Fallback habit must render");
   const fbMedals = collectImages(fallback.widget).filter(
-    (img) => img.imageSize && img.imageSize.width === 28 && img.imageSize.height === 28
+    (img) => img.imageSize && img.imageSize.width === 38 && img.imageSize.height === 38
   );
-  assert.equal(fbMedals.length, 1, "Fallback single-habit widget must still draw 28x28 medal");
+  assert.equal(fbMedals.length, 1, "Fallback single-habit widget must still draw 38x38 medal");
   const fbCtx = fbMedals[0].image.ctx;
   const usesFallbackRim = fbCtx.fills.some((f) => f.color && f.color.hex.toLowerCase() === "#475569");
-  const usesOrbitRing = fbCtx.strokes.some(
-    (s) => s.kind === "path" && s.path && s.path.ops.some((o) => o.op === "quad")
-  );
   assert.equal(usesFallbackRim, true, "Fallback medal must use fallback rim material");
-  assert.equal(usesOrbitRing, true, "Fallback medal must draw orbit emblem quad curves");
+  assert.ok(
+    fbCtx.textDraws.some((d) => d.text === "✨" && d.centered === true),
+    "Fallback medal must still draw habit emoji centered via drawTextInRect"
+  );
 });
 
 await runTest("All 5 medal themes and badge states render cleanly with expected overlays and labels", async () => {
@@ -563,7 +598,7 @@ await runTest("All 5 medal themes and badge states render cleanly with expected 
   assert.ok(texts.includes("Rest"), "is_rest_today: true must render 'Rest'");
 
   const medalImages = collectImages(res.widget).filter(
-    (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
+    (img) => img.imageSize && img.imageSize.width === 26 && img.imageSize.height === 26
   );
   assert.equal(medalImages.length, 4);
 
@@ -573,12 +608,19 @@ await runTest("All 5 medal themes and badge states render cleanly with expected 
   );
   assert.equal(crackedHasOverlay, true, "cracked medal must draw #fb7185 crack overlay");
 
-  // Lost medal (index 2) has both #64748b and #f43f5e crack strokes
+  // Lost medal (index 2) has #64748b and #94a3b8 crack strokes
   const lostColors = new Set(
     medalImages[2].image.ctx.strokes.filter((s) => s.color).map((s) => s.color.hex.toLowerCase())
   );
   assert.equal(lostColors.has("#64748b"), true, "lost medal must draw #64748b crack stroke");
-  assert.equal(lostColors.has("#f43f5e"), true, "lost medal must draw #f43f5e crack stroke");
+  assert.equal(lostColors.has("#94a3b8"), true, "lost medal must draw #94a3b8 crack stroke");
+
+  // Rest medal (index 3) draws zero crack strokes
+  const restCrackColors = new Set(["#fb7185", "#f43f5e", "#05070b"]);
+  const restHasCrack = medalImages[3].image.ctx.strokes.some(
+    (s) => s.color && restCrackColors.has(s.color.hex.toLowerCase())
+  );
+  assert.equal(restHasCrack, false, "Rest medal must draw zero crack strokes");
 
   // Also render orbit theme explicitly via small widget fallback
   const orbitRes = await makeHarness({
@@ -588,12 +630,12 @@ await runTest("All 5 medal themes and badge states render cleanly with expected 
   }).run();
   assert.equal(orbitRes.consoleErrors.length, 0);
   const orbitMedals = collectImages(orbitRes.widget).filter(
-    (img) => img.imageSize && img.imageSize.width === 28 && img.imageSize.height === 28
+    (img) => img.imageSize && img.imageSize.width === 38 && img.imageSize.height === 38
   );
   assert.equal(orbitMedals.length, 1, "orbit theme medal must draw cleanly");
 });
 
-await runTest("Medium widget renders 338x158 canvas across all 5 statuses, caps cards at 4, draws 22x22 medals, and renders highlight footer", async () => {
+await runTest("Medium widget renders 676x316 canvas across all 5 statuses, caps cards at 4, draws 24x24 medals, and renders highlight footer", async () => {
   const headline = "2 habits left today";
   for (const status of ["thriving", "at_risk", "cracking", "broken", "shielded"]) {
     const res = await makeHarness({
@@ -638,22 +680,22 @@ await runTest("Medium widget renders 338x158 canvas across all 5 statuses, caps 
     assert.equal(res.consoleErrors.length, 0, `medium ${status} had console errors: ${res.consoleErrors.join("; ")}`);
     assert.equal(res.completed, true, `medium ${status} did not call Script.complete()`);
     assert.ok(res.widget.backgroundImage, `medium ${status} must assign backgroundImage`);
-    assert.equal(res.widget.backgroundImage.width, 338, `medium ${status} canvas width must be 338`);
-    assert.equal(res.widget.backgroundImage.height, 158, `medium ${status} canvas height must be 158`);
+    assert.equal(res.widget.backgroundImage.width, 676, `medium ${status} canvas width must be 676`);
+    assert.equal(res.widget.backgroundImage.height, 316, `medium ${status} canvas height must be 316`);
 
     const texts = collectTexts(res.widget);
     assert.ok(texts.includes("Orbit"), `medium ${status} must render Orbit header`);
     assert.ok(texts.includes(headline), `medium ${status} must render visual_state.headline`);
     assert.ok(texts.includes("5/7"), `medium ${status} must render KPI ratio`);
-    assert.ok(texts.includes("Habit 1"), `medium ${status} must include 1st habit`);
-    assert.ok(texts.includes("Habit 4"), `medium ${status} must include 4th habit`);
-    assert.equal(texts.includes("Habit 5"), false, `medium ${status} must cap at 4 habits`);
+    assert.ok(texts.includes("+3 more"), `medium ${status} must render '+3 more' overflow chip`);
+    assert.ok(texts.includes("Habit 1"), `medium ${status} must include 1st urgent habit`);
     assert.equal(texts.includes("Habit 6"), false, `medium ${status} must cap at 4 habits`);
+    assert.equal(texts.includes("Habit 7"), false, `medium ${status} must cap at 4 habits`);
 
     const medals = collectImages(res.widget).filter(
-      (img) => img.imageSize && img.imageSize.width === 22 && img.imageSize.height === 22
+      (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
     );
-    assert.equal(medals.length, 4, `medium ${status} must draw 4 22x22 themed medals`);
+    assert.equal(medals.length, 4, `medium ${status} must draw 4 24x24 ranked crest medals`);
 
     assert.ok(
       texts.some((t) => t.startsWith("Next:")),
@@ -854,12 +896,12 @@ await runTest("Legacy cached payload missing visual_state and featured_badges re
   }
 });
 
-await runTest("Background and medal DrawContext dimensions, scale flags, and medal caching", async () => {
+await runTest("Background and medal DrawContext dimensions, scale flags, and emoji-safe medal memoization", async () => {
   const expectedBg = [
-    { widgetFamily: "small", width: 158, height: 158 },
-    { widgetFamily: "medium", width: 338, height: 158 },
-    { widgetFamily: "large", width: 338, height: 354 },
-    { widgetFamily: "extraLarge", width: 338, height: 354 },
+    { widgetFamily: "small", width: 316, height: 316 },
+    { widgetFamily: "medium", width: 676, height: 316 },
+    { widgetFamily: "large", width: 676, height: 708 },
+    { widgetFamily: "extraLarge", width: 676, height: 708 },
   ];
 
   for (const tc of expectedBg) {
@@ -879,22 +921,30 @@ await runTest("Background and medal DrawContext dimensions, scale flags, and med
 
     const medalCtxs = res.drawContexts.filter((c) => c !== bgCtx && c.size.width === c.size.height);
     for (const mCtx of medalCtxs) {
-      assert.ok(mCtx.size.width <= 44, `${tc.widgetFamily} medal width must be <= 44`);
-      assert.ok(mCtx.size.height <= 44, `${tc.widgetFamily} medal height must be <= 44`);
+      assert.ok(mCtx.size.width <= 88, `${tc.widgetFamily} medal width must be <= 88`);
+      assert.ok(mCtx.size.height <= 88, `${tc.widgetFamily} medal height must be <= 88`);
       assert.equal(mCtx.respectScreenScale, false, `${tc.widgetFamily} medal respectScreenScale must be false`);
     }
   }
 
-  // Duplicate medals within a single run must reuse cached DrawContext images
-  const dupHabits = makeHabits(6);
+  // Duplicate medals with IDENTICAL (emoji, tier_id, state, is_rest_today, pixelSize) reuse cached DrawContext images
+  const dupHabits = Array.from({ length: 6 }, (_, i) => ({
+    id: 400 + i,
+    name: `Dup ${i + 1}`,
+    emoji: "🔥",
+    color: "indigo",
+    completed_today: false,
+    current_streak: 30,
+    streak_unit: "days",
+  }));
   const dupBadges = dupHabits.map((h) => ({
     habit_id: h.id,
     theme: "read",
-    tier_id: "gold",
+    tier_id: "automatic",
     material: "gold",
     state: "active",
     is_rest_today: false,
-    tier_label: "Gold",
+    tier_label: "Automatic",
     unit: "days",
     current_value: 30,
   }));
@@ -904,19 +954,212 @@ await runTest("Background and medal DrawContext dimensions, scale flags, and med
   }).run();
 
   const dupBgCtx = dupRes.widget.backgroundImage.ctx;
-  const renderedMedals = collectImages(dupRes.widget).filter(
-    (img) => img.imageSize && img.imageSize.width === img.imageSize.height && img.imageSize.width <= 44
+  const renderedCardMedals = collectImages(dupRes.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
   );
-  const medalCtxs = dupRes.drawContexts.filter((c) => c !== dupBgCtx && c.size.width === c.size.height);
-  assert.ok(renderedMedals.length >= 6, `expected >= 6 rendered duplicate medals, got ${renderedMedals.length}`);
-  assert.ok(
-    medalCtxs.length < renderedMedals.length,
-    `expected fewer medal DrawContext creations (${medalCtxs.length}) than rendered duplicate medals (${renderedMedals.length})`
+  const dupCardMedalCtxs = dupRes.drawContexts.filter(
+    (c) => c !== dupBgCtx && c.size.width === 56 && c.size.height === 56
   );
-  for (const mCtx of medalCtxs) {
-    assert.ok(mCtx.size.width <= 44 && mCtx.size.height <= 44, "cached medal DrawContext must stay <= 44x44");
-    assert.equal(mCtx.respectScreenScale, false, "cached medal DrawContext must set respectScreenScale = false");
+  assert.equal(renderedCardMedals.length, 6, "expected 6 rendered duplicate card medals");
+  assert.equal(
+    dupCardMedalCtxs.length,
+    1,
+    `expected 1 memoized 56x56 DrawContext for identical duplicate medals, got ${dupCardMedalCtxs.length}`
+  );
+  assert.equal(dupCardMedalCtxs[0].respectScreenScale, false);
+
+  // Different emojis with identical (tier_id, state, is_rest_today, pixelSize) must NOT collide
+  const diffEmojiHabits = ["📚", "🏃", "🧘", "💧", "🛌", "🎸"].map((emoji, i) => ({
+    id: 500 + i,
+    name: `Distinct ${i + 1}`,
+    emoji,
+    color: "emerald",
+    completed_today: false,
+    current_streak: 30,
+    streak_unit: "days",
+  }));
+  const diffEmojiBadges = diffEmojiHabits.map((h) => ({
+    habit_id: h.id,
+    theme: "orbit",
+    tier_id: "automatic",
+    material: "gold",
+    state: "active",
+    is_rest_today: false,
+    tier_label: "Automatic",
+    unit: "days",
+    current_value: 30,
+  }));
+  const diffRes = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: makeSummary({ habits: diffEmojiHabits, featured_badges: diffEmojiBadges }),
+  }).run();
+  const diffBgCtx = diffRes.widget.backgroundImage.ctx;
+  const diffCardMedalCtxs = diffRes.drawContexts.filter(
+    (c) => c !== diffBgCtx && c.size.width === 56 && c.size.height === 56
+  );
+  assert.equal(
+    diffCardMedalCtxs.length,
+    6,
+    `expected 6 distinct 56x56 DrawContexts when emojis differ, got ${diffCardMedalCtxs.length}`
+  );
+  const drawnEmojis = diffCardMedalCtxs.map((c) => {
+    const d = c.textDraws.find((td) => td.centered);
+    return d ? d.text : null;
+  });
+  for (const emoji of ["📚", "🏃", "🧘", "💧", "🛌", "🎸"]) {
+    assert.ok(drawnEmojis.includes(emoji), `expected emoji '${emoji}' to be drawn via drawTextInRect`);
   }
+});
+
+await runTest("All 8 automaticity tier crest styles render with escalating structure, emoji fallback, and status overlays", async () => {
+  const tiers = [
+    { id: "spark", material: "iron", emoji: "⚡" },
+    { id: "seed", material: "bronze", emoji: "🌱" },
+    { id: "momentum", material: "copper", emoji: "🔥" },
+    { id: "groove", material: "silver", emoji: "🎯" },
+    { id: "automatic", material: "gold", emoji: "🏆" },
+    { id: "cemented", material: "platinum", emoji: "🛡️" },
+    { id: "anchored", material: "obsidian", emoji: "⚓" },
+    { id: "permanent", material: "diamond", emoji: "💎" },
+  ];
+
+  const fillCounts = {};
+  for (const tier of tiers) {
+    const habit = {
+      id: 600 + tiers.indexOf(tier),
+      name: `${tier.id} habit`,
+      emoji: tier.emoji,
+      color: "indigo",
+      completed_today: true,
+      current_streak: 30,
+      streak_unit: "days",
+    };
+    const badge = {
+      habit_id: habit.id,
+      tier_id: tier.id,
+      material: tier.material,
+      state: "active",
+      is_rest_today: false,
+      tier_label: tier.id,
+      unit: "days",
+      current_value: 30,
+    };
+    const res = await makeHarness({
+      widgetFamily: "small",
+      widgetParameter: String(habit.id),
+      responseSummary: makeSummary({ habits: [habit], featured_badges: [badge] }),
+    }).run();
+
+    assert.equal(res.consoleErrors.length, 0, `${tier.id} crest had console errors`);
+    const medals = collectImages(res.widget).filter(
+      (img) => img.imageSize && img.imageSize.width === 38 && img.imageSize.height === 38
+    );
+    assert.equal(medals.length, 1, `${tier.id} small widget must render 1 38x38 crest`);
+    const ctx = medals[0].image.ctx;
+    assert.ok(ctx.size.width <= 88 && ctx.size.height <= 88, `${tier.id} crest DrawContext must be <= 88x88`);
+    assert.equal(ctx.respectScreenScale, false, `${tier.id} crest must set respectScreenScale = false`);
+    assert.ok(
+      ctx.textDraws.some((d) => d.text === tier.emoji && d.centered === true),
+      `${tier.id} crest must draw real emoji '${tier.emoji}' centered via drawTextInRect`
+    );
+    fillCounts[tier.id] = ctx.fills.length;
+  }
+
+  // Higher bracket crests add wings, inner bevels, and crowns => strictly more fill ops
+  assert.ok(fillCounts.momentum > fillCounts.spark, "Bracket 2 (momentum) must draw more geometry than Bracket 1 (spark)");
+  assert.ok(fillCounts.anchored > fillCounts.automatic, "Bracket 4 (anchored) must draw more geometry than Bracket 3 (automatic)");
+  assert.ok(fillCounts.permanent > fillCounts.seed, "Bracket 4 (permanent) must draw more geometry than Bracket 1 (seed)");
+
+  // Missing emoji falls back to "⭐"
+  const missingHabit = {
+    id: 699,
+    name: "No Emoji",
+    color: "indigo",
+    completed_today: false,
+    current_streak: 5,
+    streak_unit: "days",
+  };
+  const missingRes = await makeHarness({
+    widgetFamily: "small",
+    widgetParameter: "699",
+    responseSummary: makeSummary({ habits: [missingHabit], featured_badges: [] }),
+  }).run();
+  const missingMedals = collectImages(missingRes.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 38 && img.imageSize.height === 38
+  );
+  assert.ok(
+    missingMedals[0].image.ctx.textDraws.some((d) => d.text === "⭐" && d.centered === true),
+    "Missing habit emoji must fall back to '⭐' via drawTextInRect"
+  );
+});
+
+await runTest("Overflow scaling with 14 habits prioritizes lost/cracked/urgent ahead of done/rest", async () => {
+  const mixed14 = [];
+  const badges14 = [];
+  // Put done & rest FIRST to prove prioritization reorders them behind lost/cracked/urgent
+  const statuses = [
+    "rest", "done", "done", "rest",
+    "urgent", "urgent", "urgent", "urgent", "urgent", "urgent",
+    "cracked", "cracked",
+    "lost", "lost",
+  ];
+  for (let i = 0; i < 14; i++) {
+    const st = statuses[i];
+    const id = 700 + i;
+    const name = `${st.toUpperCase()} ${i}`;
+    mixed14.push({
+      id,
+      name,
+      emoji: "⭐",
+      color: "indigo",
+      completed_today: st === "done",
+      current_streak: i + 1,
+      streak_unit: "days",
+      display_badge: st === "rest" ? "Rest" : undefined,
+    });
+    badges14.push({
+      habit_id: id,
+      tier_id: "groove",
+      material: "silver",
+      state: st === "lost" ? "lost" : st === "cracked" ? "cracked" : "active",
+      is_rest_today: st === "rest",
+      tier_label: "Groove",
+      unit: "days",
+      current_value: i + 1,
+    });
+  }
+
+  // Medium: caps at 4 cards, '+10 more', shows ONLY lost + cracked (no done/rest)
+  const medRes = await makeHarness({
+    widgetFamily: "medium",
+    responseSummary: makeSummary({ habits: mixed14, featured_badges: badges14 }),
+  }).run();
+  assert.equal(medRes.consoleErrors.length, 0);
+  const medTexts = collectTexts(medRes.widget);
+  assert.ok(medTexts.includes("+10 more"), "Medium with 14 habits must render '+10 more'");
+  const medMedals = collectImages(medRes.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
+  );
+  assert.equal(medMedals.length, 4, "Medium must cap at 4 cards");
+  assert.ok(medTexts.includes("LOST 12") && medTexts.includes("LOST 13"), "Medium must surface lost habits first");
+  assert.ok(medTexts.includes("CRACKED 10") && medTexts.includes("CRACKED 11"), "Medium must surface cracked habits ahead of urgent/done/rest");
+  assert.equal(medTexts.some((t) => t.startsWith("DONE ") || t.startsWith("REST ")), false, "Medium must push done/rest behind urgent habits");
+
+  // Large: caps at 10 cards, '+4 more in Orbit', includes lost + cracked + urgent and excludes done/rest
+  const largeRes = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: makeSummary({ habits: mixed14, featured_badges: badges14 }),
+  }).run();
+  assert.equal(largeRes.consoleErrors.length, 0);
+  const largeTexts = collectTexts(largeRes.widget);
+  assert.ok(largeTexts.includes("+4 more in Orbit"), "Large with 14 habits must render '+4 more in Orbit'");
+  const largeCardMedals = collectImages(largeRes.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 20 && img.imageSize.height === 20
+  );
+  assert.equal(largeCardMedals.length, 10, "Large must cap at 10 cards");
+  assert.ok(largeTexts.includes("LOST 12") && largeTexts.includes("LOST 13"), "Large must surface lost habits first");
+  assert.ok(largeTexts.includes("CRACKED 10") && largeTexts.includes("CRACKED 11"), "Large must surface cracked habits");
+  assert.equal(largeTexts.some((t) => t.startsWith("DONE ") || t.startsWith("REST ")), false, "Large must push done/rest beyond cap of 10");
 });
 
 await runTest("extraLarge and unknown widgetFamily fall back to large layout with Medal Shelf", async () => {
@@ -929,11 +1172,11 @@ await runTest("extraLarge and unknown widgetFamily fall back to large layout wit
     assert.equal(res.consoleErrors.length, 0, `${family} had console errors`);
     assert.equal(res.completed, true, `${family} did not call Script.complete()`);
     assert.ok(res.widget.backgroundImage, `${family} must assign backgroundImage`);
-    assert.equal(res.widget.backgroundImage.width, 338, `${family} must fall back to 338 width`);
-    assert.equal(res.widget.backgroundImage.height, 354, `${family} must fall back to 354 height`);
+    assert.equal(res.widget.backgroundImage.width, 676, `${family} must fall back to 676 width`);
+    assert.equal(res.widget.backgroundImage.height, 708, `${family} must fall back to 708 height`);
 
     const shelfMedals = collectImages(res.widget).filter(
-      (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
+      (img) => img.imageSize && img.imageSize.width === 26 && img.imageSize.height === 26
     );
     assert.equal(shelfMedals.length, 2, `${family} must render Medal Shelf footer medals`);
   }
