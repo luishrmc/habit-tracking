@@ -60,6 +60,7 @@ function makeHarness({
   responseSummary = null,
   fetchError = null,
   cachedPayload = null,
+  drawContextError = null,
 } = {}) {
   const drawContexts = [];
   const fileStore = new Map();
@@ -148,6 +149,9 @@ function makeHarness({
 
   class DrawContext {
     constructor() {
+      if (drawContextError) {
+        throw drawContextError;
+      }
       this.size = new Size(0, 0);
       this.opaque = false;
       this.respectScreenScale = false;
@@ -589,7 +593,7 @@ await runTest("All 5 medal themes and badge states render cleanly with expected 
   assert.equal(orbitMedals.length, 1, "orbit theme medal must draw cleanly");
 });
 
-await runTest("Medium widget renders 658x308 canvas across all 5 statuses, caps cards at 4, draws 22x22 medals, and renders highlight footer", async () => {
+await runTest("Medium widget renders 338x158 canvas across all 5 statuses, caps cards at 4, draws 22x22 medals, and renders highlight footer", async () => {
   const headline = "2 habits left today";
   for (const status of ["thriving", "at_risk", "cracking", "broken", "shielded"]) {
     const res = await makeHarness({
@@ -634,8 +638,8 @@ await runTest("Medium widget renders 658x308 canvas across all 5 statuses, caps 
     assert.equal(res.consoleErrors.length, 0, `medium ${status} had console errors: ${res.consoleErrors.join("; ")}`);
     assert.equal(res.completed, true, `medium ${status} did not call Script.complete()`);
     assert.ok(res.widget.backgroundImage, `medium ${status} must assign backgroundImage`);
-    assert.equal(res.widget.backgroundImage.width, 658, `medium ${status} canvas width must be 658`);
-    assert.equal(res.widget.backgroundImage.height, 308, `medium ${status} canvas height must be 308`);
+    assert.equal(res.widget.backgroundImage.width, 338, `medium ${status} canvas width must be 338`);
+    assert.equal(res.widget.backgroundImage.height, 158, `medium ${status} canvas height must be 158`);
 
     const texts = collectTexts(res.widget);
     assert.ok(texts.includes("Orbit"), `medium ${status} must render Orbit header`);
@@ -848,6 +852,113 @@ await runTest("Legacy cached payload missing visual_state and featured_badges re
       `legacy ${cfg.widgetFamily} must display cached timestamp`
     );
   }
+});
+
+await runTest("Background and medal DrawContext dimensions, scale flags, and medal caching", async () => {
+  const expectedBg = [
+    { widgetFamily: "small", width: 158, height: 158 },
+    { widgetFamily: "medium", width: 338, height: 158 },
+    { widgetFamily: "large", width: 338, height: 354 },
+    { widgetFamily: "extraLarge", width: 338, height: 354 },
+  ];
+
+  for (const tc of expectedBg) {
+    const res = await makeHarness({
+      widgetFamily: tc.widgetFamily,
+      responseSummary: makeSummary(),
+    }).run();
+
+    assert.equal(res.consoleErrors.length, 0, `${tc.widgetFamily} had console errors`);
+    assert.ok(res.widget.backgroundImage, `${tc.widgetFamily} must assign backgroundImage`);
+    assert.equal(res.widget.backgroundImage.width, tc.width, `${tc.widgetFamily} bg width must be ${tc.width}`);
+    assert.equal(res.widget.backgroundImage.height, tc.height, `${tc.widgetFamily} bg height must be ${tc.height}`);
+
+    const bgCtx = res.widget.backgroundImage.ctx;
+    assert.equal(bgCtx.opaque, true, `${tc.widgetFamily} bg DrawContext.opaque must be true`);
+    assert.equal(bgCtx.respectScreenScale, false, `${tc.widgetFamily} bg DrawContext.respectScreenScale must be false`);
+
+    const medalCtxs = res.drawContexts.filter((c) => c !== bgCtx && c.size.width === c.size.height);
+    for (const mCtx of medalCtxs) {
+      assert.ok(mCtx.size.width <= 44, `${tc.widgetFamily} medal width must be <= 44`);
+      assert.ok(mCtx.size.height <= 44, `${tc.widgetFamily} medal height must be <= 44`);
+      assert.equal(mCtx.respectScreenScale, false, `${tc.widgetFamily} medal respectScreenScale must be false`);
+    }
+  }
+
+  // Duplicate medals within a single run must reuse cached DrawContext images
+  const dupHabits = makeHabits(6);
+  const dupBadges = dupHabits.map((h) => ({
+    habit_id: h.id,
+    theme: "read",
+    tier_id: "gold",
+    material: "gold",
+    state: "active",
+    is_rest_today: false,
+    tier_label: "Gold",
+    unit: "days",
+    current_value: 30,
+  }));
+  const dupRes = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: makeSummary({ habits: dupHabits, featured_badges: dupBadges }),
+  }).run();
+
+  const dupBgCtx = dupRes.widget.backgroundImage.ctx;
+  const renderedMedals = collectImages(dupRes.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === img.imageSize.height && img.imageSize.width <= 44
+  );
+  const medalCtxs = dupRes.drawContexts.filter((c) => c !== dupBgCtx && c.size.width === c.size.height);
+  assert.ok(renderedMedals.length >= 6, `expected >= 6 rendered duplicate medals, got ${renderedMedals.length}`);
+  assert.ok(
+    medalCtxs.length < renderedMedals.length,
+    `expected fewer medal DrawContext creations (${medalCtxs.length}) than rendered duplicate medals (${renderedMedals.length})`
+  );
+  for (const mCtx of medalCtxs) {
+    assert.ok(mCtx.size.width <= 44 && mCtx.size.height <= 44, "cached medal DrawContext must stay <= 44x44");
+    assert.equal(mCtx.respectScreenScale, false, "cached medal DrawContext must set respectScreenScale = false");
+  }
+});
+
+await runTest("extraLarge and unknown widgetFamily fall back to large layout with Medal Shelf", async () => {
+  for (const family of ["extraLarge", "unknownSize"]) {
+    const res = await makeHarness({
+      widgetFamily: family,
+      responseSummary: makeSummary(),
+    }).run();
+
+    assert.equal(res.consoleErrors.length, 0, `${family} had console errors`);
+    assert.equal(res.completed, true, `${family} did not call Script.complete()`);
+    assert.ok(res.widget.backgroundImage, `${family} must assign backgroundImage`);
+    assert.equal(res.widget.backgroundImage.width, 338, `${family} must fall back to 338 width`);
+    assert.equal(res.widget.backgroundImage.height, 354, `${family} must fall back to 354 height`);
+
+    const shelfMedals = collectImages(res.widget).filter(
+      (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
+    );
+    assert.equal(shelfMedals.length, 2, `${family} must render Medal Shelf footer medals`);
+  }
+});
+
+await runTest("Top-level try/catch renders visible fallback widget on DrawContext error", async () => {
+  const errMsg = "Canvas allocation boom";
+  const res = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: makeSummary(),
+    drawContextError: new Error(errMsg),
+  }).run();
+
+  assert.equal(res.completed, true, "fallback widget must still call Script.complete()");
+  assert.ok(res.widget, "fallback widget must be assigned to Script.setWidget");
+  assert.equal(
+    res.widget.backgroundColor && res.widget.backgroundColor.hex.toLowerCase(),
+    "#0f172a",
+    "fallback widget backgroundColor must be #0f172a"
+  );
+  const texts = collectTexts(res.widget);
+  assert.ok(
+    texts.some((t) => t.includes("Habit Orbit — Render Error:") && t.includes(errMsg)),
+    `fallback widget must display render error message, got: ${JSON.stringify(texts)}`
+  );
 });
 
 console.log(`ALL ${passed} SCRIPTABLE WIDGET TESTS PASSED`);

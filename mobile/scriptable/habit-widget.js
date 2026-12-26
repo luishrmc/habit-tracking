@@ -408,14 +408,17 @@ function drawGlow(ctx, cx, cy, rx, ry, hex, alpha) {
 }
 
 function drawBackgroundImage(status, width, height) {
-  const w = Math.max(100, Number(width) || 320);
-  const h = Math.max(100, Number(height) || 320);
+  const w = Math.max(100, Math.min(338, Math.round(Number(width) || 338)));
+  const h = Math.max(100, Math.min(354, Math.round(Number(height) || 354)));
   const mode = normalizeVisualStatus(status);
+  const scale = Math.max(0.45, Math.min(1, Math.min(w, h) / 320));
+  const cornerR = Math.round(Math.min(w, h) * 0.08);
+  const inset = 1.5 * scale;
 
   const ctx = new DrawContext();
   ctx.size = new Size(w, h);
   ctx.opaque = true;
-  ctx.respectScreenScale = true;
+  ctx.respectScreenScale = false;
 
   if (mode === "thriving") {
     drawBands(ctx, w, h, ["#0b1324", "#0d1629", "#0e172a", "#0b1220"]);
@@ -424,10 +427,10 @@ function drawBackgroundImage(status, width, height) {
     drawGlow(ctx, w * 0.55, h * 0.05, w * 0.34, h * 0.28, "#6366f1", 0.1);
 
     ctx.setStrokeColor(new Color("#34d399", 0.12));
-    ctx.setLineWidth(1.5);
+    ctx.setLineWidth(1.5 * scale);
     ctx.strokeEllipse(new Rect(w * 0.62, -h * 0.18, w * 0.56, w * 0.56));
     ctx.setStrokeColor(new Color("#6366f1", 0.09));
-    ctx.setLineWidth(1);
+    ctx.setLineWidth(1 * scale);
     ctx.strokeEllipse(new Rect(-w * 0.24, h * 0.64, w * 0.54, w * 0.54));
   } else if (mode === "at_risk") {
     drawBands(ctx, w, h, ["#141522", "#12131f", "#13131e", "#0f111a"]);
@@ -435,13 +438,14 @@ function drawBackgroundImage(status, width, height) {
     drawGlow(ctx, w * 0.2, h * 0.95, w * 0.55, h * 0.3, "#d97706", 0.08);
 
     const rim = new Path();
-    rim.addRoundedRect(new Rect(2, 2, w - 4, h - 4), 22, 22);
+    rim.addRoundedRect(new Rect(inset, inset, w - inset * 2, h - inset * 2), cornerR, cornerR);
     ctx.addPath(rim);
     ctx.setStrokeColor(new Color("#f59e0b", 0.24));
-    ctx.setLineWidth(2);
+    ctx.setLineWidth(2 * scale);
     ctx.strokePath();
 
-    strokePolyline(ctx, [[0, h - 3], [w, h - 3]], "#fbbf24", 0.35, 3);
+    const barOffset = Math.max(1.5, 3 * scale);
+    strokePolyline(ctx, [[0, h - barOffset], [w, h - barOffset]], "#fbbf24", 0.35, 3 * scale);
   } else if (mode === "cracking") {
     drawBands(ctx, w, h, ["#18141f", "#16121b", "#14131c", "#11121a"]);
     drawGlow(ctx, w * 0.9, h * 0.08, w * 0.42, h * 0.34, "#f43f5e", 0.09);
@@ -467,19 +471,19 @@ function drawBackgroundImage(status, width, height) {
       [w * 0.21, h * 0.72],
     ];
 
-    strokePolyline(ctx, trMain, "#090b12", 0.85, 2.5);
-    strokePolyline(ctx, trMain, "#fb7185", 0.52, 1.3);
-    strokePolyline(ctx, trBranch, "#090b12", 0.8, 2);
-    strokePolyline(ctx, trBranch, "#f59e0b", 0.42, 1.1);
+    strokePolyline(ctx, trMain, "#090b12", 0.85, 2.5 * scale);
+    strokePolyline(ctx, trMain, "#fb7185", 0.52, 1.3 * scale);
+    strokePolyline(ctx, trBranch, "#090b12", 0.8, 2 * scale);
+    strokePolyline(ctx, trBranch, "#f59e0b", 0.42, 1.1 * scale);
 
-    strokePolyline(ctx, blMain, "#090b12", 0.8, 2.2);
-    strokePolyline(ctx, blMain, "#fb7185", 0.42, 1.1);
+    strokePolyline(ctx, blMain, "#090b12", 0.8, 2.2 * scale);
+    strokePolyline(ctx, blMain, "#fb7185", 0.42, 1.1 * scale);
 
     const frame = new Path();
-    frame.addRoundedRect(new Rect(1.5, 1.5, w - 3, h - 3), 22, 22);
+    frame.addRoundedRect(new Rect(inset, inset, w - inset * 2, h - inset * 2), cornerR, cornerR);
     ctx.addPath(frame);
     ctx.setStrokeColor(new Color("#64748b", 0.28));
-    ctx.setLineWidth(1.5);
+    ctx.setLineWidth(1.5 * scale);
     ctx.strokePath();
   } else if (mode === "broken") {
     drawBands(ctx, w, h, ["#0f1117", "#111319", "#0e1015", "#0b0d12"]);
@@ -532,20 +536,20 @@ function drawBackgroundImage(status, width, height) {
     const heavy = [c1, c2, c3];
     const branches = [c1b1, c1b2, c2b, c3b];
     for (let i = 0; i < heavy.length; i++) {
-      strokePolyline(ctx, heavy[i], "#05070b", 0.95, 3.8);
-      strokePolyline(ctx, heavy[i], "#64748b", 0.72, 2);
-      strokePolyline(ctx, heavy[i], "#f43f5e", 0.32, 1);
+      strokePolyline(ctx, heavy[i], "#05070b", 0.95, 3.8 * scale);
+      strokePolyline(ctx, heavy[i], "#64748b", 0.72, 2 * scale);
+      strokePolyline(ctx, heavy[i], "#f43f5e", 0.32, 1 * scale);
     }
     for (let i = 0; i < branches.length; i++) {
-      strokePolyline(ctx, branches[i], "#05070b", 0.9, 2.8);
-      strokePolyline(ctx, branches[i], "#64748b", 0.58, 1.4);
+      strokePolyline(ctx, branches[i], "#05070b", 0.9, 2.8 * scale);
+      strokePolyline(ctx, branches[i], "#64748b", 0.58, 1.4 * scale);
     }
 
     const border = new Path();
-    border.addRoundedRect(new Rect(1.5, 1.5, w - 3, h - 3), 22, 22);
+    border.addRoundedRect(new Rect(inset, inset, w - inset * 2, h - inset * 2), cornerR, cornerR);
     ctx.addPath(border);
     ctx.setStrokeColor(new Color("#334155", 0.55));
-    ctx.setLineWidth(2);
+    ctx.setLineWidth(2 * scale);
     ctx.strokePath();
   } else {
     // shielded (Rest Day active — zero cracks)
@@ -555,10 +559,10 @@ function drawBackgroundImage(status, width, height) {
 
     // Subtle frosted border tint
     const frost = new Path();
-    frost.addRoundedRect(new Rect(2, 2, w - 4, h - 4), 22, 22);
+    frost.addRoundedRect(new Rect(inset, inset, w - inset * 2, h - inset * 2), cornerR, cornerR);
     ctx.addPath(frost);
     ctx.setStrokeColor(new Color("#38bdf8", 0.38));
-    ctx.setLineWidth(2.5);
+    ctx.setLineWidth(2.5 * scale);
     ctx.strokePath();
 
     // Drawn shield emblem accent in top-right corner
@@ -579,11 +583,11 @@ function drawBackgroundImage(status, width, height) {
 
     ctx.addPath(shield);
     ctx.setStrokeColor(new Color("#38bdf8", 0.28));
-    ctx.setLineWidth(1.5);
+    ctx.setLineWidth(1.5 * scale);
     ctx.strokePath();
 
     ctx.setStrokeColor(new Color("#38bdf8", 0.12));
-    ctx.setLineWidth(1);
+    ctx.setLineWidth(1 * scale);
     ctx.strokeEllipse(new Rect(sx - sr * 1.45, sy - sr * 1.45, sr * 2.9, sr * 2.9));
   }
 
@@ -688,9 +692,23 @@ function drawMedalEmblem(ctx, theme, cx, cy, r, strokeHex, alpha) {
   }
 }
 
+const MEDAL_IMAGE_CACHE = {};
+
 function drawMedalImage(badge, size) {
-  const s = Math.max(18, Number(size) || 28);
-  const state = String((badge && badge.state) || "active").toLowerCase();
+  const safeSize = Math.max(12, Math.min(44, Math.round(size || 24)));
+  const s = safeSize;
+  const theme = String((badge && badge.theme) || "orbit").trim().toLowerCase();
+  const tierId =
+    badge && badge.tier_id !== undefined && badge.tier_id !== null && String(badge.tier_id) !== ""
+      ? String(badge.tier_id).trim().toLowerCase()
+      : String((badge && badge.material) || "").trim().toLowerCase();
+  const state = String((badge && badge.state) || "active").trim().toLowerCase();
+  const isRest = Boolean(badge && badge.is_rest_today);
+  const cacheKey = [theme, tierId, state, isRest ? "1" : "0", safeSize].join("|");
+  if (Object.prototype.hasOwnProperty.call(MEDAL_IMAGE_CACHE, cacheKey)) {
+    return MEDAL_IMAGE_CACHE[cacheKey];
+  }
+
   const isLost = state === "lost";
   const isCracked = state === "cracked";
   const palette = resolveMedalPalette(badge);
@@ -698,7 +716,7 @@ function drawMedalImage(badge, size) {
   const ctx = new DrawContext();
   ctx.size = new Size(s, s);
   ctx.opaque = false;
-  ctx.respectScreenScale = true;
+  ctx.respectScreenScale = false;
 
   const pad = Math.max(1.5, s * 0.06);
   const outerD = s - pad * 2;
@@ -765,7 +783,9 @@ function drawMedalImage(badge, size) {
     strokePolyline(ctx, crackB, "#f43f5e", 0.45, Math.max(0.8, s * 0.03));
   }
 
-  return ctx.getImage();
+  const img = ctx.getImage();
+  MEDAL_IMAGE_CACHE[cacheKey] = img;
+  return img;
 }
 
 function formatMedalLabel(badge) {
@@ -849,7 +869,7 @@ function createBaseWidget(visualStatus, width, height) {
   w.backgroundColor = THEME.bg;
   w.refreshAfterDate = new Date(Date.now() + 5 * 60 * 1000);
   if (visualStatus) {
-    w.backgroundImage = drawBackgroundImage(visualStatus, width || 320, height || 320);
+    w.backgroundImage = drawBackgroundImage(visualStatus, width || 338, height || 354);
   }
   return w;
 }
@@ -1142,7 +1162,7 @@ function addWidgetFooterTimestamp(footer, isSmall, cacheMeta) {
 
 function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadges) {
   const status = visualState ? visualState.status : "thriving";
-  const w = createBaseWidget(status, 320, 320);
+  const w = createBaseWidget(status, 158, 158);
   if (OPEN_URL_ON_TAP) {
     w.url = BASE_URL;
   }
@@ -1256,7 +1276,7 @@ function buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges) {
   const visualStatus = visualState ? visualState.status : "thriving";
   const statusHex = VISUAL_STATUS_COLORS[visualStatus] || "#94a3b8";
 
-  const w = createBaseWidget(visualStatus, 658, 308);
+  const w = createBaseWidget(visualStatus, 338, 158);
   if (OPEN_URL_ON_TAP) {
     w.url = BASE_URL;
   }
@@ -1391,8 +1411,8 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
     return buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges);
   }
 
-  const bgWidth = isLarge ? 680 : 320;
-  const bgHeight = isLarge ? 720 : 320;
+  const bgWidth = isLarge ? 338 : 158;
+  const bgHeight = isLarge ? 354 : 158;
   const w = createBaseWidget(visualStatus, bgWidth, bgHeight);
   if (OPEN_URL_ON_TAP) {
     w.url = BASE_URL;
@@ -1580,60 +1600,79 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
   return w;
 }
 
-const family = config.widgetFamily || "medium";
-const isSmallWidget = family === "small";
-const isLargeWidget = family === "large";
-const rawParam =
-  typeof args !== "undefined" && args && typeof args.widgetParameter === "string"
-    ? args.widgetParameter.trim()
-    : "";
+function resolveWidgetFamily(rawFamily) {
+  if (rawFamily === "small") return "small";
+  if (rawFamily === "medium") return "medium";
+  if (rawFamily === "large") return "large";
+  if (rawFamily === "extraLarge") return "large";
+  return "large";
+}
+
+function buildRenderErrorFallbackWidget(err) {
+  const w = new ListWidget();
+  w.backgroundColor = new Color("#0f172a");
+  w.setPadding(12, 12, 12, 12);
+  const rawMsg = err && err.message ? err.message : String(err || "Unknown error");
+  const shortMsg = truncateText(rawMsg, 120);
+  const msgText = w.addText("Habit Orbit — Render Error: " + shortMsg);
+  msgText.font = Font.semiboldSystemFont(11);
+  msgText.textColor = new Color("#f8fafc");
+  return w;
+}
+
 let widget;
 
-let summary = null;
-let cacheMeta = null;
-let fetchFailed = false;
-let req = null;
-
 try {
-  req = new Request(BASE_URL + "/api/widget/summary?_t=" + Date.now());
-  req.timeoutInterval = 8;
-  req.headers = { "Cache-Control": "no-cache", "Pragma": "no-cache" };
-  summary = await req.loadJSON();
-  saveCache(summary);
-} catch (err) {
-  console.error("Widget fetch failed: " + err);
-  const cached = loadCache();
-  if (cached && cached.summary) {
-    summary = cached.summary;
-    cacheMeta = { savedAt: cached.savedAt };
-  } else {
-    fetchFailed = true;
-    const statusCode =
-      req && req.response && req.response.statusCode ? req.response.statusCode : null;
-    const rawMsg = err && err.message ? err.message : String(err);
-    const detail = statusCode
-      ? "HTTP " + statusCode + " — " + truncateText(rawMsg, 72)
-      : truncateText(rawMsg, 80);
-    widget = buildErrorWidget(isSmallWidget, "OFFLINE", "Cannot reach Orbit", detail);
-  }
-}
+  const rawFamily =
+    typeof config !== "undefined" && config && config.widgetFamily
+      ? String(config.widgetFamily).trim()
+      : "large";
+  const family = resolveWidgetFamily(rawFamily);
+  const isSmallWidget = family === "small";
+  const isLargeWidget = family === "large";
+  const rawParam =
+    typeof args !== "undefined" && args && typeof args.widgetParameter === "string"
+      ? args.widgetParameter.trim()
+      : "";
 
-if (!fetchFailed) {
+  let summary = null;
+  let cacheMeta = null;
+  let fetchFailed = false;
+  let req = null;
+
   try {
-    widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget, cacheMeta, rawParam);
+    req = new Request(BASE_URL + "/api/widget/summary?_t=" + Date.now());
+    req.timeoutInterval = 8;
+    req.headers = { "Cache-Control": "no-cache", "Pragma": "no-cache" };
+    summary = await req.loadJSON();
+    saveCache(summary);
   } catch (err) {
-    console.error("Widget render failed: " + err);
-    const rawMsg = err && err.message ? err.message : String(err);
-    widget = buildErrorWidget(
-      isSmallWidget,
-      "RENDER ERROR",
-      "Widget UI error",
-      truncateText(rawMsg, 80)
-    );
+    console.error("Widget fetch failed: " + err);
+    const cached = loadCache();
+    if (cached && cached.summary) {
+      summary = cached.summary;
+      cacheMeta = { savedAt: cached.savedAt };
+    } else {
+      fetchFailed = true;
+      const statusCode =
+        req && req.response && req.response.statusCode ? req.response.statusCode : null;
+      const rawMsg = err && err.message ? err.message : String(err);
+      const detail = statusCode
+        ? "HTTP " + statusCode + " — " + truncateText(rawMsg, 72)
+        : truncateText(rawMsg, 80);
+      widget = buildErrorWidget(isSmallWidget, "OFFLINE", "Cannot reach Orbit", detail);
+    }
   }
+
+  if (!fetchFailed) {
+    widget = buildWidget(summary || {}, isSmallWidget, isLargeWidget, cacheMeta, rawParam);
+  }
+} catch (err) {
+  console.error("Widget render failed: " + err);
+  widget = buildRenderErrorFallbackWidget(err);
 }
 
-if (config.runsInWidget) {
+if (typeof config !== "undefined" && config && config.runsInWidget) {
   Script.setWidget(widget);
 } else {
   // Swap to presentSmall() or presentMedium() to preview other widget sizes.
