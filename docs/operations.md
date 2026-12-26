@@ -20,6 +20,18 @@ Example nightly cron job (Ubuntu PC or Raspberry Pi):
 0 3 * * * /home/<user>/habit-tracking/scripts/backup-db.sh >> /home/<user>/.local/share/habit-tracking/backups/backup.log 2>&1
 ```
 
+### Off-Site Backup (Recommended)
+
+Copy the resulting WAL-safe `backups/habits-*.db` snapshots (never the live `.db` file) to a second host or encrypted cloud mount:
+
+```bash
+# rsync over Tailscale / LAN to another host
+rsync -avz --delete ~/.local/share/habit-tracking/backups/ backup-host:~/orbit-backups/
+
+# Or copy encrypted/synced snapshots with rclone (e.g. cloud remote)
+rclone copy ~/.local/share/habit-tracking/backups/ remote:orbit-backups/
+```
+
 ---
 
 ## 2. JSON Export & Atomic Restore
@@ -46,7 +58,8 @@ curl -s -X POST -H "Content-Type: application/json" --data-binary @habit-backup.
 2. **Copy data directory files** (`.db` backup + optional Google Calendar secrets) to the Pi:
    ```bash
    ssh pi@raspberrypi "mkdir -p ~/.local/share/habit-tracking"
-   scp ~/.local/share/habit-tracking/backups/habits-*.db pi@raspberrypi:~/.local/share/habit-tracking/habits.db
+   LATEST_DB=$(ls -t ~/.local/share/habit-tracking/backups/habits-*.db | head -n 1)
+   scp "$LATEST_DB" pi@raspberrypi:~/.local/share/habit-tracking/habits.db
    scp ~/.local/share/habit-tracking/gcal_credentials.json \
        ~/.local/share/habit-tracking/gcal_token.json \
        pi@raspberrypi:~/.local/share/habit-tracking/

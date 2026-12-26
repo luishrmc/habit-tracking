@@ -483,9 +483,9 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    min-width: 28px;
-    min-height: 28px;
-    padding: 0.25rem;
+    min-width: 24px;
+    min-height: 24px;
+    padding: 0.125rem;
     border-radius: 0.5rem;
     background-color: transparent;
     color: var(--orbit-muted);
@@ -535,6 +535,57 @@ section [data-chart-pane] {
     section [data-chart-pane="streaks"] {
         display: flex !important;
     }
+}
+
+.orbit-rest-cell {
+    background-color: rgba(14, 165, 233, 0.14);
+    border: 1px solid rgba(14, 165, 233, 0.45);
+    color: var(--orbit-accent-sky);
+}
+
+.orbit-rest-cell:hover:not(:disabled) {
+    background-color: rgba(14, 165, 233, 0.22);
+    border-color: var(--orbit-accent-sky);
+}
+
+.orbit-rest-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.4rem;
+    border-radius: 9999px;
+    font-size: 0.625rem;
+    line-height: 0.875rem;
+    font-weight: 700;
+    background-color: rgba(14, 165, 233, 0.14);
+    color: var(--orbit-accent-sky);
+    border: 1px solid rgba(14, 165, 233, 0.3);
+}
+
+.orbit-rest-toggle {
+    min-height: 44px;
+    background-color: var(--orbit-surface-alt);
+    color: var(--orbit-text);
+    border: 1px solid var(--orbit-border);
+    border-radius: var(--orbit-radius-md);
+    cursor: pointer;
+    transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.orbit-rest-toggle:hover {
+    border-color: var(--orbit-accent-sky);
+    background-color: rgba(14, 165, 233, 0.08);
+}
+
+.orbit-rest-toggle[data-rest-active="true"] {
+    background-color: rgba(14, 165, 233, 0.16);
+    border-color: var(--orbit-accent-sky);
+    color: var(--orbit-accent-sky);
+}
+
+.orbit-rest-toggle:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--orbit-accent-sky);
 }
 
 /* Prevent iOS Safari auto-zoom when focusing inputs/selects (<16px) */

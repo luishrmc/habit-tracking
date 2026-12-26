@@ -1,6 +1,6 @@
-import { COLOR_PALETTES, TIME_SLOT_META, TIME_SLOT_ORDER } from '../config.js?v=i28b';
-import { toDateKey } from '../dates.js?v=i28b';
-import { escapeHtml } from './toast.js?v=i28b';
+import { COLOR_PALETTES, TIME_SLOT_META, TIME_SLOT_ORDER } from '../config.js?v=i30';
+import { toDateKey } from '../dates.js?v=i30';
+import { escapeHtml } from './toast.js?v=i30';
 
 function normalizeTimeSlot(slot) {
     return TIME_SLOT_ORDER.includes(slot) ? slot : 'anytime';
@@ -61,10 +61,22 @@ function renderReorderButtons(habitId, slot, index, total, safeName) {
 const SHORT_DAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MOBILE_WEEKDAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
-function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = false, isClean = false, safeName, palette, animateDone = true }) {
+function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = false, isClean = false, isRest = false, safeName, palette, animateDone = true }) {
     const isToday = key === todayKey;
     const isFuture = key > todayKey;
 
+    if (isRest && !isFuture) {
+        return {
+            isFuture,
+            isDone: false,
+            isPartial: false,
+            isSlip: false,
+            isClean: false,
+            isRest: true,
+            btnClasses: 'orbit-rest-cell hover:scale-105',
+            title: `${safeName} — ${key} (Rest)`
+        };
+    }
     if (isSlip) {
         return {
             isFuture,
@@ -72,6 +84,7 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = fa
             isPartial: false,
             isSlip: true,
             isClean: false,
+            isRest: false,
             btnClasses: 'bg-rose-500/15 border border-rose-500/50 text-rose-500 hover:bg-rose-500/25 hover:scale-105',
             title: `${safeName} — ${key} (Slip)`
         };
@@ -83,6 +96,7 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = fa
             isPartial: false,
             isSlip: false,
             isClean: true,
+            isRest: false,
             btnClasses: `bg-emerald-500 text-white shadow-sm${animateDone ? ' animate-pop' : ''}`,
             title: `${safeName} — ${key} (Clean)`
         };
@@ -94,6 +108,7 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = fa
             isPartial: false,
             isSlip: false,
             isClean: false,
+            isRest: false,
             btnClasses: `${palette.bg} text-white shadow-sm${animateDone ? ' animate-pop' : ''}`,
             title: `${safeName} — ${key}`
         };
@@ -105,6 +120,7 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = fa
             isPartial: false,
             isSlip: false,
             isClean: false,
+            isRest: false,
             btnClasses: 'bg-slate-100/50 dark:bg-slate-800/30 border border-dashed border-slate-200 dark:border-slate-800 opacity-40 cursor-not-allowed',
             title: `${safeName} — ${key}`
         };
@@ -116,6 +132,7 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = fa
             isPartial: true,
             isSlip: false,
             isClean: false,
+            isRest: false,
             btnClasses: 'bg-sky-500/15 border border-sky-500/60 text-sky-600 dark:text-sky-300 hover:bg-sky-500/25 hover:scale-105',
             title: `${safeName} — ${key}`
         };
@@ -127,6 +144,7 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = fa
             isPartial: false,
             isSlip: false,
             isClean: false,
+            isRest: false,
             btnClasses: `bg-slate-50 dark:bg-slate-800/80 border-2 ${palette.border} hover:scale-105`,
             title: `${safeName} — ${key}`
         };
@@ -137,6 +155,7 @@ function getDayCellState({ key, todayKey, isDone, isPartial = false, isSlip = fa
         isPartial: false,
         isSlip: false,
         isClean: false,
+        isRest: false,
         btnClasses: 'bg-slate-100/90 dark:bg-slate-800/75 border border-slate-200/80 dark:border-slate-700/70 hover:border-slate-400 dark:hover:border-slate-500 hover:scale-105',
         title: `${safeName} — ${key}`
     };
@@ -263,6 +282,9 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         ? (habit.display_badge || (ratingHasToday ? `${todayRating}/5` : '–/5'))
         : '';
 
+    const restSet = new Set(Array.isArray(habit.rest_dates) ? habit.rest_dates : []);
+    const todayIsRest = Boolean(habit.today_is_rest);
+
     const usesActionSheet = isCounter || isChecklist || isCleanStreak || isRating;
 
     const goalTextClass = periodCompletedCount >= target
@@ -317,6 +339,8 @@ function computeHabitViewModel(habit, periodDays, isMonth) {
         ratingHasToday,
         ratingBadgeText,
         usesActionSheet,
+        restSet,
+        todayIsRest,
         showGCalChip,
         gcalReminderTime
     };
@@ -362,14 +386,17 @@ function getDayPartialMeta(vm, key) {
 }
 
 function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, isDone, vm, safeName, isMonth }) {
-    const cleanFlags = getCleanDayFlags(vm, key, todayKey);
-    const ratingVal = getRatingDayValue(vm, key);
-    const effectiveDone = vm.isCleanStreak
-        ? cleanFlags.isClean
-        : vm.isRating
-            ? ratingVal !== null
-            : isDone;
-    const partial = (effectiveDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+    const isRest = key <= todayKey && vm.restSet.has(key);
+    const cleanFlags = isRest ? { isSlip: false, isClean: false } : getCleanDayFlags(vm, key, todayKey);
+    const ratingVal = isRest ? null : getRatingDayValue(vm, key);
+    const effectiveDone = isRest
+        ? false
+        : vm.isCleanStreak
+            ? cleanFlags.isClean
+            : vm.isRating
+                ? ratingVal !== null
+                : isDone;
+    const partial = (isRest || effectiveDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
         ? { isPartial: false, label: '' }
         : getDayPartialMeta(vm, key);
     const cell = getDayCellState({
@@ -379,14 +406,20 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
         isPartial: partial.isPartial,
         isSlip: cleanFlags.isSlip,
         isClean: cleanFlags.isClean,
+        isRest,
         safeName,
         palette: vm.palette
     });
     const actionAttr = vm.usesActionSheet ? 'data-action="open-action-sheet"' : 'data-action="toggle-date"';
     const ratingAttr = ratingVal !== null ? String(ratingVal) : '';
+    const ariaAttr = cell.isRest ? `aria-label="${cell.title}"` : '';
 
     if (isMonth) {
-        const content = cleanFlags.isSlip ? '✕' : (ratingVal !== null ? String(ratingVal) : String(dayNum));
+        const content = cell.isRest
+            ? `<i data-lucide="shield" class="w-3.5 h-3.5"></i>`
+            : cleanFlags.isSlip
+                ? '✕'
+                : (ratingVal !== null ? String(ratingVal) : String(dayNum));
         return `
             <button
                 type="button"
@@ -395,26 +428,30 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
                 data-date="${key}"
                 data-day-key="${key}"
                 data-done="${cell.isDone ? '1' : '0'}"
+                data-rest="${cell.isRest ? '1' : '0'}"
                 data-slip="${cleanFlags.isSlip ? '1' : '0'}"
                 data-rating="${ratingAttr}"
                 data-partial="${partial.isPartial ? partial.label : ''}"
                 ${cell.isFuture ? 'disabled' : ''}
                 title="${cell.title}"
+                ${ariaAttr}
                 class="h-9 rounded-lg touch-manipulation flex items-center justify-center text-[11px] font-semibold tabular-nums transition-all duration-150 focus:outline-none ${cell.btnClasses}">
                 ${content}
             </button>
         `;
     }
 
-    const bottomContent = cleanFlags.isSlip
-        ? `<span class="text-[11px] font-extrabold leading-none">✕</span>`
-        : ratingVal !== null
-            ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
-            : cell.isDone
-                ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
-                : partial.isPartial
-                    ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
-                    : `<span class="text-[11px] font-bold tabular-nums leading-none">${dayNum}</span>`;
+    const bottomContent = cell.isRest
+        ? `<i data-lucide="shield" class="w-3.5 h-3.5"></i>`
+        : cleanFlags.isSlip
+            ? `<span class="text-[11px] font-extrabold leading-none">✕</span>`
+            : ratingVal !== null
+                ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+                : cell.isDone
+                    ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
+                    : partial.isPartial
+                        ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+                        : `<span class="text-[11px] font-bold tabular-nums leading-none">${dayNum}</span>`;
 
     return `
         <button
@@ -424,13 +461,15 @@ function renderMobileDayButton({ habitId, key, dayNum, weekdayLabel, todayKey, i
             data-date="${key}"
             data-day-key="${key}"
             data-done="${cell.isDone ? '1' : '0'}"
+            data-rest="${cell.isRest ? '1' : '0'}"
             data-slip="${cleanFlags.isSlip ? '1' : '0'}"
             data-rating="${ratingAttr}"
             data-partial="${partial.isPartial ? partial.label : ''}"
             ${cell.isFuture ? 'disabled' : ''}
             title="${cell.title}"
+            ${ariaAttr}
             class="h-11 rounded-xl touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-all duration-150 focus:outline-none ${cell.btnClasses}">
-            <span class="${cell.isDone ? 'text-white/80' : (cleanFlags.isSlip ? 'text-rose-400' : 'text-slate-400')} leading-none">${weekdayLabel}</span>
+            <span class="${cell.isDone ? 'text-white/80' : (cell.isRest ? 'text-sky-400' : (cleanFlags.isSlip ? 'text-rose-400' : 'text-slate-400'))} leading-none">${weekdayLabel}</span>
             ${bottomContent}
         </button>
     `;
@@ -441,29 +480,27 @@ function renderHabitCueHtml(habit, vm, todayKey, isMobile) {
     const sizeCls = isMobile
         ? 'text-[10px] font-semibold px-1.5 py-0.5 rounded-md'
         : 'text-[10px] sm:text-[11px] font-semibold px-1.5 sm:px-2 py-0.5 rounded-md';
+    const restBadgeHtml = vm.todayIsRest
+        ? `<span data-${prefix}rest-badge="${habit.id}" class="orbit-rest-badge shrink-0"><i data-lucide="shield" class="w-3 h-3"></i>Rest</span>`
+        : '';
 
+    let typeCue = '';
     if (vm.isBook && vm.bookRangeLabel) {
-        return `<span data-${prefix}book-range="${habit.id}" class="${sizeCls} truncate ${getBookBadgeClasses(vm.isFinished)}">${escapeHtml(vm.bookRangeLabel)}</span>`;
+        typeCue = `<span data-${prefix}book-range="${habit.id}" class="${sizeCls} truncate ${getBookBadgeClasses(vm.isFinished)}">${escapeHtml(vm.bookRangeLabel)}</span>`;
+    } else if (vm.isMilestone && vm.milestoneRangeLabel) {
+        typeCue = `<span data-${prefix}milestone-range="${habit.id}" class="${sizeCls} truncate ${getBookBadgeClasses(vm.milestoneFinished)}">${escapeHtml(vm.milestoneRangeLabel)}</span>`;
+    } else if (vm.isScheduled && vm.scheduledBadgeText) {
+        typeCue = `<span data-${prefix}scheduled-badge="${habit.id}" class="${sizeCls} truncate ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${escapeHtml(vm.scheduledBadgeText)}</span>`;
+    } else if (vm.isCounter) {
+        typeCue = `<span data-${prefix}counter-badge="${habit.id}" class="${sizeCls} tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation shrink-0">+</button>`;
+    } else if (vm.isChecklist) {
+        typeCue = `<span data-${prefix}checklist-badge="${habit.id}" class="${sizeCls} tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>`;
+    } else if (vm.isRating) {
+        typeCue = `<span data-${prefix}rating-badge="${habit.id}" class="${sizeCls} tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>`;
+    } else if (vm.isCleanStreak) {
+        typeCue = `<span data-${prefix}clean-badge="${habit.id}" class="${sizeCls} tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>`;
     }
-    if (vm.isMilestone && vm.milestoneRangeLabel) {
-        return `<span data-${prefix}milestone-range="${habit.id}" class="${sizeCls} truncate ${getBookBadgeClasses(vm.milestoneFinished)}">${escapeHtml(vm.milestoneRangeLabel)}</span>`;
-    }
-    if (vm.isScheduled && vm.scheduledBadgeText) {
-        return `<span data-${prefix}scheduled-badge="${habit.id}" class="${sizeCls} truncate ${getScheduledBadgeClasses(vm.scheduledQuotaMet)}">${escapeHtml(vm.scheduledBadgeText)}</span>`;
-    }
-    if (vm.isCounter) {
-        return `<span data-${prefix}counter-badge="${habit.id}" class="${sizeCls} tabular-nums ${getProgressBadgeClasses(vm.counterDone, vm.counterPartial)}">${escapeHtml(vm.counterBadgeText)}</span><button type="button" data-action="quick-counter-inc" data-habit-id="${habit.id}" data-date="${todayKey}" title="Add +${formatCounterNum(habit.step_size || 1)}" class="px-2 py-0.5 rounded-lg bg-brand-500/15 hover:bg-brand-500/25 text-brand-500 text-xs font-bold touch-manipulation shrink-0">+</button>`;
-    }
-    if (vm.isChecklist) {
-        return `<span data-${prefix}checklist-badge="${habit.id}" class="${sizeCls} tabular-nums ${getProgressBadgeClasses(vm.checklistDone, vm.checklistPartial)}">${escapeHtml(vm.checklistBadgeText)}</span>`;
-    }
-    if (vm.isRating) {
-        return `<span data-${prefix}rating-badge="${habit.id}" class="${sizeCls} tabular-nums ${getRatingBadgeClasses(vm.ratingHasToday)}">${escapeHtml(vm.ratingBadgeText)}</span>`;
-    }
-    if (vm.isCleanStreak) {
-        return `<span data-${prefix}clean-badge="${habit.id}" class="${sizeCls} tabular-nums ${getCleanBadgeClasses(vm.todayIsSlip)}">${escapeHtml(vm.cleanBadgeText)}</span>`;
-    }
-    return '';
+    return `${restBadgeHtml}${typeCue}`;
 }
 
 function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth, slotMeta = null) {
@@ -542,6 +579,16 @@ function renderMobileHabitCard(habit, vm, periodDays, todayKey, isMonth, slotMet
                 </div>
                 <div class="shrink-0 flex items-center gap-1">
                     ${slotMeta ? renderReorderButtons(habit.id, slotMeta.slot, slotMeta.index, slotMeta.total, safeName) : ''}
+                    <button
+                        type="button"
+                        data-action="open-action-sheet"
+                        data-habit-id="${habit.id}"
+                        data-date="${todayKey}"
+                        class="min-w-[44px] min-h-[44px] inline-flex items-center justify-center rounded-lg touch-manipulation ${vm.todayIsRest ? 'text-sky-400 bg-sky-500/15' : 'text-slate-400 hover:text-sky-400 hover:bg-sky-500/10'} transition"
+                        title="${vm.todayIsRest ? 'Rest Day active — Manage' : 'Rest Day / Log Options'}"
+                        aria-label="${vm.todayIsRest ? `Manage Rest Day for ${safeName}` : `Rest Day for ${safeName}`}">
+                        <i data-lucide="shield" class="w-4 h-4"></i>
+                    </button>
                     <button
                         type="button"
                         data-action="edit-habit"
@@ -677,18 +724,22 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
             const btn = card.querySelector(`button[data-day-key="${key}"]`);
             if (!btn) return;
             const rawDone = vm.completedSet.has(key);
-            const cleanFlags = getCleanDayFlags(vm, key, todayKey);
-            const ratingVal = getRatingDayValue(vm, key);
-            const isDone = vm.isCleanStreak
-                ? cleanFlags.isClean
-                : vm.isRating
-                    ? ratingVal !== null
-                    : rawDone;
+            const isRest = key <= todayKey && vm.restSet.has(key);
+            const cleanFlags = isRest ? { isSlip: false, isClean: false } : getCleanDayFlags(vm, key, todayKey);
+            const ratingVal = isRest ? null : getRatingDayValue(vm, key);
+            const isDone = isRest
+                ? false
+                : vm.isCleanStreak
+                    ? cleanFlags.isClean
+                    : vm.isRating
+                        ? ratingVal !== null
+                        : rawDone;
             const wasDone = btn.dataset.done === '1';
+            const wasRest = btn.dataset.rest === '1';
             const wasSlip = btn.dataset.slip === '1';
             const wasRating = btn.dataset.rating || '';
             const nextRating = ratingVal !== null ? String(ratingVal) : '';
-            const partial = (isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+            const partial = (isRest || isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
                 ? { isPartial: false, label: '' }
                 : getDayPartialMeta(vm, key);
             const wasPartial = btn.dataset.partial || '';
@@ -700,6 +751,7 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
                 isPartial: partial.isPartial,
                 isSlip: cleanFlags.isSlip,
                 isClean: cleanFlags.isClean,
+                isRest,
                 safeName,
                 palette: vm.palette,
                 animateDone: !wasDone && isDone
@@ -707,29 +759,42 @@ function patchMobileCardsInPlace(mobileContainer, habits, periodDays, todayKey, 
 
             btn.disabled = cell.isFuture;
             btn.title = cell.title;
+            if (cell.isRest) {
+                btn.setAttribute('aria-label', cell.title);
+            } else if (typeof btn.removeAttribute === 'function') {
+                btn.removeAttribute('aria-label');
+            }
             btn.className = isMonth
                 ? `h-9 rounded-lg touch-manipulation flex items-center justify-center text-[11px] font-semibold tabular-nums transition-all duration-150 focus:outline-none ${cell.btnClasses}`
                 : `h-11 rounded-xl touch-manipulation flex flex-col items-center justify-center gap-0.5 text-[10px] font-bold transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
-            if (wasDone !== cell.isDone || wasPartial !== nextPartial || wasSlip !== cleanFlags.isSlip || wasRating !== nextRating) {
+            if (wasDone !== cell.isDone || wasRest !== cell.isRest || wasPartial !== nextPartial || wasSlip !== cleanFlags.isSlip || wasRating !== nextRating) {
                 btn.dataset.done = cell.isDone ? '1' : '0';
+                btn.dataset.rest = cell.isRest ? '1' : '0';
                 btn.dataset.slip = cleanFlags.isSlip ? '1' : '0';
                 btn.dataset.rating = nextRating;
                 btn.dataset.partial = nextPartial;
                 if (isMonth) {
-                    btn.textContent = cleanFlags.isSlip ? '✕' : (ratingVal !== null ? String(ratingVal) : String(d.getDate()));
+                    if (cell.isRest) {
+                        btn.innerHTML = `<i data-lucide="shield" class="w-3.5 h-3.5"></i>`;
+                        needsLucide = true;
+                    } else {
+                        btn.textContent = cleanFlags.isSlip ? '✕' : (ratingVal !== null ? String(ratingVal) : String(d.getDate()));
+                    }
                 } else {
                     const weekdayLabel = MOBILE_WEEKDAY_INITIALS[dayIdx] || '';
-                    const bottomContent = cleanFlags.isSlip
-                        ? `<span class="text-[11px] font-extrabold leading-none">✕</span>`
-                        : ratingVal !== null
-                            ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
-                            : cell.isDone
-                                ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
-                                : partial.isPartial
-                                    ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
-                                    : `<span class="text-[11px] font-bold tabular-nums leading-none">${d.getDate()}</span>`;
-                    btn.innerHTML = `<span class="${cell.isDone ? 'text-white/80' : (cleanFlags.isSlip ? 'text-rose-400' : 'text-slate-400')} leading-none">${weekdayLabel}</span>${bottomContent}`;
-                    if (cell.isDone && !ratingVal) needsLucide = true;
+                    const bottomContent = cell.isRest
+                        ? `<i data-lucide="shield" class="w-3.5 h-3.5"></i>`
+                        : cleanFlags.isSlip
+                            ? `<span class="text-[11px] font-extrabold leading-none">✕</span>`
+                            : ratingVal !== null
+                                ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+                                : cell.isDone
+                                    ? `<i data-lucide="check" class="w-3.5 h-3.5 stroke-[3]"></i>`
+                                    : partial.isPartial
+                                        ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+                                        : `<span class="text-[11px] font-bold tabular-nums leading-none">${d.getDate()}</span>`;
+                    btn.innerHTML = `<span class="${cell.isDone ? 'text-white/80' : (cell.isRest ? 'text-sky-400' : (cleanFlags.isSlip ? 'text-rose-400' : 'text-slate-400'))} leading-none">${weekdayLabel}</span>${bottomContent}`;
+                    if (cell.isRest || (cell.isDone && !ratingVal)) needsLucide = true;
                 }
             }
         });
@@ -842,18 +907,22 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
             const btn = row.querySelector(`button[data-day-key="${key}"]`);
             if (!btn) return;
             const rawDone = vm.completedSet.has(key);
-            const cleanFlags = getCleanDayFlags(vm, key, todayKey);
-            const ratingVal = getRatingDayValue(vm, key);
-            const isDone = vm.isCleanStreak
-                ? cleanFlags.isClean
-                : vm.isRating
-                    ? ratingVal !== null
-                    : rawDone;
+            const isRest = key <= todayKey && vm.restSet.has(key);
+            const cleanFlags = isRest ? { isSlip: false, isClean: false } : getCleanDayFlags(vm, key, todayKey);
+            const ratingVal = isRest ? null : getRatingDayValue(vm, key);
+            const isDone = isRest
+                ? false
+                : vm.isCleanStreak
+                    ? cleanFlags.isClean
+                    : vm.isRating
+                        ? ratingVal !== null
+                        : rawDone;
             const wasDone = btn.dataset.done === '1';
+            const wasRest = btn.dataset.rest === '1';
             const wasSlip = btn.dataset.slip === '1';
             const wasRating = btn.dataset.rating || '';
             const nextRating = ratingVal !== null ? String(ratingVal) : '';
-            const partial = (isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+            const partial = (isRest || isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
                 ? { isPartial: false, label: '' }
                 : getDayPartialMeta(vm, key);
             const wasPartial = btn.dataset.partial || '';
@@ -865,6 +934,7 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
                 isPartial: partial.isPartial,
                 isSlip: cleanFlags.isSlip,
                 isClean: cleanFlags.isClean,
+                isRest,
                 safeName,
                 palette: vm.palette,
                 animateDone: !wasDone && isDone
@@ -872,22 +942,30 @@ function patchMatrixInPlace(body, mobileContainer, habits, periodDays, todayKey,
 
             btn.disabled = cell.isFuture;
             btn.title = cell.title;
+            if (cell.isRest) {
+                btn.setAttribute('aria-label', cell.title);
+            } else if (typeof btn.removeAttribute === 'function') {
+                btn.removeAttribute('aria-label');
+            }
             btn.className = `${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}`;
-            if (wasDone !== cell.isDone || wasPartial !== nextPartial || wasSlip !== cleanFlags.isSlip || wasRating !== nextRating) {
+            if (wasDone !== cell.isDone || wasRest !== cell.isRest || wasPartial !== nextPartial || wasSlip !== cleanFlags.isSlip || wasRating !== nextRating) {
                 btn.dataset.done = cell.isDone ? '1' : '0';
+                btn.dataset.rest = cell.isRest ? '1' : '0';
                 btn.dataset.slip = cleanFlags.isSlip ? '1' : '0';
                 btn.dataset.rating = nextRating;
                 btn.dataset.partial = nextPartial;
-                btn.innerHTML = cleanFlags.isSlip
-                    ? `<span class="text-xs font-extrabold leading-none">✕</span>`
-                    : ratingVal !== null
-                        ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
-                        : cell.isDone
-                            ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
-                            : partial.isPartial
-                                ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
-                                : '';
-                if (cell.isDone && !ratingVal) needsLucide = true;
+                btn.innerHTML = cell.isRest
+                    ? `<i data-lucide="shield" class="${iconSize}"></i>`
+                    : cleanFlags.isSlip
+                        ? `<span class="text-xs font-extrabold leading-none">✕</span>`
+                        : ratingVal !== null
+                            ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+                            : cell.isDone
+                                ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
+                                : partial.isPartial
+                                    ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>`
+                                    : '';
+                if (cell.isRest || (cell.isDone && !ratingVal)) needsLucide = true;
             }
         });
     });
@@ -918,7 +996,7 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
     const periodKeys = periodDays.map(d => toDateKey(d));
     const periodSignature = `${viewMode}:${todayKey}:${periodKeys.join(',')}`;
     const layoutSignature = groups
-        .map(g => `${g.slot}:${collapsedSlots?.[g.slot] ? 'c' : 'o'}:${g.habits.map(h => h.id).join('.')}`)
+        .map(g => `${g.slot}:${collapsedSlots?.[g.slot] ? 'c' : 'o'}:${g.habits.map(h => `${h.id}${h.today_is_rest ? 'r' : ''}`).join('.')}`)
         .join('|');
 
     if (
@@ -1057,14 +1135,17 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
             const dayCellsHTML = periodDays.map(d => {
                 const key = toDateKey(d);
                 const rawDone = vm.completedSet.has(key);
-                const cleanFlags = getCleanDayFlags(vm, key, todayKey);
-                const ratingVal = getRatingDayValue(vm, key);
-                const isDone = vm.isCleanStreak
-                    ? cleanFlags.isClean
-                    : vm.isRating
-                        ? ratingVal !== null
-                        : rawDone;
-                const partial = (isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
+                const isRest = key <= todayKey && vm.restSet.has(key);
+                const cleanFlags = isRest ? { isSlip: false, isClean: false } : getCleanDayFlags(vm, key, todayKey);
+                const ratingVal = isRest ? null : getRatingDayValue(vm, key);
+                const isDone = isRest
+                    ? false
+                    : vm.isCleanStreak
+                        ? cleanFlags.isClean
+                        : vm.isRating
+                            ? ratingVal !== null
+                            : rawDone;
+                const partial = (isRest || isDone || cleanFlags.isSlip || vm.isCleanStreak || vm.isRating)
                     ? { isPartial: false, label: '' }
                     : getDayPartialMeta(vm, key);
                 const cell = getDayCellState({
@@ -1074,18 +1155,22 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                     isPartial: partial.isPartial,
                     isSlip: cleanFlags.isSlip,
                     isClean: cleanFlags.isClean,
+                    isRest,
                     safeName,
                     palette: vm.palette
                 });
                 const actionAttr = vm.usesActionSheet ? 'data-action="open-action-sheet"' : 'data-action="toggle-date"';
                 const ratingAttr = ratingVal !== null ? String(ratingVal) : '';
-                const cellInner = cleanFlags.isSlip
-                    ? `<span class="text-xs font-extrabold leading-none">✕</span>`
-                    : ratingVal !== null
-                        ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
-                        : cell.isDone
-                            ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
-                            : (partial.isPartial ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>` : '');
+                const ariaAttr = cell.isRest ? `aria-label="${cell.title}"` : '';
+                const cellInner = cell.isRest
+                    ? `<i data-lucide="shield" class="${iconSize}"></i>`
+                    : cleanFlags.isSlip
+                        ? `<span class="text-xs font-extrabold leading-none">✕</span>`
+                        : ratingVal !== null
+                            ? `<span class="text-xs font-extrabold tabular-nums leading-none">${ratingVal}</span>`
+                            : cell.isDone
+                                ? `<i data-lucide="check" class="${iconSize} stroke-[3]"></i>`
+                                : (partial.isPartial ? `<span class="text-[10px] font-bold tabular-nums leading-none">${escapeHtml(partial.label)}</span>` : '');
 
                 return `
                     <td class="${cellPad}">
@@ -1096,11 +1181,13 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                             data-date="${key}"
                             data-day-key="${key}"
                             data-done="${cell.isDone ? '1' : '0'}"
+                            data-rest="${cell.isRest ? '1' : '0'}"
                             data-slip="${cleanFlags.isSlip ? '1' : '0'}"
                             data-rating="${ratingAttr}"
                             data-partial="${partial.isPartial ? partial.label : ''}"
                             ${cell.isFuture ? 'disabled' : ''}
                             title="${cell.title}"
+                            ${ariaAttr}
                             class="${btnSize} mx-auto flex items-center justify-center touch-manipulation transition-all duration-150 focus:outline-none ${cell.btnClasses}">
                             ${cellInner}
                         </button>
@@ -1139,25 +1226,35 @@ export function renderMatrix(habits, periodDays, todayKey, viewMode = 'week', { 
                             <span>${habit.current_streak}${vm.streakSuffix}</span>
                         </div>
                     </td>
-                    <td class="py-3.5 pr-4 pl-2 text-right w-32 min-w-[8rem] whitespace-nowrap">
-                        <div class="inline-flex items-center justify-end gap-0.5 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
+                    <td class="py-3.5 pr-2 pl-1 text-right w-32 min-w-[8rem] whitespace-nowrap">
+                        <div class="inline-flex items-center justify-end gap-0.5 flex-nowrap opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition">
                             ${renderReorderButtons(habit.id, group.slot, idx, group.habits.length, safeName)}
+                            <button
+                                type="button"
+                                data-action="open-action-sheet"
+                                data-habit-id="${habit.id}"
+                                data-date="${todayKey}"
+                                class="p-1 rounded-lg ${vm.todayIsRest ? 'text-sky-400 bg-sky-500/15' : 'text-slate-400 hover:text-sky-400 hover:bg-sky-500/10'} transition"
+                                title="${vm.todayIsRest ? 'Rest Day active — Manage' : 'Rest Day / Log Options'}"
+                                aria-label="${vm.todayIsRest ? `Manage Rest Day for ${safeName}` : `Rest Day for ${safeName}`}">
+                                <i data-lucide="shield" class="w-3.5 h-3.5"></i>
+                            </button>
                             <button
                                 type="button"
                                 data-action="edit-habit"
                                 data-habit-id="${habit.id}"
-                                class="p-1.5 rounded-lg text-slate-400 hover:text-brand-500 hover:bg-brand-500/10 transition"
+                                class="p-1 rounded-lg text-slate-400 hover:text-brand-500 hover:bg-brand-500/10 transition"
                                 title="Edit Habit">
-                                <i data-lucide="pencil" class="w-4 h-4"></i>
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
                             </button>
                             <button
                                 type="button"
                                 data-action="archive-habit"
                                 data-habit-id="${habit.id}"
                                 data-habit-name="${safeName}"
-                                class="p-1.5 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
+                                class="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-rose-500/10 transition"
                                 title="Archive Habit">
-                                <i data-lucide="archive" class="w-4 h-4"></i>
+                                <i data-lucide="archive" class="w-3.5 h-3.5"></i>
                             </button>
                         </div>
                     </td>

@@ -182,6 +182,10 @@ gcalSyncBtn.dataset.action = 'sync-gcal';
 const gcalSyncBtnLabel = ensureElement('gcalSyncBtnLabel', 'span');
 const gcalSyncIcon = ensureElement('gcalSyncIcon', 'i');
 const toastContainer = ensureElement('toastContainer', 'div');
+const habitActionModal = ensureElement('habitActionModal', 'div', 'hidden');
+ensureElement('actionModalTitle', 'h3');
+ensureElement('actionModalSubtitle', 'p');
+const actionModalBody = ensureElement('actionModalBody', 'div');
 
 const docListeners = new Map();
 const winListeners = new Map();
@@ -234,9 +238,30 @@ let mockGCalStatus = { configured: true, connected: true, synced_count: 0, last_
 let syncHandler = async () => ({ created: 0, updated: 0, deleted: 0, errors: 0 });
 let toggleHandler = async () => ({ completed: true });
 let reorderHandler = async body => ({ updated: (body.habit_ids || []).length, order: [] });
+let restDayHandler = async (habitId, body) => ({
+    habit_id: habitId,
+    date: body.date,
+    active: Boolean(body.active),
+    rest_dates: body.active ? [body.date] : [],
+    current_streak: 3,
+    best_streak: 5,
+    streak_unit: 'days',
+    display_badge: body.active ? 'Rest' : null
+});
 
 globalThis.fetch = async (url, options = {}) => {
     const path = String(url);
+    const restDayMatch = path.match(/^\/api\/habits\/(\d+)\/rest-day$/);
+    if (restDayMatch && options.method === 'POST') {
+        const body = JSON.parse(options.body || '{}');
+        const payload = await restDayHandler(Number(restDayMatch[1]), body);
+        return {
+            ok: true,
+            status: 200,
+            async json() { return payload; },
+            async text() { return JSON.stringify(payload); }
+        };
+    }
     if (path === '/api/habits/reorder' && options.method === 'POST') {
         const body = JSON.parse(options.body || '{}');
         const payload = await reorderHandler(body);
@@ -329,8 +354,8 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i28b');
-const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i28b');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i30');
+const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i30');
 
 const todayKey = toDateKey(getTodayNoon());
 const weekDays = makeWeekDays(todayKey);
@@ -378,7 +403,7 @@ assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState 
 
 // 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i28b');
+await import('../frontend/js/main.js?v=i30');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -444,7 +469,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i28b');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i30');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -488,11 +513,11 @@ for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptySta
     assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
 }
 
-// 6. Cache-buster ?v=i28b & #habitTimeSlotInput static checks
-assert.match(indexHtml, /styles\.css\?v=i28b/, 'index.html should reference styles.css?v=i28b');
-assert.match(indexHtml, /js\/main\.js\?v=i28b/, 'index.html should reference js/main.js?v=i28b');
-assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i28b/, 'main.js should import matrix.js?v=i28b');
-assert.match(mainJs, /\.\/ui\/modal\.js\?v=i28b/, 'main.js should import modal.js?v=i28b');
+// 6. Cache-buster ?v=i30 & #habitTimeSlotInput static checks
+assert.match(indexHtml, /styles\.css\?v=i30/, 'index.html should reference styles.css?v=i30');
+assert.match(indexHtml, /js\/main\.js\?v=i30/, 'index.html should reference js/main.js?v=i30');
+assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i30/, 'main.js should import matrix.js?v=i30');
+assert.match(mainJs, /\.\/ui\/modal\.js\?v=i30/, 'main.js should import modal.js?v=i30');
 assert.match(indexHtml, /<select[^>]*id="habitTimeSlotInput"[^>]*class="[^"]*\borbit-select\b[^"]*min-h-\[44px\][^"]*text-base sm:text-sm/, '#habitTimeSlotInput should use .orbit-select, min-h-[44px], and text-base sm:text-sm');
 
 // 7. Time-slot grouping hides empty sections & orders morning -> afternoon -> evening -> anytime
@@ -782,6 +807,130 @@ const posCardMatch = mobileHtml.match(/data-mobile-habit-id="1"[\s\S]*?(?=data-s
 assert.ok(posCardMatch, 'positive mobile card should render');
 assert.equal(posCardMatch[0].includes('rounded-md'), false, 'positive habit mobile card should have no Line 2 badge cue');
 
+// 11. M10.3 Rest Day shield UI, #habitActionModal reuse, and POST /api/habits/{id}/rest-day payloads
+const apiJs = readFileSync(new URL('../frontend/js/api.js', import.meta.url), 'utf8');
+for (const forbidden of ['reviewCard', 'fetchReview', 'renderReviewCard', 'set-review-period', 'yRating']) {
+    assert.equal(indexHtml.includes(forbidden), false, `M10.2 token ${forbidden} must be absent from index.html`);
+    assert.equal(mainJs.includes(forbidden), false, `M10.2 token ${forbidden} must be absent from main.js`);
+    assert.equal(apiJs.includes(forbidden), false, `M10.2 token ${forbidden} must be absent from api.js`);
+}
+assert.match(stylesCss, /\.orbit-rest-cell\b/, 'styles.css must define .orbit-rest-cell');
+assert.match(stylesCss, /\.orbit-rest-badge\b/, 'styles.css must define .orbit-rest-badge');
+assert.match(stylesCss, /\.orbit-rest-toggle\b/, 'styles.css must define .orbit-rest-toggle');
+assert.match(stylesCss, /\.orbit-rest-toggle\[data-rest-active="true"\]/, 'styles.css must style active .orbit-rest-toggle');
+
+const counterHabit = {
+    id: 201,
+    name: 'Drink Water',
+    category: 'Health',
+    emoji: '💧',
+    color: 'sky',
+    habit_type: 'counter',
+    time_slot: 'morning',
+    target_per_week: 7,
+    daily_target: 8,
+    step_size: 1,
+    unit_label: 'glasses',
+    today_value: 3,
+    daily_values: { [todayKey]: 3 },
+    completed_dates: [],
+    rest_dates: [],
+    today_is_rest: false,
+    current_streak: 2,
+    best_streak: 6,
+    streak_unit: 'days'
+};
+const restedPositiveHabit = {
+    ...completedHabit,
+    id: 202,
+    name: 'Meditate',
+    completed_dates: [],
+    rest_dates: [todayKey],
+    today_is_rest: true
+};
+
+// Rested day cell renders .orbit-rest-cell, data-rest="1", shield icon, and Rest title/badge
+renderMatrix([restedPositiveHabit, counterHabit], weekDays, todayKey, 'week', { collapsedSlots: {} });
+for (const html of [matrixBody.innerHTML, mobileCards.innerHTML]) {
+    assert.equal(html.includes('data-action="open-action-sheet"'), true, 'shield trigger button must render on rows/cards');
+    assert.equal(html.includes('orbit-rest-cell'), true, 'rested day cell must use .orbit-rest-cell');
+    assert.equal(html.includes('data-rest="1"'), true, 'rested day cell must set data-rest="1"');
+    assert.equal(html.includes('data-lucide="shield"'), true, 'rested day cell/badge must render shield icon');
+    assert.equal(html.includes('orbit-rest-badge'), true, 'today-rested habit must render .orbit-rest-badge');
+    assert.equal(html.includes('(Rest)'), true, 'rested day cell must expose Rest title/label');
+}
+
+// Single #habitActionModal supports toggle-rest-day for both positive and counter habits
+assert.equal((indexHtml.match(/id="habitActionModal"/g) || []).length, 1, 'should reuse single #habitActionModal');
+mockHabits = [{ ...restedPositiveHabit }, { ...counterHabit }];
+const refreshAllBtn = new MockElement('button');
+refreshAllBtn.dataset.action = 'filter-category';
+refreshAllBtn.dataset.cat = 'All';
+document.dispatchClick(refreshAllBtn);
+await flushMicrotasks();
+
+// Open action modal for positive habit (202) -> toggle-rest-day active=true
+const openPosBtn = new MockElement('button');
+openPosBtn.dataset.action = 'open-action-sheet';
+openPosBtn.dataset.habitId = '202';
+openPosBtn.dataset.date = todayKey;
+document.dispatchClick(openPosBtn);
+assert.equal(habitActionModal.classList.contains('hidden'), false, '#habitActionModal should open for positive habit');
+assert.match(actionModalBody.innerHTML, /data-action="toggle-rest-day"/, 'positive habit modal must render toggle-rest-day');
+assert.match(actionModalBody.innerHTML, /data-rest-active="true"/, 'rested positive habit should show active toggle');
+assert.match(actionModalBody.innerHTML, /aria-pressed="true"/, 'rested positive habit should set aria-pressed="true"');
+
+// Click toggle-rest-day to deactivate rest day on positive habit (202)
+const restCalls = [];
+restDayHandler = async (habitId, body) => {
+    restCalls.push({ habitId, body });
+    const target = mockHabits.find(h => h.id === habitId);
+    if (target) {
+        target.rest_dates = body.active ? [body.date] : [];
+        target.today_is_rest = Boolean(body.active && body.date === todayKey);
+    }
+    return {
+        habit_id: habitId,
+        date: body.date,
+        active: Boolean(body.active),
+        rest_dates: body.active ? [body.date] : [],
+        current_streak: 3,
+        best_streak: 5,
+        streak_unit: 'days',
+        display_badge: body.active ? 'Rest' : null
+    };
+};
+const toggleOffBtn = new MockElement('button');
+toggleOffBtn.dataset.action = 'toggle-rest-day';
+toggleOffBtn.dataset.habitId = '202';
+toggleOffBtn.dataset.date = todayKey;
+toggleOffBtn.dataset.restActive = 'true';
+document.dispatchClick(toggleOffBtn);
+await flushMicrotasks();
+assert.equal(restCalls.length, 1);
+assert.deepEqual(restCalls[0], { habitId: 202, body: { date: todayKey, active: false, today: todayKey } });
+assert.match(actionModalBody.innerHTML, /data-rest-active="false"/, 'modal should re-render inactive state after toggle off');
+
+// Open action modal for counter habit (201) -> toggle-rest-day active=false -> activate
+const openCounterBtn = new MockElement('button');
+openCounterBtn.dataset.action = 'open-action-sheet';
+openCounterBtn.dataset.habitId = '201';
+openCounterBtn.dataset.date = todayKey;
+document.dispatchClick(openCounterBtn);
+assert.match(actionModalBody.innerHTML, /data-action="toggle-rest-day"/, 'counter habit modal must render toggle-rest-day');
+assert.match(actionModalBody.innerHTML, /action-counter-delta/, 'counter habit modal must keep counter controls');
+
+const toggleOnBtn = new MockElement('button');
+toggleOnBtn.dataset.action = 'toggle-rest-day';
+toggleOnBtn.dataset.habitId = '201';
+toggleOnBtn.dataset.date = todayKey;
+toggleOnBtn.dataset.restActive = 'false';
+document.dispatchClick(toggleOnBtn);
+await flushMicrotasks();
+assert.equal(restCalls.length, 2);
+assert.deepEqual(restCalls[1], { habitId: 201, body: { date: todayKey, active: true, today: todayKey } });
+assert.match(actionModalBody.innerHTML, /data-rest-active="true"/, 'counter modal should re-render active state after toggle on');
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 10 frontend interaction & static checks succeeded.');
+console.log('PASS: all 11 frontend interaction & static checks succeeded.');

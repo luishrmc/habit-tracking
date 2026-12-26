@@ -12,6 +12,7 @@ import {
     permanentlyDeleteHabit,
     reorderHabits,
     restoreHabit,
+    setRestDay,
     syncGCalNow,
     toggleLog,
     updateChecklistLog,
@@ -19,17 +20,17 @@ import {
     updateHabit,
     updateRatingLog,
     updateSlipLog
-} from './api.js?v=i28b';
-import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i28b';
-import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i28b';
-import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i28b';
-import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i28b';
-import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i28b';
-import { renderKPIs } from './ui/kpis.js?v=i28b';
-import { renderMatrix } from './ui/matrix.js?v=i28b';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i28b';
-import { initCustomSelects } from './ui/select.js?v=i28b';
-import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i28b';
+} from './api.js?v=i30';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i30';
+import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i30';
+import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i30';
+import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i30';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i30';
+import { renderKPIs } from './ui/kpis.js?v=i30';
+import { renderMatrix } from './ui/matrix.js?v=i30';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i30';
+import { initCustomSelects } from './ui/select.js?v=i30';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i30';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
@@ -691,6 +692,28 @@ function renderActionModalBody() {
         subtitleEl.textContent = activeActionDate;
     }
 
+    const restDates = Array.isArray(habit.rest_dates) ? habit.rest_dates : [];
+    const isRest = restDates.includes(activeActionDate);
+    const restToggleHtml = `
+        <div class="pt-3 border-t border-slate-200/80 dark:border-slate-800">
+            <button type="button"
+                data-action="toggle-rest-day"
+                data-habit-id="${habit.id}"
+                data-date="${activeActionDate}"
+                data-rest-active="${isRest ? 'true' : 'false'}"
+                aria-pressed="${isRest ? 'true' : 'false'}"
+                class="orbit-rest-toggle w-full min-h-[44px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition touch-manipulation">
+                <span class="inline-flex items-center gap-2.5 min-w-0">
+                    <i data-lucide="shield" class="w-4 h-4 shrink-0"></i>
+                    <span class="text-sm font-semibold truncate">${isRest ? 'Rest Day Active' : 'Mark as Rest Day'}</span>
+                </span>
+                <span class="text-[11px] font-semibold uppercase tracking-wider shrink-0">${isRest ? 'On' : 'Off'}</span>
+            </button>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">Protects your streak for this day without affecting completion rate.</p>
+        </div>
+    `;
+
+    let typeBodyHtml = '';
     if (habit.habit_type === 'counter') {
         const target = Number(habit.daily_target) || 1;
         const step = Number(habit.step_size) || 1;
@@ -699,7 +722,7 @@ function renderActionModalBody() {
         const pct = Math.min(100, Math.round((val / target) * 100));
         const isDone = val >= target;
 
-        bodyEl.innerHTML = `
+        typeBodyHtml = `
             <div class="space-y-2 text-center">
                 <div class="text-3xl font-extrabold tabular-nums ${isDone ? 'text-emerald-500' : 'text-slate-900 dark:text-white'}">
                     ${formatActionNum(val)} <span class="text-lg font-semibold text-slate-400">/ ${formatActionNum(target)}</span>
@@ -755,7 +778,7 @@ function renderActionModalBody() {
             `;
         }).join('');
 
-        bodyEl.innerHTML = `
+        typeBodyHtml = `
             <div class="space-y-1.5">
                 <div class="flex items-center justify-between text-xs font-semibold">
                     <span class="${isDone ? 'text-emerald-500' : 'text-slate-600 dark:text-slate-300'}">${doneCount} / ${total} done</span>
@@ -777,7 +800,7 @@ function renderActionModalBody() {
             : 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400';
         const statusLabel = isSlip ? 'Slip logged' : 'Clean';
 
-        bodyEl.innerHTML = `
+        typeBodyHtml = `
             <div class="space-y-2 text-center">
                 <div class="text-3xl font-extrabold tabular-nums ${isSlip ? 'text-rose-500' : 'text-emerald-500'}">
                     Clean ${cleanDays}d
@@ -825,7 +848,7 @@ function renderActionModalBody() {
             `;
         }).join('');
 
-        bodyEl.innerHTML = `
+        typeBodyHtml = `
             <div class="text-center space-y-1">
                 <div class="text-3xl font-extrabold tabular-nums ${hasVal ? 'text-emerald-500' : 'text-slate-400'}">
                     ${hasVal ? `${currentVal} / 5` : 'Not rated'}
@@ -845,7 +868,28 @@ function renderActionModalBody() {
                 </button>
             ` : ''}
         `;
+    } else {
+        const completedDates = Array.isArray(habit.completed_dates) ? habit.completed_dates : [];
+        const isDone = completedDates.includes(activeActionDate);
+        const streakSuffix = habit.streak_unit === 'weeks' ? 'w' : 'd';
+        const statusText = isRest ? 'Rest Day' : (isDone ? 'Completed' : 'Not logged');
+        const statusClasses = isRest
+            ? 'bg-sky-500/15 text-sky-500'
+            : (isDone ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400');
+
+        typeBodyHtml = `
+            <div class="space-y-2 text-center">
+                <div class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${statusClasses}">
+                    <span>${statusText}</span>
+                </div>
+                <div class="text-xs text-slate-500 dark:text-slate-400">
+                    Current streak: <span class="font-semibold text-slate-700 dark:text-slate-200">${Number(habit.current_streak) || 0}${streakSuffix}</span>
+                </div>
+            </div>
+        `;
     }
+
+    bodyEl.innerHTML = `${typeBodyHtml}${restToggleHtml}`;
 
     if (typeof window.lucide !== 'undefined') {
         window.lucide.createIcons();
@@ -968,6 +1012,27 @@ async function handleRatingUpdate(habitId, dateKey, value = null) {
     }
 }
 
+async function handleToggleRestDay(habitId, dateKey, nextActive) {
+    const todayKey = toDateKey(getTodayNoon());
+    if (dateKey > todayKey) {
+        showToast('Cannot log future dates!', 'amber');
+        return;
+    }
+    try {
+        const res = await setRestDay(habitId, dateKey, nextActive, todayKey);
+        await refreshDashboard({ backgroundRefresh: true });
+        if (activeActionHabitId === habitId && activeActionDate === dateKey) {
+            renderActionModalBody();
+        }
+        showToast(
+            res && res.active ? 'Rest day marked — streak protected.' : 'Rest day removed.',
+            res && res.active ? 'indigo' : 'slate'
+        );
+    } catch (error) {
+        showToast(error.message || 'Could not update rest day', 'amber');
+    }
+}
+
 function closeCategoryModal() {
     const modal = document.getElementById('categoryModal');
     if (!modal) return;
@@ -1076,6 +1141,13 @@ function bindEvents() {
         } else if (action === 'action-rating-clear') {
             if (activeActionHabitId !== null && activeActionDate) {
                 handleRatingUpdate(activeActionHabitId, activeActionDate, null);
+            }
+        } else if (action === 'toggle-rest-day') {
+            const habitId = Number(target.dataset.habitId || activeActionHabitId);
+            const dateKey = target.dataset.date || activeActionDate || toDateKey(getTodayNoon());
+            const isCurrentlyRest = target.dataset.restActive === 'true';
+            if (habitId && dateKey) {
+                handleToggleRestDay(habitId, dateKey, !isCurrentlyRest);
             }
         } else if (action === 'toggle-slot-collapse') {
             toggleCollapsedSlot(target.dataset.slot);

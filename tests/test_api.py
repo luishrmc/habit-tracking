@@ -2192,3 +2192,192 @@ def test_idempotent_migration_adds_time_slot_and_sort_order(tmp_path) -> None:
     assert row["name"] == "Old Habit"
     assert row["time_slot"] == "anytime"
     assert row["sort_order"] == 0
+
+
+def test_rest_day_toggle_validation_and_persistence(client: TestClient) -> None:
+    """POST /api/habits/{id}/rest-day validates inputs, persists, and bridges streaks."""
+    today = "2026-12-25"
+    hid = client.post("/api/habits", json={"name": "Stretch"}, params={"today": today}).json()["id"]
+
+    # Mon-Wed done, Thu rested, Fri done -> 4-day streak
+    for d in ("2026-12-21", "2026-12-22", "2026-12-23", "2026-12-25"):
+        assert client.post(
+            "/api/logs",
+            json={"habit_id": hid, "completed_date": d, "today": today},
+        ).status_code == 200
+
+    # Validation errors: future date 400, invalid date 400, missing habit 404
+    assert client.post(
+        f"/api/habits/{hid}/rest-day",
+        json={"date": "2026-12-26", "active": True, "today": today},
+    ).status_code == 400
+    assert client.post(
+        f"/api/habits/{hid}/rest-day",
+        json={"date": "not-a-date", "active": True, "today": today},
+    ).status_code == 400
+    assert client.post(
+        "/api/habits/99999/rest-day",
+        json={"date": today, "active": True, "today": today},
+    ).status_code == 404
+
+    # Toggle rest day ON for Thu 2026-12-24
+    on_resp = client.post(
+        f"/api/habits/{hid}/rest-day",
+        json={"date": "2026-12-24", "active": True, "today": today},
+    )
+    assert on_resp.status_code == 200
+    on_data = on_resp.json()
+    assert on_data["active"] is True
+    assert on_data["rest_dates"] == ["2026-12-24"]
+    assert on_data["current_streak"] == 4
+    assert on_data["best_streak"] == 4
+
+    # Persists on GET /api/habits
+    listed = client.get("/api/habits", params={"today": today}).json()
+    assert listed[0]["rest_dates"] == ["2026-12-24"]
+    assert listed[0]["today_is_rest"] is False
+    assert listed[0]["current_streak"] == 4
+
+    # Toggle rest day OFF for Thu 2026-12-24 -> streak drops to 1
+    off_resp = client.post(
+        f"/api/habits/{hid}/rest-day",
+        json={"date": "2026-12-24", "active": False, "today": today},
+    )
+    assert off_resp.status_code == 200
+    off_data = off_resp.json()
+    assert off_data["active"] is False
+    assert off_data["rest_dates"] == []
+    assert off_data["current_streak"] == 1
+    assert off_data["best_streak"] == 3
+
+    # Archived habit returns 404
+    assert client.delete(f"/api/habits/{hid}").status_code == 200
+    assert client.post(
+        f"/api/habits/{hid}/rest-day",
+        json={"date": today, "active": True, "today": today},
+    ).status_code == 404
+
+
+def test_rest_day_meta_merge_safety(client: TestClient) -> None:
+    """Rest day flag merges cleanly with checklist, rating, and clean_streak metadata."""
+    today = "2026-12-25"
+    chk_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "AM Routine", "habit_type": "checklist", "checklist_items": ["Bed", "Water"]},
+    ).json()["id"]
+    rate_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Mood", "habit_type": "rating"},
+    ).json()["id"]
+    clean_id = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "No Sugar", "habit_type": "clean_streak", "start_date": "2026-12-20"},
+    ).json()["id"]
+
+    # Checklist: set rest day, then toggle item 0 -> rest_day must survive
+    assert client.post(
+        f"/api/habits/{chk_id}/rest-day",
+        json={"date": today, "active": True, "today": today},
+    ).status_code == 200
+    assert client.post(
+        f"/api/habits/{chk_id}/checklist",
+        json={"date": today, "today": today, "toggle_index": 0},
+    ).status_code == 200
+
+    # Rating: set rating 4, set rest day, clear rating -> rest_day must survive
+    assert client.post(
+        f"/api/habits/{rate_id}/rating",
+        json={"date": today, "today": today, "value": 4},
+    ).status_code == 200
+    assert client.post(
+        f"/api/habits/{rate_id}/rest-day",
+        json={"date": today, "active": True, "today": today},
+    ).status_code == 200
+    assert client.post(
+        f"/api/habits/{rate_id}/rating",
+        json={"date": today, "today": today, "value": None},
+    ).status_code == 200
+
+    # Clean streak: log slip with note, set rest day, clear slip -> rest_day must survive
+    assert client.post(
+        f"/api/habits/{clean_id}/slip",
+        json={"date": today, "today": today, "is_slip": True, "note": "Dessert"},
+    ).status_code == 200
+    assert client.post(
+        f"/api/habits/{clean_id}/rest-day",
+        json={"date": today, "active": True, "today": today},
+    ).status_code == 200
+    assert client.post(
+        f"/api/habits/{clean_id}/slip",
+        json={"date": today, "today": today, "is_slip": False},
+    ).status_code == 200
+
+    by_id = {h["id"]: h for h in client.get("/api/habits", params={"today": today}).json()}
+    assert by_id[chk_id]["today_is_rest"] is True
+    assert by_id[chk_id]["today_checked_indices"] == [0]
+    assert by_id[rate_id]["today_is_rest"] is True
+    assert by_id[rate_id]["today_rating"] is None
+    assert by_id[clean_id]["today_is_rest"] is True
+    assert by_id[clean_id]["today_is_slip"] is False
+
+
+def test_rest_day_neutral_in_stats_reminders_complete_all_and_widget(
+    client: TestClient,
+) -> None:
+    """Rested habits today are excluded from denominators, reminders, complete-all, and show 'Rest' in widget."""
+    today = "2026-12-25"
+    h1 = client.post("/api/habits", json={"name": "Read"}, params={"today": today}).json()["id"]
+    h2 = client.post("/api/habits", json={"name": "Run"}, params={"today": today}).json()["id"]
+
+    # Complete h1 today, rest h2 today
+    assert client.post(
+        "/api/logs", json={"habit_id": h1, "completed_date": today, "today": today}
+    ).status_code == 200
+    assert client.post(
+        f"/api/habits/{h2}/rest-day", json={"date": today, "active": True, "today": today}
+    ).status_code == 200
+
+    # /api/stats: today_total excludes rested h2 -> 1/1 (100%)
+    stats = client.get("/api/stats", params={"today": today}).json()
+    assert stats["today_completed"] == 1
+    assert stats["today_total"] == 1
+    assert stats["today_pct"] == 100
+
+    # /api/reminders: skips rested h2 -> 0 remaining
+    reminders = client.get("/api/reminders", params={"today": today}).json()
+    assert reminders["remaining_count"] == 0
+    assert reminders["due_habits"] == []
+
+    # /api/logs/complete-all: skips rested h2 -> 0 added
+    complete_all = client.post("/api/logs/complete-all", json={"today": today}).json()
+    assert complete_all["added_count"] == 0
+
+    # /api/widget/summary: WidgetHabitItem strictly locked at 13 keys, h2 shows "Rest", excluded from totals
+    widget = client.get("/api/widget/summary", params={"today": today}).json()
+    assert widget["today_completed"] == 1
+    assert widget["today_total"] == 1
+    assert widget["today_pct"] == 100
+    assert widget["remaining_count"] == 0
+
+    expected_keys = {
+        "id",
+        "name",
+        "emoji",
+        "color",
+        "habit_type",
+        "completed_today",
+        "current_streak",
+        "streak_unit",
+        "display_badge",
+        "book_range_label",
+        "pages_read",
+        "total_pages",
+        "is_finished",
+    }
+    by_id = {item["id"]: item for item in widget["habits"]}
+    assert set(by_id[h1].keys()) == expected_keys
+    assert set(by_id[h2].keys()) == expected_keys
+    assert by_id[h2]["display_badge"] == "Rest"

@@ -43,6 +43,8 @@ from backend.models import (
     RatingUpdateResponse,
     ReminderHabitItem,
     RemindersResponse,
+    RestDayUpdateRequest,
+    RestDayUpdateResponse,
     SlipUpdateRequest,
     SlipUpdateResponse,
     StatsResponse,
@@ -272,6 +274,39 @@ def _fetch_slip_meta_by_habit(
     return slips_map
 
 
+def _fetch_rest_dates_by_habit(
+    conn: sqlite3.Connection,
+    habit_ids: list[int],
+) -> dict[int, set[str]]:
+    """Load rest/freeze YYYY-MM-DD dates (meta.rest_day is True) from habit_log_meta."""
+    rest_map: dict[int, set[str]] = {hid: set() for hid in habit_ids}
+    if not habit_ids:
+        return rest_map
+
+    placeholders = ",".join("?" for _ in habit_ids)
+    rows = conn.execute(
+        f"SELECT habit_id, log_date, meta_json FROM habit_log_meta WHERE habit_id IN ({placeholders})",
+        habit_ids,
+    ).fetchall()
+
+    for row in rows:
+        if row["meta_json"]:
+            meta = _parse_config_json(row["meta_json"])
+            if meta.get("rest_day") is True:
+                rest_map[int(row["habit_id"])].add(str(row["log_date"]))
+
+    return rest_map
+
+
+def _is_rest_on_date(
+    hid: int,
+    day_key: str,
+    rest_map: dict[int, set[str]],
+) -> bool:
+    """Return True if habit hid is marked as a rest/freeze day on day_key."""
+    return day_key in rest_map.get(hid, set())
+
+
 def _fetch_habits_with_logs(
     conn: sqlite3.Connection,
     *,
@@ -324,6 +359,7 @@ def _build_habit_response(
     meta_values: dict[str, float] | None = None,
     meta_checked: dict[str, list[int]] | None = None,
     meta_slips: dict[str, str | None] | None = None,
+    meta_rest: set[str] | None = None,
 ) -> HabitResponse:
     """Construct a HabitResponse with computed streaks, completions, and type-specific progress."""
     period_keys = {d.isoformat() for d in period_day_objs}
@@ -380,12 +416,17 @@ def _build_habit_response(
     is_finished = False
     display_badge: str | None = None
 
+    rest_set = meta_rest or set()
+    period_rest_dates = sorted(d for d in rest_set if d in period_keys)
+    today_is_rest = today_key in rest_set
+
     if habit_type == "scheduled":
         streak_unit = "weeks"
         streaks = calculate_scheduled_streaks(
             all_dates,
             reference_date=ref_date,
             weekly_target=target_per_week,
+            rest_dates=rest_set,
         )
         current_week_keys = {d.isoformat() for d in get_week_dates(ref_date, 0)}
         week_completed = sum(1 for d in all_dates if d in current_week_keys)
@@ -397,7 +438,7 @@ def _build_habit_response(
         start_date = str(raw_start_date).strip() if raw_start_date else str(row["created_at"])[:10]
         all_slips = meta_slips or {}
         slip_date_set = set(all_slips.keys())
-        streaks = calculate_clean_streaks(start_date, slip_date_set, ref_date)
+        streaks = calculate_clean_streaks(start_date, slip_date_set, ref_date, rest_dates=rest_set)
         today_is_slip = today_key in slip_date_set
         slip_dates = sorted(d for d in slip_date_set if d in period_keys)
         slip_notes = {
@@ -405,7 +446,7 @@ def _build_habit_response(
         }
         display_badge = f"{streaks.current}d"
     else:
-        streaks = calculate_streaks(all_dates, reference_date=ref_date)
+        streaks = calculate_streaks(all_dates, reference_date=ref_date, rest_dates=rest_set)
 
     if habit_type == "book":
         book_progress = compute_book_progress(
@@ -546,6 +587,8 @@ def _build_habit_response(
         current_streak=streaks.current,
         best_streak=streaks.best,
         completed_dates=period_completed,
+        rest_dates=period_rest_dates,
+        today_is_rest=today_is_rest,
     )
 
 
@@ -590,6 +633,7 @@ def _fetch_single_habit_response(
     all_dates = {log["completed_date"] for log in logs}
     values_map, checked_map = _fetch_log_meta_by_habit(conn, [habit_id])
     slips_map = _fetch_slip_meta_by_habit(conn, [habit_id])
+    rest_map = _fetch_rest_dates_by_habit(conn, [habit_id])
     return _build_habit_response(
         row,
         all_dates,
@@ -598,6 +642,7 @@ def _fetch_single_habit_response(
         meta_values=values_map.get(habit_id),
         meta_checked=checked_map.get(habit_id),
         meta_slips=slips_map.get(habit_id),
+        meta_rest=rest_map.get(habit_id),
     )
 
 
@@ -630,6 +675,7 @@ def list_habits(
     habit_ids = [int(row["id"]) for row in habits]
     values_map, checked_map = _fetch_log_meta_by_habit(conn, habit_ids)
     slips_map = _fetch_slip_meta_by_habit(conn, habit_ids)
+    rest_map = _fetch_rest_dates_by_habit(conn, habit_ids)
 
     return [
         _build_habit_response(
@@ -640,6 +686,7 @@ def list_habits(
             meta_values=values_map.get(int(row["id"])),
             meta_checked=checked_map.get(int(row["id"])),
             meta_slips=slips_map.get(int(row["id"])),
+            meta_rest=rest_map.get(int(row["id"])),
         )
         for row in habits
     ]
@@ -1083,6 +1130,7 @@ def _compute_row_streaks(
     dates: set[str],
     slips_map: dict[int, dict[str, str | None]],
     ref_date: date,
+    rest_dates: set[str] | None = None,
 ):
     """Dispatch streak calculation based on habit_type."""
     habit_type = row["habit_type"]
@@ -1091,12 +1139,13 @@ def _compute_row_streaks(
             dates,
             reference_date=ref_date,
             weekly_target=int(row["target_per_week"]),
+            rest_dates=rest_dates,
         )
     if habit_type == "clean_streak":
         start_date = _clean_streak_start_date(row)
         slip_date_set = set(slips_map.get(int(row["id"]), {}).keys())
-        return calculate_clean_streaks(start_date, slip_date_set, ref_date)
-    return calculate_streaks(dates, reference_date=ref_date)
+        return calculate_clean_streaks(start_date, slip_date_set, ref_date, rest_dates=rest_dates)
+    return calculate_streaks(dates, reference_date=ref_date, rest_dates=rest_dates)
 
 
 def _is_completed_on_date(
@@ -1522,10 +1571,11 @@ def update_checklist_log(
         "SELECT meta_json FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
         (habit_id, target_date_str),
     ).fetchone()
+    existing_meta: dict[str, object] = {}
     current_checked: set[int] = set()
     if meta_row and meta_row["meta_json"]:
-        meta = _parse_config_json(meta_row["meta_json"])
-        raw_checked = meta.get("checked")
+        existing_meta = _parse_config_json(meta_row["meta_json"])
+        raw_checked = existing_meta.get("checked")
         if isinstance(raw_checked, list):
             current_checked = {
                 int(i)
@@ -1559,6 +1609,8 @@ def update_checklist_log(
             detail="Provide toggle_index or checked_indices.",
         )
 
+    merged_meta = dict(existing_meta)
+    merged_meta["checked"] = next_checked
     now_iso = datetime.now().isoformat(timespec="seconds")
     conn.execute(
         """
@@ -1568,7 +1620,7 @@ def update_checklist_log(
             meta_json = excluded.meta_json,
             updated_at = excluded.updated_at
         """,
-        (habit_id, target_date_str, json.dumps({"checked": next_checked}), now_iso),
+        (habit_id, target_date_str, json.dumps(merged_meta), now_iso),
     )
 
     completed = total_items > 0 and len(next_checked) == total_items
@@ -1623,8 +1675,17 @@ def update_slip_log(
 
     clean_note: str | None = None
     now_iso = datetime.now().isoformat(timespec="seconds")
+    meta_row = conn.execute(
+        "SELECT value, meta_json FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+        (habit_id, target_date_str),
+    ).fetchone()
+    existing_meta = _parse_config_json(meta_row["meta_json"]) if meta_row and meta_row["meta_json"] else {}
+
     if payload.is_slip:
         clean_note = payload.note.strip() if payload.note and payload.note.strip() else None
+        merged_meta = dict(existing_meta)
+        merged_meta["slip"] = True
+        merged_meta["note"] = clean_note
         conn.execute(
             """
             INSERT INTO habit_log_meta (habit_id, log_date, value, meta_json, updated_at)
@@ -1638,23 +1699,35 @@ def update_slip_log(
                 habit_id,
                 target_date_str,
                 1.0,
-                json.dumps({"slip": True, "note": clean_note}),
+                json.dumps(merged_meta),
                 now_iso,
             ),
         )
     else:
-        conn.execute(
-            "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
-            (habit_id, target_date_str),
-        )
+        merged_meta = dict(existing_meta)
+        merged_meta.pop("slip", None)
+        merged_meta.pop("note", None)
+        if not merged_meta:
+            conn.execute(
+                "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+                (habit_id, target_date_str),
+            )
+        else:
+            conn.execute(
+                "UPDATE habit_log_meta SET value = NULL, meta_json = ?, updated_at = ? WHERE habit_id = ? AND log_date = ?",
+                (json.dumps(merged_meta), now_iso, habit_id, target_date_str),
+            )
     conn.commit()
 
     cfg = _parse_config_json(row["config_json"])
     raw_start = cfg.get("start_date")
     start_date = str(raw_start).strip() if raw_start else str(row["created_at"])[:10]
     slips_map = _fetch_slip_meta_by_habit(conn, [habit_id])
+    rest_map = _fetch_rest_dates_by_habit(conn, [habit_id])
     slip_date_set = set(slips_map.get(habit_id, {}).keys())
-    streaks = calculate_clean_streaks(start_date, slip_date_set, ref_date)
+    streaks = calculate_clean_streaks(
+        start_date, slip_date_set, ref_date, rest_dates=rest_map.get(habit_id)
+    )
 
     return SlipUpdateResponse(
         habit_id=habit_id,
@@ -1696,10 +1769,25 @@ def update_rating_log(
 
     now_iso = datetime.now().isoformat(timespec="seconds")
     if payload.value is None:
-        conn.execute(
-            "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+        meta_row = conn.execute(
+            "SELECT meta_json FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
             (habit_id, target_date_str),
+        ).fetchone()
+        existing_meta = (
+            _parse_config_json(meta_row["meta_json"])
+            if meta_row and meta_row["meta_json"]
+            else {}
         )
+        if existing_meta:
+            conn.execute(
+                "UPDATE habit_log_meta SET value = NULL, updated_at = ? WHERE habit_id = ? AND log_date = ?",
+                (now_iso, habit_id, target_date_str),
+            )
+        else:
+            conn.execute(
+                "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+                (habit_id, target_date_str),
+            )
         conn.execute(
             "DELETE FROM completions WHERE habit_id = ? AND completed_date = ?",
             (habit_id, target_date_str),
@@ -1732,6 +1820,104 @@ def update_rating_log(
     )
 
 
+@app.post("/api/habits/{habit_id}/rest-day", response_model=RestDayUpdateResponse)
+def update_rest_day(
+    habit_id: int,
+    payload: RestDayUpdateRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RestDayUpdateResponse:
+    """Toggle a neutral rest/freeze day in habit_log_meta without clobbering other metadata."""
+    row = conn.execute(
+        "SELECT * FROM habits WHERE id = ? AND archived_at IS NULL",
+        (habit_id,),
+    ).fetchone()
+    if row is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
+
+    try:
+        ref_date = resolve_reference_date(payload.today)
+        target_date_obj = parse_local_date(payload.date)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    if target_date_obj > ref_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot set rest day for future dates.",
+        )
+    target_date_str = target_date_obj.isoformat()
+
+    meta_row = conn.execute(
+        "SELECT value, meta_json FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+        (habit_id, target_date_str),
+    ).fetchone()
+    existing_value = meta_row["value"] if meta_row is not None else None
+    existing_meta = (
+        _parse_config_json(meta_row["meta_json"])
+        if meta_row and meta_row["meta_json"]
+        else {}
+    )
+
+    now_iso = datetime.now().isoformat(timespec="seconds")
+    merged_meta = dict(existing_meta)
+    if payload.active:
+        merged_meta["rest_day"] = True
+        conn.execute(
+            """
+            INSERT INTO habit_log_meta (habit_id, log_date, value, meta_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(habit_id, log_date) DO UPDATE SET
+                meta_json = excluded.meta_json,
+                updated_at = excluded.updated_at
+            """,
+            (habit_id, target_date_str, existing_value, json.dumps(merged_meta), now_iso),
+        )
+    else:
+        merged_meta.pop("rest_day", None)
+        if existing_value is None and not merged_meta:
+            conn.execute(
+                "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+                (habit_id, target_date_str),
+            )
+        else:
+            conn.execute(
+                "UPDATE habit_log_meta SET meta_json = ?, updated_at = ? WHERE habit_id = ? AND log_date = ?",
+                (
+                    json.dumps(merged_meta) if merged_meta else None,
+                    now_iso,
+                    habit_id,
+                    target_date_str,
+                ),
+            )
+    conn.commit()
+
+    logs = conn.execute(
+        "SELECT completed_date FROM completions WHERE habit_id = ?",
+        (habit_id,),
+    ).fetchall()
+    all_dates = {str(log["completed_date"]) for log in logs}
+    slips_map = _fetch_slip_meta_by_habit(conn, [habit_id])
+    rest_map = _fetch_rest_dates_by_habit(conn, [habit_id])
+    rest_set = rest_map.get(habit_id, set())
+    streaks = _compute_row_streaks(row, all_dates, slips_map, ref_date, rest_dates=rest_set)
+    streak_unit: Literal["days", "weeks"] = (
+        "weeks" if row["habit_type"] == "scheduled" else "days"
+    )
+
+    return RestDayUpdateResponse(
+        habit_id=habit_id,
+        date=target_date_str,
+        active=payload.active,
+        rest_dates=sorted(rest_set),
+        current_streak=streaks.current,
+        best_streak=streaks.best,
+        streak_unit=streak_unit,
+        display_badge="Rest" if payload.active and target_date_str == ref_date.isoformat() else None,
+    )
+
+
 @app.post("/api/logs/complete-all", response_model=CompleteAllTodayResponse)
 def complete_all_today(
     payload: CompleteAllTodayRequest,
@@ -1742,16 +1928,20 @@ def complete_all_today(
     today_key = ref_date.isoformat()
 
     habits, log_map = _fetch_habits_with_logs(conn, category=payload.category)
+    rest_map = _fetch_rest_dates_by_habit(conn, [int(row["id"]) for row in habits])
     now_iso = datetime.now().isoformat(timespec="seconds")
 
     added = 0
     for row in habits:
         if row["habit_type"] in ("counter", "checklist", "clean_streak", "rating"):
             continue
-        if today_key not in log_map.get(row["id"], set()):
+        hid = int(row["id"])
+        if _is_rest_on_date(hid, today_key, rest_map):
+            continue
+        if today_key not in log_map.get(hid, set()):
             conn.execute(
                 "INSERT OR IGNORE INTO completions (habit_id, completed_date, created_at) VALUES (?, ?, ?)",
-                (row["id"], today_key, now_iso),
+                (hid, today_key, now_iso),
             )
             added += 1
     conn.commit()
@@ -1774,16 +1964,23 @@ def get_stats(
     days_in_period = len(period_days)
 
     all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
-    slips_map = _fetch_slip_meta_by_habit(conn, [int(row["id"]) for row in all_habits])
+    all_habit_ids = [int(row["id"]) for row in all_habits]
+    slips_map = _fetch_slip_meta_by_habit(conn, all_habit_ids)
+    rest_map = _fetch_rest_dates_by_habit(conn, all_habit_ids)
 
     if category and category != "All":
         chart_habits = [h for h in all_habits if h["category"] == category]
     else:
         chart_habits = all_habits
 
-    today_total = len(all_habits)
+    active_today_habits = [
+        h for h in all_habits if not _is_rest_on_date(int(h["id"]), today_key, rest_map)
+    ]
+    today_total = len(active_today_habits)
     today_completed = sum(
-        1 for h in all_habits if _is_completed_on_date(h, today_key, today_key, all_logs, slips_map)
+        1
+        for h in active_today_habits
+        if _is_completed_on_date(h, today_key, today_key, all_logs, slips_map)
     )
     today_pct = round((today_completed / today_total) * 100) if today_total > 0 else 0
 
@@ -1795,18 +1992,23 @@ def get_stats(
     top_best_habit = "Personal best streak"
 
     for row in all_habits:
-        dates = all_logs.get(row["id"], set())
+        hid = int(row["id"])
+        dates = all_logs.get(hid, set())
+        rest_set = rest_map.get(hid, set())
+        rested_in_period = sum(1 for k in period_keys if k in rest_set)
         target = (
             prorate_monthly_target(row["target_per_week"], days_in_period)
             if period == "month"
             else row["target_per_week"]
         )
-        weekly_target_total += target
+        weekly_target_total += max(0, target - rested_in_period)
         weekly_checks += sum(
-            1 for k in period_keys if _is_completed_on_date(row, k, today_key, all_logs, slips_map)
+            1
+            for k in period_keys
+            if k not in rest_set and _is_completed_on_date(row, k, today_key, all_logs, slips_map)
         )
 
-        streaks = _compute_row_streaks(row, dates, slips_map, ref_date)
+        streaks = _compute_row_streaks(row, dates, slips_map, ref_date, rest_dates=rest_set)
         if streaks.current > top_active_streak:
             top_active_streak = streaks.current
             top_active_habit = f"{row['emoji']} {row['name']}"
@@ -1820,7 +2022,6 @@ def get_stats(
         else 0
     )
 
-    chart_total = len(chart_habits)
     daily_rates: list[DailyRate] = []
     perfect_days = 0
     sum_pct = 0
@@ -1830,12 +2031,18 @@ def get_stats(
         day_key = day_obj.isoformat()
         is_future = day_key > today_key
         is_today = day_key == today_key
+        day_habits = [
+            h for h in chart_habits if not _is_rest_on_date(int(h["id"]), day_key, rest_map)
+        ]
+        day_total = len(day_habits)
         completed_count = sum(
-            1 for h in chart_habits if _is_completed_on_date(h, day_key, today_key, all_logs, slips_map)
+            1
+            for h in day_habits
+            if _is_completed_on_date(h, day_key, today_key, all_logs, slips_map)
         )
-        rate = round((completed_count / chart_total) * 100) if chart_total > 0 else 0
+        rate = round((completed_count / day_total) * 100) if day_total > 0 else 0
 
-        if rate == 100 and chart_total > 0 and not is_future:
+        if rate == 100 and day_total > 0 and not is_future:
             perfect_days += 1
         if not is_future:
             sum_pct += rate
@@ -1846,7 +2053,7 @@ def get_stats(
                 date=day_key,
                 day_label=str(day_obj.day) if period == "month" else SHORT_DAY_NAMES[idx],
                 completed_count=completed_count,
-                total_habits=chart_total,
+                total_habits=day_total,
                 rate=rate,
                 is_future=is_future,
                 is_today=is_today,
@@ -1857,7 +2064,10 @@ def get_stats(
 
     habit_streaks: list[HabitStreakItem] = []
     for row in chart_habits:
-        streaks = _compute_row_streaks(row, all_logs.get(row["id"], set()), slips_map, ref_date)
+        hid = int(row["id"])
+        streaks = _compute_row_streaks(
+            row, all_logs.get(hid, set()), slips_map, ref_date, rest_dates=rest_map.get(hid)
+        )
         habit_streaks.append(
             HabitStreakItem(
                 id=row["id"],
@@ -1991,9 +2201,11 @@ def get_widget_summary(
     habit_ids = [int(row["id"]) for row in all_habits]
     values_map, checked_map = _fetch_log_meta_by_habit(conn, habit_ids)
     slips_map = _fetch_slip_meta_by_habit(conn, habit_ids)
+    rest_map = _fetch_rest_dates_by_habit(conn, habit_ids)
 
     items: list[WidgetHabitItem] = []
     today_completed = 0
+    today_total = 0
     top_streak = 0
     top_streak_unit: Literal["d", "w"] = "d"
     top_streak_habit: str | None = None
@@ -2004,6 +2216,8 @@ def get_widget_summary(
     for row in all_habits:
         hid = row["id"]
         dates = all_logs.get(hid, set())
+        rest_set = rest_map.get(int(hid), set())
+        is_rest_today = today_key in rest_set
         raw_type = row["habit_type"]
         habit_type = (
             raw_type
@@ -2032,6 +2246,7 @@ def get_widget_summary(
                 dates,
                 reference_date=ref_date,
                 weekly_target=target_per_week,
+                rest_dates=rest_set,
             )
             week_completed = sum(1 for d in dates if d in current_week_keys)
             display_badge = f"{week_completed}/{target_per_week} wk"
@@ -2040,11 +2255,13 @@ def get_widget_summary(
             raw_start = cfg.get("start_date")
             start_date = str(raw_start).strip() if raw_start else str(row["created_at"])[:10]
             slip_date_set = set(slips_map.get(int(hid), {}).keys())
-            streaks = calculate_clean_streaks(start_date, slip_date_set, ref_date)
+            streaks = calculate_clean_streaks(
+                start_date, slip_date_set, ref_date, rest_dates=rest_set
+            )
             completed_today = today_key not in slip_date_set
             display_badge = f"{streaks.current}d"
         else:
-            streaks = calculate_streaks(dates, reference_date=ref_date)
+            streaks = calculate_streaks(dates, reference_date=ref_date, rest_dates=rest_set)
 
         # Rank active streaks by day-equivalent (weeks * 7 vs days) so raw week counts
         # are not compared ambiguously against days; break ties by raw streak, then lower id.
@@ -2116,8 +2333,12 @@ def get_widget_summary(
             completed_today = today_rating is not None
             display_badge = format_rating_badge(today_rating)
 
-        if completed_today:
-            today_completed += 1
+        if is_rest_today:
+            display_badge = "Rest"
+        else:
+            today_total += 1
+            if completed_today:
+                today_completed += 1
 
         items.append(
             WidgetHabitItem(
@@ -2137,7 +2358,6 @@ def get_widget_summary(
             )
         )
 
-    today_total = len(all_habits)
     today_pct = round((today_completed / today_total) * 100) if today_total > 0 else 0
     remaining_count = today_total - today_completed
 
@@ -2240,6 +2460,7 @@ def get_reminders(
     all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
     habit_ids = [int(row["id"]) for row in all_habits]
     values_map, checked_map = _fetch_log_meta_by_habit(conn, habit_ids)
+    rest_map = _fetch_rest_dates_by_habit(conn, habit_ids)
     current_week_keys = {d.isoformat() for d in get_week_dates(ref_date, 0)}
 
     ranked: list[tuple[int, int, ReminderHabitItem]] = []
@@ -2261,6 +2482,9 @@ def get_reminders(
             else "positive"
         )
         hid = int(row["id"])
+        rest_set = rest_map.get(hid, set())
+        if today_key in rest_set:
+            continue
         dates = all_logs.get(hid, set())
         if today_key in dates:
             continue
@@ -2270,9 +2494,10 @@ def get_reminders(
                 dates,
                 reference_date=ref_date,
                 weekly_target=int(row["target_per_week"]),
+                rest_dates=rest_set,
             )
         else:
-            streaks = calculate_streaks(dates, reference_date=ref_date)
+            streaks = calculate_streaks(dates, reference_date=ref_date, rest_dates=rest_set)
 
         display_badge = _compute_reminder_badge(
             row, habit_type, dates, today_key, current_week_keys, values_map, checked_map

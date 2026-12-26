@@ -136,6 +136,17 @@ export function updateRatingLog(habitId, { date, today, value = null }) {
     });
 }
 
+export function setRestDay(habitId, date, active = true, today = null) {
+    const body = { date, active: Boolean(active) };
+    if (today) {
+        body.today = today;
+    }
+    return apiFetch(`/api/habits/${habitId}/rest-day`, {
+        method: 'POST',
+        body: JSON.stringify(body)
+    });
+}
+
 export function completeAllToday(today, category) {
     return apiFetch('/api/logs/complete-all', {
         method: 'POST',

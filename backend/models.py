@@ -99,8 +99,12 @@ def prorate_monthly_target(target_per_week: int, days_in_month: int) -> int:
 def calculate_streaks(
     completed_dates: Iterable[str],
     reference_date: date | None = None,
+    rest_dates: Iterable[str] | None = None,
 ) -> StreakInfo:
-    """Compute current active streak (with yesterday grace period) and best streak."""
+    """Compute current active streak (with yesterday grace period) and best streak.
+
+    Rest days are neutral: they bridge streaks without breaking them and do not increment counts.
+    """
     today = reference_date or date.today()
     unique_dates: set[date] = set()
     for raw in completed_dates:
@@ -111,30 +115,39 @@ def calculate_streaks(
     if not unique_dates:
         return StreakInfo(current=0, best=0)
 
-    # Current streak: active if completed today, or unlogged today but completed yesterday.
+    rest_set: set[date] = set()
+    if rest_dates:
+        for raw in rest_dates:
+            parsed = parse_local_date(raw)
+            if parsed <= today:
+                rest_set.add(parsed)
+
+    # Current streak: active if completed/rested today, or unlogged today with yesterday grace.
     yesterday = today - timedelta(days=1)
-    if today in unique_dates:
+    if today in unique_dates or today in rest_set:
         cursor: date | None = today
-    elif yesterday in unique_dates:
+    elif yesterday in unique_dates or yesterday in rest_set:
         cursor = yesterday
     else:
         cursor = None
 
     current_streak = 0
-    while cursor is not None and cursor in unique_dates:
-        current_streak += 1
+    while cursor is not None and (cursor in unique_dates or cursor in rest_set):
+        if cursor in unique_dates:
+            current_streak += 1
         cursor -= timedelta(days=1)
 
-    # Best streak: longest consecutive run across all recorded dates.
-    sorted_dates = sorted(unique_dates)
+    # Best streak: longest run of completed days bridged neutrally by rest days.
+    sorted_dates = sorted(unique_dates | rest_set)
     best_streak = 0
     run = 0
     prev: date | None = None
     for day in sorted_dates:
         if prev is not None and (day - prev).days == 1:
-            run += 1
+            if day in unique_dates:
+                run += 1
         else:
-            run = 1
+            run = 1 if day in unique_dates else 0
         if run > best_streak:
             best_streak = run
         prev = day
@@ -146,8 +159,12 @@ def calculate_scheduled_streaks(
     completed_dates: Iterable[str],
     reference_date: date | None = None,
     weekly_target: int = 1,
+    rest_dates: Iterable[str] | None = None,
 ) -> StreakInfo:
-    """Compute consecutive met Monday-Sunday week streaks with current-week grace period."""
+    """Compute consecutive met Monday-Sunday week streaks with current-week grace period.
+
+    Rest days reduce a week's effective target; a fully-rested week with 0 completions is neutral.
+    """
     today = reference_date or date.today()
     unique_dates: set[date] = set()
     for raw in completed_dates:
@@ -158,38 +175,63 @@ def calculate_scheduled_streaks(
     if not unique_dates:
         return StreakInfo(current=0, best=0)
 
+    rest_set: set[date] = set()
+    if rest_dates:
+        for raw in rest_dates:
+            parsed = parse_local_date(raw)
+            if parsed <= today:
+                rest_set.add(parsed)
+
     threshold = max(1, weekly_target)
     week_counts: dict[date, int] = {}
     for day in unique_dates:
         week_start = day - timedelta(days=day.weekday())
         week_counts[week_start] = week_counts.get(week_start, 0) + 1
 
-    met_weeks = {wk for wk, count in week_counts.items() if count >= threshold}
+    rest_week_counts: dict[date, int] = {}
+    for day in rest_set:
+        week_start = day - timedelta(days=day.weekday())
+        rest_week_counts[week_start] = rest_week_counts.get(week_start, 0) + 1
+
+    met_weeks: set[date] = set()
+    neutral_weeks: set[date] = set()
+    for wk in set(week_counts.keys()) | set(rest_week_counts.keys()):
+        count = week_counts.get(wk, 0)
+        rest_in_week = rest_week_counts.get(wk, 0)
+        eff_target = max(0, threshold - rest_in_week)
+        if eff_target == 0 and count == 0:
+            neutral_weeks.add(wk)
+        elif count >= max(1, eff_target) or (eff_target == 0 and count > 0):
+            met_weeks.add(wk)
+
     if not met_weeks:
         return StreakInfo(current=0, best=0)
 
+    active_weeks = met_weeks | neutral_weeks
     current_week_start = today - timedelta(days=today.weekday())
-    if current_week_start in met_weeks:
+    if current_week_start in active_weeks:
         cursor: date | None = current_week_start
-    elif (current_week_start - timedelta(days=7)) in met_weeks:
+    elif (current_week_start - timedelta(days=7)) in active_weeks:
         cursor = current_week_start - timedelta(days=7)
     else:
         cursor = None
 
     current_streak = 0
-    while cursor is not None and cursor in met_weeks:
-        current_streak += 1
+    while cursor is not None and cursor in active_weeks:
+        if cursor in met_weeks:
+            current_streak += 1
         cursor -= timedelta(days=7)
 
-    sorted_weeks = sorted(met_weeks)
+    sorted_weeks = sorted(active_weeks)
     best_streak = 0
     run = 0
     prev: date | None = None
     for wk in sorted_weeks:
         if prev is not None and (wk - prev).days == 7:
-            run += 1
+            if wk in met_weeks:
+                run += 1
         else:
-            run = 1
+            run = 1 if wk in met_weeks else 0
         if run > best_streak:
             best_streak = run
         prev = wk
@@ -309,8 +351,12 @@ def calculate_clean_streaks(
     start_date_str: str | None,
     slip_dates: set[str],
     reference_date: date,
+    rest_dates: set[str] | None = None,
 ) -> StreakInfo:
-    """Compute current and best clean-day streaks from start_date through reference_date."""
+    """Compute current and best clean-day streaks from start_date through reference_date.
+
+    Rest days are neutral: they neither reset nor increment the clean-day streak.
+    """
     if start_date_str:
         try:
             start = parse_local_date(start_date_str)
@@ -322,11 +368,15 @@ def calculate_clean_streaks(
     if start > reference_date:
         return StreakInfo(current=0, best=0)
 
+    rest_set = rest_dates or set()
     running = 0
     best = 0
     cursor = start
     while cursor <= reference_date:
-        if cursor.isoformat() in slip_dates:
+        day_iso = cursor.isoformat()
+        if day_iso in rest_set:
+            pass
+        elif day_iso in slip_dates:
             running = 0
         else:
             running += 1
@@ -650,6 +700,8 @@ class HabitResponse(BaseModel):
     current_streak: int
     best_streak: int
     completed_dates: list[str]
+    rest_dates: list[str] = Field(default_factory=list)
+    today_is_rest: bool = False
 
 
 class HabitReorderItem(BaseModel):
@@ -852,6 +904,27 @@ class RatingUpdateResponse(BaseModel):
     value: int | None = None
     completed: bool
     display_badge: str
+
+
+class RestDayUpdateRequest(BaseModel):
+    """Request payload for toggling a neutral rest/freeze day on any habit."""
+
+    date: str
+    active: bool = True
+    today: str | None = None
+
+
+class RestDayUpdateResponse(BaseModel):
+    """Result of toggling a rest/freeze day for a habit."""
+
+    habit_id: int
+    date: str
+    active: bool
+    rest_dates: list[str]
+    current_streak: int
+    best_streak: int
+    streak_unit: Literal["days", "weeks"] = "days"
+    display_badge: str | None = None
 
 
 class CompleteAllTodayRequest(BaseModel):

@@ -344,3 +344,104 @@ def test_calculate_clean_streaks_slips_and_restore() -> None:
     assert format_rating_badge(4) == "4/5"
     assert format_rating_badge(1) == "1/5"
     assert format_rating_badge(5) == "5/5"
+
+
+def test_calculate_streaks_rest_days_bridge_without_incrementing() -> None:
+    """Rest days bridge streaks neutrally without incrementing streak counts."""
+    # Mon-Wed done (3), Thu rest (0), Fri done (1) -> current=4, best=4
+    res = calculate_streaks(
+        completed_dates=["2026-12-21", "2026-12-22", "2026-12-23", "2026-12-25"],
+        reference_date=date(2026, 12, 25),
+        rest_dates=["2026-12-24"],
+    )
+    assert res.current == 4
+    assert res.best == 4
+
+    # Today rested, yesterday done -> preserves yesterday's streak without dropping to 0
+    end_rest = calculate_streaks(
+        completed_dates=["2026-12-23", "2026-12-24"],
+        reference_date=date(2026, 12, 25),
+        rest_dates=["2026-12-25"],
+    )
+    assert end_rest.current == 2
+    assert end_rest.best == 2
+
+    # All-rest with zero completions -> (0, 0)
+    all_rest = calculate_streaks(
+        completed_dates=[],
+        reference_date=date(2026, 12, 25),
+        rest_dates=["2026-12-24", "2026-12-25"],
+    )
+    assert all_rest.current == 0
+    assert all_rest.best == 0
+
+    # Leading rest day + gap after rest day does not bridge an unlogged gap
+    gap = calculate_streaks(
+        completed_dates=["2026-12-21", "2026-12-24"],
+        reference_date=date(2026, 12, 24),
+        rest_dates=["2026-12-20", "2026-12-22"],
+    )
+    assert gap.current == 1
+    assert gap.best == 1
+
+    # Future rest day is ignored
+    future_rest = calculate_streaks(
+        completed_dates=["2026-12-23"],
+        reference_date=date(2026, 12, 25),
+        rest_dates=["2026-12-26"],
+    )
+    assert future_rest.current == 0
+    assert future_rest.best == 1
+
+
+def test_calculate_scheduled_streaks_with_rest_days() -> None:
+    """Rest days reduce a week's effective target; fully-rested weeks bridge neutrally."""
+    # Week of 2026-12-07: 3/3 (met)
+    # Week of 2026-12-14: 0 done, 3 rested -> eff_target=0 (neutral bridge)
+    # Week of 2026-12-21: 2 done, 1 rested -> eff_target=2 (met)
+    dates = [
+        "2026-12-07",
+        "2026-12-09",
+        "2026-12-11",
+        "2026-12-21",
+        "2026-12-23",
+    ]
+    rest = [
+        "2026-12-14",
+        "2026-12-15",
+        "2026-12-16",
+        "2026-12-22",
+    ]
+    res = calculate_scheduled_streaks(
+        dates,
+        reference_date=date(2026, 12, 25),
+        weekly_target=3,
+        rest_dates=rest,
+    )
+    # Neutral week bridges without incrementing: 2 met weeks total
+    assert res.current == 2
+    assert res.best == 2
+
+
+def test_calculate_clean_streaks_with_rest_days() -> None:
+    """Rest days are neutral in clean_streak calculations (neither reset nor increment)."""
+    ref = date(2026, 12, 25)
+    # 2026-12-21..2026-12-25 = 5 days; 2026-12-23 is a rest day -> 4 clean days
+    neutral = calculate_clean_streaks(
+        "2026-12-21",
+        set(),
+        ref,
+        rest_dates={"2026-12-23"},
+    )
+    assert neutral.current == 4
+    assert neutral.best == 4
+
+    # If a date is both in rest_dates and slip_dates, rest takes precedence (neutral)
+    rest_over_slip = calculate_clean_streaks(
+        "2026-12-21",
+        {"2026-12-23"},
+        ref,
+        rest_dates={"2026-12-23"},
+    )
+    assert rest_over_slip.current == 4
+    assert rest_over_slip.best == 4

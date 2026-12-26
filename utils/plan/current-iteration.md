@@ -1,112 +1,146 @@
-# Current Iteration Contract: I28.1 — Declutter Check-in Board & Fix `Read` (`book`) Layout
+# Current Iteration Contract: M10.3 — Rest-Day Streak Protection & Pi Migration Docs (`I30`)
 
-- **Iteration ID**: `iter-2026-12-25-28b`
-- **Cache-Buster**: `?v=i28b` (uniform bump from `?v=i28`)
-- **Scope**: `frontend/` (`matrix.js`, `styles.css`, `index.html`, ES module `?v=i28b` imports) + cache-buster assertions in `tests/test_frontend_interactions.mjs`.
-- **Out of Scope (Zero Changes)**: `backend/`, `mobile/`, SQLite schema/DB.
+- **Iteration ID**: `iter-2026-12-26-30`
+- **Base Commit**: `2f237a4` (`I28.1`, cache-buster `?v=i28b`)
+- **Target Cache-Buster**: `?v=i30`
+- **Reference Commit**: `ea0d56b` (`backup/broken-m10-ea0d56b`) — **M10.3 rest-day & ops docs only**
+- **Schema Policy**: Zero changes to `backend/database.py`, zero new tables/columns, zero `DROP TABLE`. Reuse existing `habit_log_meta.meta_json` (`{"rest_day": true}`).
 
----
-
-## 1. Exact Root Cause Analysis
-
-### A. Mobile (`~390px`) — `renderMobileHabitCard` (`frontend/js/ui/matrix.js:483-536`)
-1. The card header (`L485`) is a single horizontal flex row (`flex items-start justify-between gap-2.5`).
-2. The right action cluster (`L510-535`) is `shrink-0` and packs 5 controls side-by-side:
-   - Streak pill (`L511-514`, `~46px`)
-   - `↑` and `↓` buttons (`L515`, `.orbit-reorder-btn` forced to `min-width: 44px; min-height: 44px` on `<768px` in `frontend/styles.css:514-521`, totaling `88px`)
-   - Edit pencil button (`L516-523`, `~28px`)
-   - Archive button (`L524-532`, `~28px`)
-   - Internal gaps (`gap-1.5` × 4 = `24px`)
-   - **Total right cluster width ≈ `214px`**.
-3. Inside `<main class="px-4">` (`358px` card width at `390px` viewport), minus card padding (`p-3.5` = `28px`), emoji box (`36px` + `10px` gap), and outer gap (`10px`), the left text column (`L491-508`) is squeezed down to **`~60px`** wide!
-4. Inside that `~60px` column, `Read` (`book` habit) stacks:
-   - Habit name (`L492`)
-   - Wrapping metadata row (`L493-504`): Category pill (`L494`), `bookRangeLabel` (`p. X–Y`, `L495`), optional GCal chip (`📅 HH:MM`, `L502`), `Best: Xd` (`L503`)
-   - Extra 3rd line: verbose `bookProgressText` (`pages / total p. (pct%)`, `L505`)
-   - Result: `Read` and badges wrap/truncate awkwardly and bloat the card height.
-
-### B. Desktop (`>=768px`) — `renderMatrix` (`frontend/js/ui/matrix.js:943-973`, `L1090-1166`) & `frontend/index.html:231`
-1. `frontend/index.html:231` renders `<table class="w-full text-left border-separate border-spacing-0 orbit-matrix-table min-w-[540px] sm:min-w-[720px]">` **without `table-fixed`** (browser uses `table-auto`).
-2. The sticky habit column (`L943` header, `L1090` body cell) sets `sm:max-w-none`, allowing its content to push the sticky column wider than `sm:w-64` and shift day columns sideways.
-3. The inner flex container (`L1091`) and text wrapper (`L1095`) lack `flex-1 min-w-0` / `overflow-hidden`, so `Read` (`book` habit) stacking Category (`L1098`) + `bookRangeLabel` (`L1099`) + GCal chip (`L1106`) + `Best: Xd` (`L1107`) + 3rd line `bookProgressText` (`L1109`) widens column 1 in `table-auto` mode.
-4. The desktop Actions column header (`L969`) is `w-20` (`80px`), which is narrower than its 4 inline buttons (`↑`, `↓`, Edit, Archive ≈ `120–128px`).
+## Explicit Exclusions (M10.2 Rolled Back & Dropped)
+Do **NOT** add or reference any of the following anywhere in `backend/`, `frontend/`, or `tests/`:
+- `GET /api/review` endpoint
+- `CompletedReviewItem`, `DailyRatingPoint`, `ReviewResponse` Pydantic models
+- `fetchReview` in `frontend/js/api.js`
+- `#reviewCard`, `renderReviewCard`, or `Avg Rating` / `yRating` Chart.js axis
+- Any `/api/review` unit or API tests
 
 ---
 
-## 2. Exact Declutter & 2-Line Hierarchy Contract
+## 1. Backend Contract (`backend/models.py`, `backend/main.py`)
 
-### Strip (Redundant on Compact Check-in Board)
-Remove from **both** `renderMobileHabitCard` (`matrix.js`) and desktop row rendering (`renderMatrix`, `matrix.js`):
-- Category pill (`safeCategory`, `L494` / `L1098`) — already in Category Filter Bar.
-- `Best: Xd` text (`data-mobile-best-streak` / `data-best-streak`, `L503` / `L1107`) — already in KPI All-Time Best & Streak Momentum chart.
-- Verbose 3rd-line progress text: `bookProgressText` (`L505` / `L1109`) and `milestoneProgressText` (`L506` / `L1110`).
-- GCal reminder chip (`📅 HH:MM`, `L502` / `L1106`) — already visible in Edit modal and Calendar status bar.
+### 1.1 Pydantic Models & Streak Engines (`backend/models.py`)
+1. **Extend `HabitResponse`**:
+   - `rest_dates: list[str] = Field(default_factory=list)` (sorted `YYYY-MM-DD` rest dates within the requested period)
+   - `today_is_rest: bool = False`
+2. **Add Rest-Day Request/Response Models**:
+   ```python
+   class RestDayUpdateRequest(BaseModel):
+       date: str
+       active: bool = True
+       today: str | None = None
 
-*(Also remove or guard dead patch lookups for those removed nodes in `patchMobileCardsInPlace` and `patchMatrixInPlace`.)*
+   class RestDayUpdateResponse(BaseModel):
+       habit_id: int
+       date: str
+       active: bool
+       rest_dates: list[str]
+       current_streak: int
+       best_streak: int
+       streak_unit: Literal["days", "weeks"] = "days"
+       display_badge: str | None = None
+   ```
+3. **Neutral Rest-Day Streak Handling** (rest days strictly ignore dates `> reference_date`):
+   - `calculate_streaks(completed_dates, reference_date=None, rest_dates=None)`:
+     - Rest days bridge consecutive completed days without breaking streaks and do **not** increment `current` or `best`.
+     - `today` or `yesterday` in `rest_set` keeps the current streak cursor alive (same grace semantics as completed days).
+   - `calculate_scheduled_streaks(completed_dates, reference_date=None, weekly_target=1, rest_dates=None)`:
+     - Rest days in a Monday–Sunday week reduce that week's effective target: `eff_target = max(0, threshold - rest_in_week)`.
+     - If `eff_target == 0 and count == 0`, mark the week as **neutral** (bridges adjacent met weeks without incrementing streak).
+     - Otherwise if `count >= max(1, eff_target)` or `(eff_target == 0 and count > 0)`, mark the week as **met**.
+     - Walk `active_weeks = met_weeks | neutral_weeks` with current-week grace period, incrementing streak counts only for `wk in met_weeks`.
+   - `calculate_clean_streaks(start_date_str, slip_dates, reference_date, rest_dates=None)`:
+     - Walk local dates from `start` to `reference_date`. If `day_iso in rest_set`, neither reset nor increment `running`.
 
-### Keep (Zero Functional Regression)
-- All interactive buttons & `data-action` hooks:
-  - `↑` (`data-action="move-habit-up"`)
-  - `↓` (`data-action="move-habit-down"`)
-  - Edit (`data-action="edit-habit"`)
-  - Archive (`data-action="archive-habit"`)
-  - Counter quick-increment `+` (`data-action="quick-counter-inc"`) alongside the `5/8` cue
-  - Day check-in pills/buttons (`data-action="toggle-date"` / `data-action="open-action-sheet"`)
-  - Collapsible `Morning / Afternoon / Evening / Anytime` headers (`data-action="toggle-slot-collapse"`)
-- Preserve all structural attributes used by patching & tests: `data-habit-id`, `data-mobile-habit-id`, `data-slot-header`, `data-slot-section`, `data-day-key`, `data-done`, `data-slip`, `data-rating`, `data-partial`, `data-goal-*`, `data-streak-pill`, `data-mobile-streak-pill`.
-- Preserve desktop `Weekly/Monthly Goal` and `Streak` table columns.
-
-### Clean 2-Line Hierarchy (Both Mobile & Desktop)
-- **Line 1 (Primary)**: Emoji icon (`shrink-0`) + full habit name (`flex-1 min-w-0`, no squeezed mid-word truncation).
-- **Line 2 (Minimal / Conditional only)**: Strictly **underneath** the title — never as an extra horizontal column — render at most **one** ultra-compact cue if genuinely needed for today's action:
-  - `book`: `bookRangeLabel` (e.g., `p. 41–60` or `Finished`)
-  - `milestone`: `milestoneRangeLabel` (e.g., `L7–8` or `Finished`)
-  - `scheduled`: compact `weekCompleted/weekTarget wk` (e.g., `3/4 wk`)
-  - `counter`: `counterBadgeText` (e.g., `5/8`) + compact `+` button (`quick-counter-inc`)
-  - `checklist`: `checklistBadgeText` (e.g., `2/3`)
-  - `rating`: `ratingBadgeText` (e.g., `4/5` or `–/5`)
-  - `clean_streak`: `cleanBadgeText` (e.g., `12d` / `Clean 12d`)
-  - `positive`: **no Line 2** (clean single-line title!).
-
-### Mobile Card Layout (`~390px`)
-- Do **not** let the 5 right-side controls (`streak`, `↑`, `↓`, Edit, Archive) squeeze Line 1 into `~60px`.
-- Give Line 1 full horizontal space (Emoji + full habit name `flex-1 min-w-0` + compact streak pill `shrink-0`).
-- Place the compact secondary row (`Line 2` cue on the left, `↑`, `↓`, Edit, Archive buttons on the right) neatly **below** Line 1 — keeping all tap targets accessible (`min-width`/`min-height` via `.orbit-reorder-btn` adjusted cleanly if needed for 390px row fit while keeping comfortable touch targets, e.g. `min-width: 36px; min-height: 36px` or `40px` if all 4 fit with `gap-1.5` inside `330px`).
-- Keep the mobile progress bar thin and compact above the 7-day pill grid.
-
----
-
-## 3. Desktop Week / Month Table Alignment
-- **`frontend/index.html:231`**: Apply `table-fixed` to `.orbit-matrix-table` (or conditionally add `table-fixed` class on week mode + explicit pixel column widths on month mode so 28–31 day columns never crush below `w-9` and continue scrolling horizontally inside `#matrixScrollContainer`).
-- **`frontend/js/ui/matrix.js`**:
-  - Sticky habit column header (`L943`) & body cell (`L1090`): replace `sm:max-w-none` with a hard cap matching the fixed width (`w-64 min-w-[16rem] max-w-[16rem]` or `w-56` on narrow md breakpoints) + `overflow-hidden`.
-  - Inner row container (`L1091`): `flex items-center gap-2.5 min-w-0`.
-  - Inner text wrapper (`L1095`): `flex-1 min-w-0`.
-  - Actions column header (`L969`): widen from `w-20` to `w-32` (`min-w-[8rem]`) so `↑`, `↓`, Edit, Archive never overflow or shift columns.
-  - Keep `Goal` (`w-28`) and `Streak` (`w-24`) balanced.
-- **`frontend/styles.css`**:
-  - Add clean rules only if needed, strictly reusing existing `--orbit-*` CSS custom properties.
-  - Zero raw `<datalist>`, zero `autocomplete="on"`, zero unstyled `<select>`.
-
----
-
-## 4. Uniform Cache-Buster Bump (`?v=i28` → `?v=i28b`)
-Update **every** local reference uniformly:
-1. `frontend/index.html` (2 refs): `styles.css?v=i28b`, `js/main.js?v=i28b`
-2. `frontend/js/main.js` (11 imports, lines 22–32)
-3. `frontend/js/ui/modal.js` (4 imports, lines 1–4)
-4. `frontend/js/ui/archived_modal.js` (3 imports, lines 1–3)
-5. `frontend/js/ui/matrix.js` (3 imports, lines 1–3)
-6. `tests/test_frontend_interactions.mjs` (lines 332–333, 381, 447, 491–495) — updated to `?v=i28b` so Checks #6 and #9 stay green.
+### 1.2 FastAPI Routes & Helpers (`backend/main.py`)
+1. **Helpers**:
+   - `_fetch_rest_dates_by_habit(conn, habit_ids) -> dict[int, set[str]]`: load `habit_log_meta.meta_json` where `meta.get("rest_day") is True`.
+   - `_is_rest_on_date(hid, day_key, rest_map) -> bool`.
+   - Pass `rest_dates` into `_build_habit_response`, `_fetch_single_habit_response`, `list_habits`, and `_compute_row_streaks`.
+2. **Merge-Safe `habit_log_meta.meta_json` Updates**:
+   - Preserve existing `meta_json` keys (notably `rest_day`) when updating:
+     - `POST /api/habits/{habit_id}/checklist` (`update_checklist_log`)
+     - `POST /api/habits/{habit_id}/slip` (`update_slip_log`)
+     - `POST /api/habits/{habit_id}/rating` (`update_rating_log`)
+   - In `POST /api/habits/{habit_id}/rest-day`:
+     - Merge `meta_json` safely (`merged_meta["rest_day"] = True` when `active=True`, `merged_meta.pop("rest_day", None)` when `active=False`), preserving `value`, `checked`, `slip`, `note`, etc.
+     - If `active=False` and `value is None` and `merged_meta` is empty, delete the orphaned `habit_log_meta` row.
+3. **New Endpoint**:
+   - `POST /api/habits/{habit_id}/rest-day` (`response_model=RestDayUpdateResponse`):
+     - Validate `date` (and optional `today`) as `YYYY-MM-DD` local dates; return HTTP **`400`** for invalid format or future date (`date > today`).
+     - Return HTTP **`404`** if habit does not exist or is archived (`archived_at IS NOT NULL`).
+     - Return `display_badge="Rest"` when `payload.active and target_date_str == ref_date.isoformat()`, else `None`.
+4. **Neutral Parity Across Existing Endpoints**:
+   - `GET /api/stats`: exclude rested `(habit_id, day_key)` pairs from `day_total` / completion counts so rest days neither help nor hurt `rate`, `daily_avg_pct`, or `perfect_days`; pass `rest_dates` to `_compute_row_streaks`.
+   - `GET /api/reminders`: skip habits where `today_key in rest_set`; pass `rest_dates` to streak math.
+   - `POST /api/logs/complete-all`: skip habits where `today_key in rest_set`.
+   - `GET /api/widget/summary`:
+     - When `today_key in rest_set`, set `display_badge = "Rest"` and exclude the habit from `today_total` and `today_completed`.
+     - Pass `rest_dates` to streak calculation.
+     - Keep `WidgetHabitItem` strictly locked at **13** top-level keys (zero new fields).
+   - **No `/api/review` endpoint.**
 
 ---
 
-## 5. Verification Criteria (for `independent-critic-verifier`)
-1. `node --check` passes on all modified `frontend/js/**/*.js` and `tests/test_frontend_interactions.mjs`.
-2. `node tests/test_frontend_interactions.mjs` passes **9/9** (including Check #9 verifying `styles.css?v=i28b`, `js/main.js?v=i28b`, and all 21 ES module imports at `?v=i28b`).
-3. `.venv/bin/pytest -v` passes with zero regressions (backend/DB untouched).
-4. `design_audit_gate` passes (no banned raw defaults, `bg-white` buttons, `<datalist>`, or `autocomplete="on"`).
-5. Code inspection confirms:
-   - Mobile `renderMobileHabitCard`: Line 1 has full width (`flex-1 min-w-0`) without `↑/↓/Edit/Archive` crowding it; redundant Category, `Best: Xd`, GCal chip, and verbose `bookProgressText`/`milestoneProgressText` are removed; all 4 action buttons + streak pill + day pills + collapsible slot headers remain wired.
-   - Desktop `renderMatrix`: `table-fixed` + capped sticky column (`max-w` set, no `sm:max-w-none`) + `w-32` Actions column so `Read` (`book`) never shifts day cells sideways; conditional Line 2 cue sits strictly underneath the title.
-   - Zero edits to `backend/`, `mobile/`, or SQLite DB.
+## 2. Frontend Contract (`frontend/`)
+
+### 2.1 API Client (`frontend/js/api.js`)
+- Export `updateRestDay(habitId, { date, active, today })` calling `POST /api/habits/${habitId}/rest-day` (relative `/api/...` URL).
+- Do **NOT** add `fetchReview`.
+
+### 2.2 Styling Tokens (`frontend/styles.css`)
+- Reuse existing `--orbit-*` tokens (`--orbit-surface`, `--orbit-surface-alt`, `--orbit-border`, `--orbit-muted`, `--orbit-accent-sky`, `--orbit-accent-indigo`, etc.) to define:
+  - `.orbit-rest-cell` — subtle shield-tinted marker for rested matrix day cells.
+  - `.orbit-rest-badge` — compact neutral `Rest` shield badge / icon marker.
+  - `.orbit-rest-toggle` — styled Rest Day shield toggle button inside `#habitActionModal` (and active state styling).
+
+### 2.3 Action Sheet & Row/Card Controls (`frontend/js/ui/matrix.js`, `frontend/js/main.js`)
+- **Reuse `#habitActionModal`** (`frontend/index.html`) for all 8 habit types (`positive`, `book`, `scheduled`, `milestone`, `counter`, `checklist`, `clean_streak`, `rating`):
+  - Add a one-tap **Rest Day** shield toggle button with `data-action="toggle-rest-day"`, `data-habit-id`, `data-date`, and `data-rest-active`.
+  - Wire `toggle-rest-day` handler in `frontend/js/main.js` calling `updateRestDay(...)`, refreshing the dashboard in place (`{ backgroundRefresh: true }` / `chart.update('none')`), re-rendering `#actionModalBody` if open, and showing a toast confirmation.
+- **Compact Row/Card Access (`open-action-sheet`)**:
+  - Expose a compact shield button (`data-action="open-action-sheet"`, `data-habit-id`, `data-date="${todayKey}"`) on every habit row (desktop) and card (mobile) so all 8 habit types can toggle Rest Day for today in two taps.
+  - Render subtle shield markers (`.orbit-rest-cell` / `.orbit-rest-badge`) on rested matrix day cells and today-rested mobile cards.
+  - Update in-place DOM patching so toggling rest day updates cell/streak/badge state cleanly without replaying animations.
+- **Strict `I28.1` Board Declutter Preservation**:
+  - Preserve `table-fixed` on the Check-In Board `<table>` (`frontend/index.html`).
+  - Preserve `w-32 min-w-[8rem]` Actions column on desktop (`frontend/js/ui/matrix.js`).
+  - Preserve capped sticky habit column (`w-56` / `lg:w-64`, **no** `sm:max-w-none`).
+  - Preserve 2-line mobile cards with full habit names (`flex-1 min-w-0`), compact Line 2 cues (`renderHabitCueHtml`), and action buttons (`↑`/`↓`, Shield, Edit, Archive) placed below Line 1 in the mobile footer strip (never squeezing the habit title).
+  - Keep `Best:`, verbose `bookProgressText` / `milestoneProgressText`, category pills, and GCal chip removed.
+- **No M10.2 UI**: zero `#reviewCard`, `fetchReview`, `renderReviewCard`, or `yRating` axis.
+
+### 2.4 Uniform Cache-Buster (`?v=i30`)
+Bump all **23** local asset references from `?v=i28b` to `?v=i30` (zero stale `?v=i28b` or `?v=i28` anywhere):
+- `frontend/index.html` (**2** refs): `styles.css?v=i30`, `js/main.js?v=i30`
+- `frontend/js/main.js` (**11** imports): `api.js`, `charts.js`, `config.js`, `dates.js`, `state.js`, `ui/archived_modal.js`, `ui/kpis.js`, `ui/matrix.js`, `ui/modal.js`, `ui/select.js`, `ui/toast.js`
+- `frontend/js/ui/modal.js` (**4** imports): `../config.js`, `../state.js`, `./select.js`, `./toast.js`
+- `frontend/js/ui/archived_modal.js` (**3** imports): `../config.js`, `../state.js`, `./toast.js`
+- `frontend/js/ui/matrix.js` (**3** imports): `../config.js`, `../dates.js`, `./toast.js`
+
+---
+
+## 3. Operations Docs (`docs/operations.md`)
+- Add **Off-Site Backup (Recommended)** subsection under Section 1 (`rsync` over Tailscale/LAN and `rclone copy` using WAL-safe `backups/habits-*.db` snapshots, never the live `.db` file).
+- Update Ubuntu → Raspberry Pi (`linux/arm64`) migration `scp` command to select the **latest** snapshot (`LATEST_DB=$(ls -t ~/.local/share/habit-tracking/backups/habits-*.db | head -n 1)`).
+
+---
+
+## 4. Verification & Test Contract
+
+1. **`tests/test_streaks.py`**:
+   - Neutral rest-day tests for `calculate_streaks` (bridge without incrementing, rest today/yesterday grace, future rest dates ignored).
+   - Neutral rest-day tests for `calculate_scheduled_streaks` (reduced weekly target, fully-rested neutral week bridging met weeks without incrementing).
+   - Neutral rest-day tests for `calculate_clean_streaks` (rest day neither resets nor increments clean streak).
+2. **`tests/test_api.py`** (**zero `/api/review` tests**):
+   - `POST /api/habits/{id}/rest-day` round-trip (`active=True` -> `active=False`), HTTP `400` on future/invalid dates, HTTP `404` on missing/archived habits.
+   - Merge-safe `meta_json` preservation across `checklist`, `slip`, `rating`, and `rest-day`.
+   - Neutral parity assertions on `/api/stats`, `/api/reminders` (skips rested today), `/api/logs/complete-all` (skips rested today), and `/api/widget/summary` (`display_badge == "Rest"`, excluded from `today_total`/`today_completed`, `WidgetHabitItem` strictly **13** top-level keys).
+3. **`tests/test_frontend_interactions.mjs`**:
+   - **Check #9**: Uniform `?v=i30` cache-buster across all 2 HTML refs and all 21 ES module imports (zero stale `?v=i28b` / `?v=i28`).
+   - **Check #10**: `I28.1` board polish preserved (`table-fixed`, `w-32`, capped sticky col without `sm:max-w-none`, 2-line mobile card with full name, compact Line 2 cue, footer action strip below Line 1).
+   - **Check #11**: Rest Day shield modal (`#habitActionModal` renders `toggle-rest-day` for all habit types), compact shield button (`open-action-sheet`) rendered on rows/cards, and rested cell/card shield markers (`.orbit-rest-cell`, `.orbit-rest-badge`, `.orbit-rest-toggle`).
+4. **Canonical Gates**:
+   - `.venv/bin/pytest -v` — all tests pass.
+   - `node --check` on modified JS modules + `node tests/test_frontend_interactions.mjs` — all **11** checks pass.
+   - `python3 .agents/hooks/design_audit_gate.py` — OK.
+   - `git diff` confirms zero `backend/database.py` edits, zero `DROP TABLE`, zero M10.2 artifacts (`/api/review`, `#reviewCard`, `fetchReview`, `yRating`), and 9 unstaged Hydrogen→Helium files left untouched.

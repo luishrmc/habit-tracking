@@ -1,22 +1,27 @@
 {
-  "iteration_id": "iter-2026-12-25-28b",
-  "goal": "UI Polish Pass I28.1: Declutter Weekly Check-in Board, fix Read (book) layout-breaking column on mobile & desktop, and bump cache-buster to ?v=i28b",
+  "iteration_id": "iter-2026-12-26-30",
+  "goal": "M10.3: Rest-day streak protection, unified #habitActionModal shield toggle, I28.1 board polish preservation, uniform ?v=i30 cache-buster, and Pi migration docs (strictly excluding M10.2 /api/review)",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-25-28b",
+      "iteration_id": "iter-2026-12-26-30",
       "status": "completed",
-      "summary": "Audited frontend/js/ui/matrix.js, frontend/index.html, frontend/styles.css, and tests/test_frontend_interactions.mjs. Pinpointed exact mobile (~60px squeezed title col from 214px shrink-0 action cluster) and desktop (table-auto + sm:max-w-none + w-20 actions col) root causes for Read (book) overflow/shift. Wrote scoped 2-line hierarchy contract and ?v=i28b bump plan to utils/plan/current-iteration.md."
+      "summary": "Prepared M10.3 contract in utils/plan/current-iteration.md on top of HEAD 2f237a4 (I28.1, ?v=i28b), referencing ea0d56b strictly excluding all M10.2 code (/api/review, #reviewCard, fetchReview, renderReviewCard, yRating, ReviewResponse). Scoped backend/models.py & backend/main.py (zero backend/database.py edits), frontend rest-day shield toggle reusing #habitActionModal with I28.1 polish preserved, uniform ?v=i30 across 2 HTML refs + 21 ES module imports, docs/operations.md off-site backup & latest-snapshot Pi migration, and tests (pytest + Check #9/#10/#11)."
+    },
+    "fullstack-engineer": {
+      "iteration_id": "iter-2026-12-26-30",
+      "status": "completed",
+      "summary": "Implemented M10.3 rest-day backend (backend/models.py, backend/main.py), docs/operations.md off-site backup & latest-snapshot Pi migration checklist, and 6 new rest-day tests (3 streak unit tests in tests/test_streaks.py, 3 API tests in tests/test_api.py). Strictly excluded all M10.2 code (/api/review, ReviewResponse, CompletedReviewItem, DailyRatingPoint). Kept backend/database.py untouched and WidgetHabitItem locked at 13 keys. Verified .venv/bin/pytest -v: 69 passed, 1 warning in 1.38s."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-25-28b",
+      "iteration_id": "iter-2026-12-26-30",
       "status": "completed",
-      "summary": "Decluttered Check-In Board in frontend/js/ui/matrix.js (removed category pill, Best: Xd, GCal chip, verbose bookProgressText/milestoneProgressText; added compact renderHabitCueHtml 2-line hierarchy; mobile cards give Line 1 full flex-1 min-w-0 width and move ↑/↓/Edit/Archive to a dedicated footer strip with 44px touch targets; desktop uses w-56/lg:w-64 capped sticky col without sm:max-w-none, w-32 actions col, and table-fixed in frontend/index.html). Bumped all 2 HTML refs and 21 ES module imports uniformly to ?v=i28b. Updated tests/test_frontend_interactions.mjs with Check #10; node --check and node tests/test_frontend_interactions.mjs passed (10/10, CHECK 9 PASS ?v=i28b)."
+      "summary": "Implemented M10.3 frontend Rest Day UI and Check #11 tests on top of 2f237a4 (I28.1) with uniform ?v=i30 cache-buster across 2 HTML refs and 21 ES module imports (zero ?v=i28b, zero M10.2 code). Added setRestDay in frontend/js/api.js, --orbit-* .orbit-rest-cell/.orbit-rest-badge/.orbit-rest-toggle styles in frontend/styles.css, rested cell/badge rendering and compact shield triggers in frontend/js/ui/matrix.js preserving all I28.1 polish (table-fixed, w-32, capped sticky col, full-width mobile Line 1), and unified toggle-rest-day inside #habitActionModal for all 8 habit types in frontend/js/main.js. Verified node --check, mobile/scriptable/habit-widget.js, design_audit_gate.py, and node tests/test_frontend_interactions.mjs (all 11 checks pass)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-25-28b",
+      "iteration_id": "iter-2026-12-26-30",
       "status": "completed",
       "verdict": "APPROVE",
-      "summary": "Verified zero changes to backend/, mobile/, or SQLite DB; 9 unstaged Hydrogen->Helium files untouched; 2 HTML refs and 21 ES module imports uniformly bumped to ?v=i28b with zero stale ?v=i28 refs; clutter removed (Best:, bookProgressText, milestoneProgressText, category pills, GCal chip) while preserving ↑/↓, Edit, Archive, Counter +, check-in toggles, collapsible slot headers, and 2-line book cue; desktop table-fixed, w-32 actions col, capped sticky col (no sm:max-w-none), literal data-action=\"toggle-date\", zero toISOString(), zero DROP TABLE. Checks passed: pytest (63/63), frontend interactions (10/10), design_audit_gate.py (OK), node --check (exit 0)."
+      "summary": "Independently verified M10.3 (iter-2026-12-26-30, ?v=i30) on top of 2f237a4 (I28.1). Zero backend/database.py changes, zero M10.2 leakage, 9 Hydrogen->Helium files untouched, uniform ?v=i30 across 2 HTML refs and 21 ES module imports (zero ?v=i28b), I28.1 board polish preserved, meta_json merge safety and neutral parity verified across stats/reminders/complete-all/widget (display_badge='Rest', WidgetHabitItem locked at 13 keys). All gates pass: pytest 69/69, frontend interactions 11/11, node --check, Scriptable syntax check, and design_audit_gate.py."
     }
   }
 }
