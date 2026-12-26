@@ -14,10 +14,11 @@ A lightweight, read-only iOS Home Screen widget for **Habit Orbit** built for **
 ## Add to Home Screen
 
 1. Long-press your iPhone Home Screen → tap **+** (or **Edit → Add Widget**).
-2. Search for **Scriptable** and choose one of the 3 supported sizes:
-   - **Small** — 3 habits, or **1 focused habit** via `Parameter` with urgent status cue (`DONE` / `TODAY` / `CRACKING` / `LOST` / `REST`), top-right `28×28` medal, and next-medal progress line.
-   - **Medium** *(recommended for Home Screen with app rows below)* — horizontal `658×308` canvas with a compact single-row header (urgent status pill + KPI ratio), **2×2 per-habit visual status cards** (up to 4 habits with `22×22` themed medals + progress sub-lines), and a slim highlight footer showing the closest upcoming or highest earned medal.
-   - **Large** — up to **12 habits** in a 2-column grid of per-habit status-themed cards with mini `18×18` medals + progress cues, headline pill, progress bar, and the **Medal Shelf footer** (up to 4 `featured_badges`).
+2. Search for **Scriptable** and choose one of the 3 supported sizes (plus `extraLarge` → `large` fallback):
+   - **Small (`2×2`)** — Up to 3 habits, or **1 focused habit** via `Parameter` with urgent status cue (`DONE` / `TODAY` / `CRACKING` / `LOST` / `REST`), top-right `2×` hero ranked crest (`88×88` px rendered at `38×38` pt), and next-medal progress line.
+   - **Medium (`4×2`)** *(recommended for Home Screen with app rows below)* — Horizontal `2×` canvas (`676×316` px) with a compact single-row header (urgent status pill + KPI ratio + `+N more` pill when habits overflow), **2×2 per-habit visual status cards** (capped at 4 prioritized habits with ranked crests + progress sub-lines), and a slim highlight footer showing the closest upcoming or highest earned medal.
+   - **Large (`4×4`)** — `2×` canvas (`676×708` px) with adaptive habit density: **1–6 habits** render in generous `42pt` 2-column cards, **7+ habits** shift to compact `32pt` cards capped at 10 with a **`+N more in Orbit`** footer chip, plus headline pill, progress bar, and the **Medal Shelf footer** (up to 4 `featured_badges`).
+   - **Extra Large / unknown family** — Automatically falls back to the **Large** layout via `resolveWidgetFamily`.
 3. Long-press the placed widget → **Edit Widget**:
    - **Script:** `Orbit Habits`
    - **When Interacting:** `Open URL`
@@ -27,24 +28,21 @@ A lightweight, read-only iOS Home Screen widget for **Habit Orbit** built for **
 
 ## Features & Cache Behavior
 
-- **Dynamic `DrawContext` Visual-State Themes:** Every widget size renders a pure `DrawContext` background (zero `LinearGradient`, zero external images) driven by `visual_state.status` from `GET /api/widget/summary`:
+- **Crisp `2×` `DrawContext` Visual-State Themes:** Every widget size renders a pure, opaque `2×` `DrawContext` background (`opaque = true`, `respectScreenScale = false`, clamped up to `676×708`: Small `316×316`, Medium `676×316`, Large/`extraLarge` `676×708` — zero `LinearGradient`, zero external images) driven by `visual_state.status` from `GET /api/widget/summary`:
   - `thriving` — Deep `--orbit-*` dark bands with subtle emerald/cyan/indigo ambient glow and orbital arcs.
   - `at_risk` — Deep dark backdrop with muted amber edge glow and subtle warning rim.
   - `cracking` — Desaturated slate backdrop with crisp hairline diagonal fracture lines in the corners.
   - `broken` — Darker charcoal backdrop with heavier multi-branch corner cracks, dimmed border, and muted repair tint.
   - `shielded` — Cool-blue frosted border tint (Rest Day active) with a drawn shield accent and **zero cracks**.
-- **Themed Vector Medals (`drawMedalImage`):** Renders crisp circular metallic rings for all 8 tier materials (`Iron`, `Bronze`, `Copper`, `Silver`, `Gold`, `Platinum`, `Obsidian`, `Diamond`, plus greyed slate for unearned/`lost`), with decay overlays (`active`, `cracked` hairline diagonal crack, `lost` dimmed cross-crack) and 5 minimal vector emblems:
-  - `read` — Open book silhouette
-  - `run` — Forward stride/lightning chevron
-  - `sleep` — Crescent moon + star dot
-  - `hygiene` — Water droplet silhouette
-  - `orbit` — Planet core + orbital ring (default fallback)
+- **LoL-Style Ranked Crest Medals (`drawMedalImage`):** Renders crisp `2×` (`respectScreenScale = false`, `opaque = false`, bounded `24–88px`, memoized per `emoji|tierIdOrMaterial|state|isRest|pixelSize`) beveled **hexagonal / shield ranked crests** across all 8 tier materials (`Iron`, `Bronze`, `Copper`, `Silver`, `Gold`, `Platinum`, `Obsidian`, `Diamond`, plus greyed slate for unearned/`lost`) with **4 tier-escalating flair brackets**, decay overlays (`active`, `cracked` hairline diagonal crack, `lost` dimmed cross-crack, **zero cracks on Rest**), and **real app habit emojis** drawn via `drawTextInRect` (`⭐` fallback).
+- **Adaptive Scaling & Prioritization (`prioritizeHabitsForWidget`):** Habits are prioritized **lost → cracked → urgent → done → rest** (stable within each tier) so the most actionable habits always stay visible. Overflow is surfaced cleanly with **`+N more`** (Medium header pill) and **`+N more in Orbit`** (Large footer chip).
 - **Per-Habit Status Card Themes (`getHabitCardTheme`):** On **Medium** and **Large** widgets, every habit card is individually tinted by its current status (priority order):
   - **`REST`** (cool blue `#38bdf8`) — Rest Day shield active; protects streaks with zero cracks.
   - **`DONE`** (emerald `#10b981`) — Completed today.
   - **`LOST`** (faded charcoal / slate `#475569`) — Streak broken; shows comeback progress (`Comeback X/3`) or rebuild prompt.
   - **`CRACK`** (`CRACKING` on Small, rose `#fb7185`) — One miss away from breaking; shows comeback progress when active.
   - **`TODAY`** (amber `#f59e0b`) — Incomplete today; actionable reminder with next-medal progress (`X/Yd → Tier`).
+- **Top-Level `try/catch` Error Fallback:** Unhandled runtime errors render a safe `#0f172a` fallback widget instead of crashing iOS WidgetKit with a blank card.
 - **Medium Highlight Footer & Large Medal Shelf:** Medium displays a slim footer highlighting the **closest upcoming medal** (or **highest earned medal**) alongside the live/cached timestamp. Large preserves the slim **Medal Shelf footer** showing up to **4 `featured_badges`** with tier/state labels (`Spark 3d`, `Lost`, `2/3`, `Rest`, or next threshold).
 - **Small Single-Habit Card:** When `Parameter` matches a habit (by ID or case-insensitive name), the matching medal from `featured_badges` (or an `orbit` fallback ring) renders in the top-right corner with its urgent status pill (`DONE` / `TODAY` / `CRACKING` / `LOST` / `REST`) and concise next-medal progress line.
 - **Generic `display_badge` & `top_streak_unit`:** Works across all 8 habit types (`p. 41–60`, `3/4 wk`, `L7–8`, `5/8`, `2/3`, `12d`, `4/5`, `Rest`) while keeping `WidgetHabitItem` locked at 13 top-level keys. Footer streak displays `d` or `w` using `top_streak_unit`.

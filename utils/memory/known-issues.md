@@ -2,10 +2,10 @@
 
 ## KI-001: Starlette `httpx` Deprecation Warning in `TestClient`
 - **Symptom**: Running `.venv/bin/pytest -v` prints `StarletteDeprecationWarning: Using httpx with starlette.testclient is deprecated; install httpx2 instead.`
-- **Impact**: Informational warning only; all 59 tests pass. Do not suppress warnings globally.
+- **Impact**: Informational warning only; all 88 pytest tests pass (plus 12/12 frontend checks and 14/14 Scriptable widget tests at `d453c25`, `?v=i31`). Do not suppress warnings globally.
 
-## KI-002: `README.md` References `.gemini/` Legacy Path (Resolved in `I25`)
-- **Status**: Resolved in `I25` — `README.md` has been rewritten for the phone-first architecture, `.agents/` harness, 8 live habit types, retired features, verified 23 API routes, and current Tailscale/Docker/GCal docs.
+## KI-002: `README.md` References `.gemini/` Legacy Path (Resolved in `I25`, refreshed at `d453c25`)
+- **Status**: Resolved in `I25` (and kept current through `M9`–`M11` closeout at `d453c25`, `?v=i31`) — `README.md` covers the phone-first architecture, 8 live habit types, retired/dropped features, verified **26** API routes, and current Tailscale/Docker/GCal/Scriptable docs.
 
 ## KI-003: Document Picture-in-Picture Cross-Window Event & DOM Scope (Retired in `ADR-023`)
 - **Status**: Resolved / obsolete as of `ADR-023` (I15). Pomodoro, `focus_timer`, `limit`, and Document PiP were removed completely.

@@ -80,6 +80,9 @@ curl -s -X POST -H "Content-Type: application/json" --data-binary @habit-backup.
 
 ---
 
-## 4. UI Verification Lesson (`I24`)
+## 4. UI & Widget Verification Lessons (`I24`, `I28`, `I33`)
 
-Static checks (`node --check` and `design_audit_gate.py`) catch syntax and CSS token issues, but cannot verify click delegation, cache-busting, or DOM state transitions. For future UI iterations, **always pair static checks with a behavioral interaction check** (e.g., [tests/test_frontend_interactions.mjs](../tests/test_frontend_interactions.mjs) or Playwright) exercising the modified buttons/toggles, and bump asset `?v=` query strings in `frontend/index.html` when changing cached JS/CSS served under `max-age=300`.
+Static checks (`node --check` and `design_audit_gate.py`) catch syntax and CSS token issues, but cannot verify click delegation, cache-busting, WidgetKit memory bounds, or DOM state transitions. For future UI and widget iterations, **always pair static checks with real behavioral tests**:
+
+- **Frontend interaction & cache-busting gate:** [tests/test_frontend_interactions.mjs](../tests/test_frontend_interactions.mjs) (`12/12`), including **Check #9** which enforces uniform `?v=` query strings across the ES module import graph so cached JS/CSS served under `max-age=300` never mixes stale modules.
+- **Scriptable widget render suite:** [tests/test_scriptable_widget.mjs](../tests/test_scriptable_widget.mjs) (`14/14`), validating `2×` `DrawContext` bounds (`<= 676×708` backgrounds, `<= 88×88` memoized crests), LoL-crest emoji drawing, adaptive scaling, legacy cache guards, `resolveWidgetFamily`, and the top-level `try/catch` fallback.
