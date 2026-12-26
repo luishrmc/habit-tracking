@@ -1040,6 +1040,70 @@ class WidgetHabitItem(BaseModel):
     is_finished: bool = False
 
 
+BadgeState = Literal["active", "cracked", "lost"]
+BadgeTheme = Literal["read", "run", "sleep", "hygiene", "orbit"]
+OrbitVisualStatus = Literal["thriving", "at_risk", "cracking", "broken", "shielded"]
+
+
+class VisualState(BaseModel):
+    """Top-level Orbit visual integrity state for the day."""
+
+    status: OrbitVisualStatus
+    missed_days: int
+    completion_ratio_today: float
+    headline: str
+
+
+class BadgeItem(BaseModel):
+    """Automaticity badge and decay/comeback snapshot for a single habit."""
+
+    habit_id: int
+    name: str
+    emoji: str
+    color: str
+    habit_type: HabitType
+    theme: BadgeTheme
+    tier_id: str | None = None
+    material: str | None = None
+    tier_label: str | None = None
+    best_tier_id: str | None = None
+    best_material: str | None = None
+    best_tier_label: str | None = None
+    next_tier_id: str | None = None
+    next_tier_label: str | None = None
+    current_value: int
+    best_value: int
+    next_threshold: int | None = None
+    progress_pct: int
+    unit: Literal["days", "completions"]
+    state: BadgeState
+    missed_days: int
+    comeback_progress: int = Field(default=0, ge=0, le=3)
+    is_rest_today: bool = False
+
+
+class BadgesSummaryResponse(BaseModel):
+    """Aggregate summary counts and highest tier across all badges."""
+
+    total_habits: int
+    earned_count: int
+    active_count: int
+    cracked_count: int
+    lost_count: int
+    highest_tier_id: str | None = None
+    highest_material: str | None = None
+    highest_tier_label: str | None = None
+
+
+class BadgesResponse(BaseModel):
+    """Full response payload for GET /api/badges."""
+
+    date: str
+    visual_state: VisualState
+    summary: BadgesSummaryResponse
+    badges: list[BadgeItem]
+
+
 class WidgetSummaryResponse(BaseModel):
     """Lightweight read-only daily summary for the iPhone Scriptable widget."""
 
@@ -1052,6 +1116,8 @@ class WidgetSummaryResponse(BaseModel):
     top_streak_unit: Literal["d", "w"] = "d"
     top_streak_habit: str | None = None
     habits: list[WidgetHabitItem]
+    visual_state: VisualState | None = None
+    featured_badges: list[BadgeItem] = Field(default_factory=list)
 
 
 class ReminderHabitItem(BaseModel):

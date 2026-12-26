@@ -1,27 +1,27 @@
 {
-  "iteration_id": "iter-2026-12-26-30",
-  "goal": "M10.3: Rest-day streak protection, unified #habitActionModal shield toggle, I28.1 board polish preservation, uniform ?v=i30 cache-buster, and Pi migration docs (strictly excluding M10.2 /api/review)",
+  "iteration_id": "iter-2026-12-26-31",
+  "goal": "M11.1 (I31): Dynamic Orbit Integrity, Automaticity Badge Engine & Web Trophy Case (?v=i31, pure backend/badges.py, strict 13-key WidgetHabitItem lock, zero M10.2 leakage, zero database.py edits)",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-26-30",
+      "iteration_id": "iter-2026-12-26-31",
       "status": "completed",
-      "summary": "Prepared M10.3 contract in utils/plan/current-iteration.md on top of HEAD 2f237a4 (I28.1, ?v=i28b), referencing ea0d56b strictly excluding all M10.2 code (/api/review, #reviewCard, fetchReview, renderReviewCard, yRating, ReviewResponse). Scoped backend/models.py & backend/main.py (zero backend/database.py edits), frontend rest-day shield toggle reusing #habitActionModal with I28.1 polish preserved, uniform ?v=i30 across 2 HTML refs + 21 ES module imports, docs/operations.md off-site backup & latest-snapshot Pi migration, and tests (pytest + Check #9/#10/#11)."
+      "summary": "Audited backend/models.py, backend/main.py, frontend/index.html, frontend/js/api.js, frontend/js/main.js, and tests/test_frontend_interactions.mjs. Wrote M11.1 (I31) contract to utils/plan/current-iteration.md covering pure backend/badges.py (8-tier ladder, 5 themes, 3-stage decay/comeback with M10.3 rest_day neutrality, visual_state), GET /api/badges + top-level visual_state/featured_badges on WidgetSummaryResponse with strict 13-key WidgetHabitItem lock, header-only Badges button + #badgesModal + frontend/js/ui/badges_modal.js, uniform ?v=i31 bump (2 HTML refs, 13 JS files, 23 local ES module imports), tests/test_badges.py, and Check #12. Left 9 unstaged Hydrogen->Helium files untouched and excluded all M10.2 and database.py changes."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-26-30",
+      "iteration_id": "iter-2026-12-26-31",
       "status": "completed",
-      "summary": "Implemented M10.3 rest-day backend (backend/models.py, backend/main.py), docs/operations.md off-site backup & latest-snapshot Pi migration checklist, and 6 new rest-day tests (3 streak unit tests in tests/test_streaks.py, 3 API tests in tests/test_api.py). Strictly excluded all M10.2 code (/api/review, ReviewResponse, CompletedReviewItem, DailyRatingPoint). Kept backend/database.py untouched and WidgetHabitItem locked at 13 keys. Verified .venv/bin/pytest -v: 69 passed, 1 warning in 1.38s."
+      "summary": "Added pure backend/badges.py (zero DB/FastAPI imports, 8-tier ladder, 5 themes, 3-stage decay active/cracked/lost, best_tier preservation, comeback_progress 0..3, M10.3 rest_day neutrality, visual_state, summarize_badges, select_featured_badges), Pydantic schemas in backend/models.py (BadgeItem, BadgesSummaryResponse, BadgesResponse, VisualState + optional top-level visual_state/featured_badges on WidgetSummaryResponse with strict 13-key WidgetHabitItem lock), and GET /api/badges + WidgetSummaryResponse enrichment in backend/main.py with no-store Cache-Control headers. Left backend/database.py, frontend/, tests/, mobile/scriptable/habit-widget.js, and the 9 unstaged harness files untouched. Badge smoke checks passed; pytest reported 68 passed, 1 expected failure in tests/test_api.py::test_widget_summary_empty_db (exact dict equality asserting old 9-key WidgetSummaryResponse without visual_state/featured_badges — needs update in test/verifier phase)."
     },
     "ui-design-architect": {
-      "iteration_id": "iter-2026-12-26-30",
+      "iteration_id": "iter-2026-12-26-31",
       "status": "completed",
-      "summary": "Implemented M10.3 frontend Rest Day UI and Check #11 tests on top of 2f237a4 (I28.1) with uniform ?v=i30 cache-buster across 2 HTML refs and 21 ES module imports (zero ?v=i28b, zero M10.2 code). Added setRestDay in frontend/js/api.js, --orbit-* .orbit-rest-cell/.orbit-rest-badge/.orbit-rest-toggle styles in frontend/styles.css, rested cell/badge rendering and compact shield triggers in frontend/js/ui/matrix.js preserving all I28.1 polish (table-fixed, w-32, capped sticky col, full-width mobile Line 1), and unified toggle-rest-day inside #habitActionModal for all 8 habit types in frontend/js/main.js. Verified node --check, mobile/scriptable/habit-widget.js, design_audit_gate.py, and node tests/test_frontend_interactions.mjs (all 11 checks pass)."
+      "summary": "Implemented M11.1 (I31) Web Trophy Case in frontend/: added compact header Badges button (#openBadgesBtn, data-action='open-badges') and scrollable 100dvh #badgesModal in frontend/index.html, --orbit-* trophy case tokens/classes in frontend/styles.css (.orbit-visual-banner, .orbit-badge-summary-tile, .orbit-badge-card, .orbit-badge-state, .orbit-badge-theme, .orbit-badge-chip, .orbit-badge-progress, .orbit-badge-progress-fill), fetchBadges(today) in frontend/js/api.js, new frontend/js/ui/badges_modal.js rendering visual_state banner (thriving/at_risk/cracking/broken/shielded), summary strip, and per-habit medal cards (theme icon, tier/material, decay state, progress bar using unit, best tier chip, comeback X/3, rest chip), and wired open/close/Escape/backdrop/scroll-lock in frontend/js/main.js. Bumped ?v=i30 -> ?v=i31 uniformly (2 HTML refs, 13 JS files, 23 local ES module imports; zero ?v=i30 left). Preserved I28.1 Check-in Board (only bumped 3 imports in matrix.js). Passed node --check on all 6 touched JS files and python3 .agents/hooks/design_audit_gate.py."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-26-30",
+      "iteration_id": "iter-2026-12-26-31",
       "status": "completed",
       "verdict": "APPROVE",
-      "summary": "Independently verified M10.3 (iter-2026-12-26-30, ?v=i30) on top of 2f237a4 (I28.1). Zero backend/database.py changes, zero M10.2 leakage, 9 Hydrogen->Helium files untouched, uniform ?v=i30 across 2 HTML refs and 21 ES module imports (zero ?v=i28b), I28.1 board polish preserved, meta_json merge safety and neutral parity verified across stats/reminders/complete-all/widget (display_badge='Rest', WidgetHabitItem locked at 13 keys). All gates pass: pytest 69/69, frontend interactions 11/11, node --check, Scriptable syntax check, and design_audit_gate.py."
+      "summary": "Audited M11.1 (I31): backend/database.py and mobile/scriptable/habit-widget.js untouched; 9 unstaged Hydrogen->Helium harness files only contain the model-profile rename; matrix.js diff limited strictly to 3 ?v=i30 -> ?v=i31 imports; zero M10.2 leakage (todayRating/dailyRatings are pre-existing rating fields and test_frontend_interactions.mjs:815 is a negative guard), zero DROP TABLE, zero toISOString(), zero stale ?v=i30 in frontend/; WidgetHabitItem locked at exactly 13 keys. Reviewed backend/badges.py (8 tiers, 5 themes, scheduled completion math, active/cracked/lost decay, best_tier retention, comeback_progress 0..3, rest_day neutrality, visual_state). All gates green: pytest 88 passed, node frontend checks 12/12 passed, design_audit_gate.py passed."
     }
   }
 }

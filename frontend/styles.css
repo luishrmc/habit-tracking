@@ -588,6 +588,176 @@ section [data-chart-pane] {
     box-shadow: 0 0 0 2px var(--orbit-accent-sky);
 }
 
+/* Orbit Trophy Case & Automaticity Badges (M11.1 / I31) */
+.orbit-visual-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.875rem 1rem;
+    border-radius: var(--orbit-radius-lg);
+    background-color: var(--orbit-surface-alt);
+    border: 1px solid var(--orbit-border);
+}
+
+.orbit-visual-banner[data-status="thriving"] {
+    border-color: rgba(16, 185, 129, 0.45);
+    background-color: rgba(16, 185, 129, 0.08);
+}
+
+.orbit-visual-banner[data-status="shielded"] {
+    border-color: rgba(14, 165, 233, 0.45);
+    background-color: rgba(14, 165, 233, 0.08);
+}
+
+.orbit-visual-banner[data-status="at_risk"] {
+    border-color: rgba(245, 158, 11, 0.45);
+    background-color: rgba(245, 158, 11, 0.08);
+}
+
+.orbit-visual-banner[data-status="cracking"] {
+    border-color: rgba(249, 115, 22, 0.5);
+    background-color: rgba(249, 115, 22, 0.09);
+}
+
+.orbit-visual-banner[data-status="broken"] {
+    border-color: rgba(244, 63, 94, 0.5);
+    background-color: rgba(244, 63, 94, 0.09);
+}
+
+.orbit-badge-summary-tile {
+    padding: 0.625rem 0.75rem;
+    border-radius: var(--orbit-radius-md);
+    background-color: var(--orbit-surface-alt);
+    border: 1px solid var(--orbit-border);
+    min-width: 0;
+}
+
+.orbit-badge-card {
+    display: flex;
+    flex-direction: column;
+    gap: 0.625rem;
+    padding: 0.875rem;
+    border-radius: var(--orbit-radius-lg);
+    background-color: var(--orbit-surface-alt);
+    border: 1px solid var(--orbit-border);
+    min-width: 0;
+    transition: border-color 0.15s ease;
+}
+
+.orbit-badge-card[data-state="cracked"] {
+    border-color: rgba(249, 115, 22, 0.42);
+}
+
+.orbit-badge-card[data-state="lost"] {
+    border-color: rgba(244, 63, 94, 0.42);
+}
+
+.orbit-badge-state {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.5rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 700;
+    border: 1px solid var(--orbit-border);
+    background-color: var(--orbit-surface);
+    color: var(--orbit-muted);
+    white-space: nowrap;
+}
+
+.orbit-badge-state[data-state="active"],
+.orbit-badge-state[data-status="thriving"] {
+    border-color: rgba(16, 185, 129, 0.4);
+    background-color: rgba(16, 185, 129, 0.12);
+    color: var(--orbit-accent-emerald);
+}
+
+.orbit-badge-state[data-status="shielded"] {
+    border-color: rgba(14, 165, 233, 0.4);
+    background-color: rgba(14, 165, 233, 0.12);
+    color: var(--orbit-accent-sky);
+}
+
+.orbit-badge-state[data-status="at_risk"] {
+    border-color: rgba(245, 158, 11, 0.4);
+    background-color: rgba(245, 158, 11, 0.12);
+    color: var(--orbit-accent-amber);
+}
+
+.orbit-badge-state[data-state="cracked"],
+.orbit-badge-state[data-status="cracking"] {
+    border-color: rgba(249, 115, 22, 0.45);
+    background-color: rgba(249, 115, 22, 0.14);
+    color: var(--orbit-accent-coral);
+}
+
+.orbit-badge-state[data-state="lost"],
+.orbit-badge-state[data-status="broken"] {
+    border-color: rgba(244, 63, 94, 0.45);
+    background-color: rgba(244, 63, 94, 0.14);
+    color: var(--orbit-accent-rose);
+}
+
+.orbit-badge-theme {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 0.5rem;
+    background-color: var(--orbit-accent-soft);
+    color: var(--orbit-accent);
+    border: 1px solid var(--orbit-border);
+    flex-shrink: 0;
+}
+
+.orbit-badge-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.125rem 0.45rem;
+    border-radius: 9999px;
+    font-size: 0.6875rem;
+    line-height: 1rem;
+    font-weight: 600;
+    background-color: var(--orbit-surface);
+    color: var(--orbit-text);
+    border: 1px solid var(--orbit-border);
+    white-space: nowrap;
+}
+
+.orbit-badge-progress {
+    width: 100%;
+    height: 0.5rem;
+    border-radius: 9999px;
+    background-color: var(--orbit-surface);
+    border: 1px solid var(--orbit-border);
+    overflow: hidden;
+}
+
+.orbit-badge-progress-fill {
+    height: 100%;
+    border-radius: 9999px;
+    background-color: var(--orbit-accent);
+    transition: width 0.4s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.orbit-badge-progress-fill[data-state="active"] {
+    background-color: var(--orbit-accent-emerald);
+}
+
+.orbit-badge-progress-fill[data-state="cracked"] {
+    background-color: var(--orbit-accent-coral);
+}
+
+.orbit-badge-progress-fill[data-state="lost"] {
+    background-color: var(--orbit-accent-rose);
+}
+
 /* Prevent iOS Safari auto-zoom when focusing inputs/selects (<16px) */
 @media (max-width: 639px) {
     input,

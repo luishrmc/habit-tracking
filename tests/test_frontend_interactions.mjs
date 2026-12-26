@@ -354,8 +354,8 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i30');
-const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i30');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i31');
+const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i31');
 
 const todayKey = toDateKey(getTodayNoon());
 const weekDays = makeWeekDays(todayKey);
@@ -403,7 +403,7 @@ assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState 
 
 // 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i30');
+await import('../frontend/js/main.js?v=i31');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -469,7 +469,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i30');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i31');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -513,11 +513,11 @@ for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptySta
     assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
 }
 
-// 6. Cache-buster ?v=i30 & #habitTimeSlotInput static checks
-assert.match(indexHtml, /styles\.css\?v=i30/, 'index.html should reference styles.css?v=i30');
-assert.match(indexHtml, /js\/main\.js\?v=i30/, 'index.html should reference js/main.js?v=i30');
-assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i30/, 'main.js should import matrix.js?v=i30');
-assert.match(mainJs, /\.\/ui\/modal\.js\?v=i30/, 'main.js should import modal.js?v=i30');
+// 6. Cache-buster ?v=i31 & #habitTimeSlotInput static checks
+assert.match(indexHtml, /styles\.css\?v=i31/, 'index.html should reference styles.css?v=i31');
+assert.match(indexHtml, /js\/main\.js\?v=i31/, 'index.html should reference js/main.js?v=i31');
+assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i31/, 'main.js should import matrix.js?v=i31');
+assert.match(mainJs, /\.\/ui\/modal\.js\?v=i31/, 'main.js should import modal.js?v=i31');
 assert.match(indexHtml, /<select[^>]*id="habitTimeSlotInput"[^>]*class="[^"]*\borbit-select\b[^"]*min-h-\[44px\][^"]*text-base sm:text-sm/, '#habitTimeSlotInput should use .orbit-select, min-h-[44px], and text-base sm:text-sm');
 
 // 7. Time-slot grouping hides empty sections & orders morning -> afternoon -> evening -> anytime
@@ -593,6 +593,7 @@ const frontendJsDir = join(frontendDir, 'js');
 const canonicalVersionMatch = indexHtml.match(/href="styles\.css\?v=([^"&]+)"/);
 assert.ok(canonicalVersionMatch, 'index.html must define canonical styles.css?v=<token>');
 const canonicalVersion = canonicalVersionMatch[1];
+assert.equal(canonicalVersion, 'i31', 'canonical cache-buster version must be i31');
 
 const isExternalOrSkipped = ref => (
     /^(?:https?:)?\/\//i.test(ref) || ref.split('?')[0] === 'manifest.webmanifest'
@@ -725,7 +726,9 @@ for (const filePath of jsFiles) {
     }
 }
 
-assert.ok(esImportCount > 0, 'expected to scan local ES module imports under frontend/js/');
+assert.equal(localHtmlRefs.length, 2, 'index.html should have exactly 2 local CSS/JS references');
+assert.equal(jsFiles.length, 13, 'expected exactly 13 JS files under frontend/js/');
+assert.equal(esImportCount, 23, 'expected exactly 23 local ES module imports under frontend/js/');
 console.log(`CHECK 9 PASS (?v=${canonicalVersion}): ${localHtmlRefs.length} local HTML refs, ${esImportCount} local ES module imports across ${jsFiles.length} JS files verified.`);
 
 // 10. I28.1 Decluttered check-in board, table-fixed alignment, and mobile full-width title checks
@@ -931,6 +934,131 @@ assert.equal(restCalls.length, 2);
 assert.deepEqual(restCalls[1], { habitId: 201, body: { date: todayKey, active: true, today: todayKey } });
 assert.match(actionModalBody.innerHTML, /data-rest-active="true"/, 'counter modal should re-render active state after toggle on');
 
+// 12. M11.1 (I31) Orbit Trophy Case modal, badges_modal.js exports, visual state & badge cards
+const headerSectionMatch = indexHtml.match(/<header[\s\S]*?<\/header>/i);
+assert.ok(headerSectionMatch, 'frontend/index.html must contain a <header> section');
+assert.match(headerSectionMatch[0], /id="openBadgesBtn"[^>]*data-action="open-badges"/, '#openBadgesBtn with data-action="open-badges" must exist in header');
+
+const badgesModalMatch = indexHtml.match(/<div[^>]*id="badgesModal"[\s\S]*?<\/div>\s*<script/i);
+assert.ok(badgesModalMatch, '#badgesModal must exist in frontend/index.html');
+const badgesModalHtml = badgesModalMatch[0];
+assert.match(badgesModalHtml, /data-action="close-badges"/, '#badgesModal must contain data-action="close-badges" close control');
+assert.match(badgesModalHtml, /100dvh/, '#badgesModal must use 100dvh viewport cap');
+assert.match(badgesModalHtml, /overflow-y-auto/, '#badgesModal must have scrollable overflow-y-auto body');
+
+const badgesModal = ensureElement('badgesModal', 'div', 'hidden');
+const badgesVisualState = ensureElement('badgesVisualState', 'div');
+const badgesSummaryBar = ensureElement('badgesSummaryBar', 'div');
+const badgesList = ensureElement('badgesList', 'div');
+
+const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i31');
+assert.equal(typeof badgesMod.renderBadgesModal, 'function', 'badges_modal.js must export renderBadgesModal');
+assert.equal(typeof badgesMod.openBadgesModal, 'function', 'badges_modal.js must export openBadgesModal');
+assert.equal(typeof badgesMod.closeBadgesModal, 'function', 'badges_modal.js must export closeBadgesModal');
+
+const sampleBadgesPayload = {
+    visual_state: {
+        status: 'thriving',
+        headline: 'Strong momentum today',
+        completion_ratio_today: 0.75,
+        missed_days: 0
+    },
+    summary: {
+        earned_count: 3,
+        total_habits: 4,
+        active_count: 2,
+        cracked_count: 1,
+        lost_count: 1,
+        highest_tier_label: 'Gold',
+        highest_material: 'Brushed Gold'
+    },
+    badges: [
+        {
+            habit_id: 1,
+            name: 'Morning Run',
+            emoji: '🏃',
+            theme: 'run',
+            state: 'active',
+            unit: 'days',
+            current_value: 14,
+            next_threshold: 21,
+            next_tier_label: 'Silver',
+            tier_label: 'Bronze',
+            material: 'Copper',
+            best_tier_label: 'Silver',
+            progress_pct: 67,
+            comeback_progress: 2,
+            missed_days: 0,
+            is_rest_today: true
+        },
+        {
+            habit_id: 2,
+            name: 'Strength Session',
+            emoji: '🏋️',
+            theme: 'orbit',
+            state: 'cracked',
+            unit: 'completions',
+            current_value: 8,
+            next_threshold: 10,
+            next_tier_label: 'Bronze',
+            tier_label: 'Iron',
+            material: 'Slate',
+            best_tier_label: 'Bronze',
+            progress_pct: 80,
+            comeback_progress: 1,
+            missed_days: 2,
+            is_rest_today: false
+        }
+    ]
+};
+
+badgesMod.renderBadgesModal(sampleBadgesPayload);
+assert.match(badgesVisualState.innerHTML, /data-status="thriving"/, 'visual banner must render thriving status');
+assert.match(badgesVisualState.innerHTML, /Strong momentum today/, 'visual banner must render headline');
+assert.match(badgesVisualState.innerHTML, /75%/, 'visual banner must render today ratio percentage');
+assert.match(badgesVisualState.innerHTML, /0d/, 'visual banner must render missed days');
+
+assert.match(badgesSummaryBar.innerHTML, /3\/4/, 'summary bar must render earned_count/total_habits');
+assert.match(badgesSummaryBar.innerHTML, />\s*2\s*</, 'summary bar must render active_count');
+assert.match(badgesSummaryBar.innerHTML, />\s*1\s*</, 'summary bar must render cracked_count and lost_count');
+assert.match(badgesSummaryBar.innerHTML, /Gold · Brushed Gold/, 'summary bar must render highest tier and material');
+
+assert.match(badgesList.innerHTML, /Bronze \(Copper\)/, 'card must render tier and material');
+assert.match(badgesList.innerHTML, /data-state="active">Active</, 'card must render active decay state pill');
+assert.match(badgesList.innerHTML, /data-state="cracked">Cracked</, 'card must render cracked decay state pill');
+assert.match(badgesList.innerHTML, /14 \/ 21d → Silver/, 'card must render days unit progress bar text');
+assert.match(badgesList.innerHTML, /8 \/ 10 completions → Bronze/, 'card must render completions unit progress bar text');
+assert.match(badgesList.innerHTML, /Best: Silver/, 'card must render Best: chip');
+assert.match(badgesList.innerHTML, /Comeback 2\/3/, 'card must render Comeback X/3 chip');
+assert.match(badgesList.innerHTML, /orbit-rest-badge">Rest</, 'card must render Rest chip');
+
+// Verify cracking and shielded visual_state banners
+badgesMod.renderBadgesModal({
+    ...sampleBadgesPayload,
+    visual_state: { status: 'cracking', headline: 'Missed a day recently', completion_ratio_today: 0.5, missed_days: 2 }
+});
+assert.match(badgesVisualState.innerHTML, /data-status="cracking"/, 'visual banner must render cracking status');
+assert.match(badgesVisualState.innerHTML, /Missed a day recently/, 'cracking banner must render headline');
+assert.match(badgesVisualState.innerHTML, /50%/, 'cracking banner must render ratio');
+assert.match(badgesVisualState.innerHTML, /2d/, 'cracking banner must render missed_days');
+
+badgesMod.renderBadgesModal({
+    ...sampleBadgesPayload,
+    visual_state: { status: 'shielded', headline: 'Protected by rest day', completion_ratio_today: 0, missed_days: 0 }
+});
+assert.match(badgesVisualState.innerHTML, /data-status="shielded"/, 'visual banner must render shielded status');
+assert.match(badgesVisualState.innerHTML, /Protected by rest day/, 'shielded banner must render headline');
+
+// openBadgesModal / closeBadgesModal visibility toggling
+assert.equal(badgesModal.classList.contains('hidden'), true, '#badgesModal starts hidden');
+badgesMod.openBadgesModal();
+assert.equal(badgesModal.classList.contains('hidden'), false, 'openBadgesModal should remove hidden');
+badgesMod.closeBadgesModal();
+assert.equal(badgesModal.classList.contains('hidden'), true, 'closeBadgesModal should add hidden back');
+
+// Zero Check-in board clutter introduced in matrix.js
+assert.equal(/badges/i.test(matrixJs), false, 'matrix.js must not inject badges markup into the check-in board');
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 11 frontend interaction & static checks succeeded.');
+console.log('PASS: all 12 frontend interaction & static checks succeeded.');

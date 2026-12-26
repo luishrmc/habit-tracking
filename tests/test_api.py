@@ -608,6 +608,13 @@ def test_widget_summary_empty_db(client: TestClient) -> None:
         "top_streak_unit": "d",
         "top_streak_habit": None,
         "habits": [],
+        "visual_state": {
+            "status": "thriving",
+            "missed_days": 0,
+            "completion_ratio_today": 0.0,
+            "headline": "All systems in orbit",
+        },
+        "featured_badges": [],
     }
 
     default_resp = client.get("/api/widget/summary")

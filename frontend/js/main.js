@@ -5,6 +5,7 @@ import {
     createHabit,
     deleteCategory,
     fetchArchivedHabits,
+    fetchBadges,
     fetchCategories,
     fetchGCalStatus,
     fetchHabits,
@@ -20,17 +21,18 @@ import {
     updateHabit,
     updateRatingLog,
     updateSlipLog
-} from './api.js?v=i30';
-import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i30';
-import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i30';
-import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i30';
-import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i30';
-import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i30';
-import { renderKPIs } from './ui/kpis.js?v=i30';
-import { renderMatrix } from './ui/matrix.js?v=i30';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i30';
-import { initCustomSelects } from './ui/select.js?v=i30';
-import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i30';
+} from './api.js?v=i31';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i31';
+import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i31';
+import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i31';
+import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i31';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i31';
+import { closeBadgesModal, openBadgesModal, renderBadgesModal } from './ui/badges_modal.js?v=i31';
+import { renderKPIs } from './ui/kpis.js?v=i31';
+import { renderMatrix } from './ui/matrix.js?v=i31';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i31';
+import { initCustomSelects } from './ui/select.js?v=i31';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i31';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
@@ -276,6 +278,17 @@ async function handleOpenArchived() {
         openArchivedModal();
     } catch (error) {
         showToast(error.message, 'amber');
+    }
+}
+
+async function handleOpenBadges() {
+    const todayKey = toDateKey(getTodayNoon());
+    openBadgesModal();
+    try {
+        const data = await fetchBadges(todayKey);
+        renderBadgesModal(data);
+    } catch (error) {
+        showToast(error.message || 'Failed to load badges', 'amber');
     }
 }
 
@@ -666,7 +679,7 @@ let activeActionHabitId = null;
 let activeActionDate = null;
 
 function syncBodyScrollLock() {
-    const anyOpen = ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal'].some(id => {
+    const anyOpen = ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal', 'badgesModal'].some(id => {
         const el = document.getElementById(id);
         return el && !el.classList.contains('hidden');
     });
@@ -1165,6 +1178,10 @@ function bindEvents() {
             handleOpenArchived();
         } else if (action === 'close-archived') {
             closeArchivedModal();
+        } else if (action === 'open-badges') {
+            handleOpenBadges();
+        } else if (action === 'close-badges') {
+            closeBadgesModal();
         } else if (action === 'restore-habit') {
             handleRestoreHabit(Number(target.dataset.habitId), target.dataset.habitName || 'Habit');
         } else if (action === 'permanent-delete-habit') {
@@ -1323,10 +1340,11 @@ function bindEvents() {
             closeArchivedModal();
             closeCategoryModal();
             closeActionModal();
+            closeBadgesModal();
         }
     });
 
-    ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal'].forEach(id => {
+    ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal', 'badgesModal'].forEach(id => {
         const modalEl = document.getElementById(id);
         if (!modalEl) return;
         modalEl.addEventListener('click', event => {
@@ -1335,6 +1353,7 @@ function bindEvents() {
                 else if (id === 'archivedModal') closeArchivedModal();
                 else if (id === 'categoryModal') closeCategoryModal();
                 else if (id === 'habitActionModal') closeActionModal();
+                else if (id === 'badgesModal') closeBadgesModal();
             }
         });
     });

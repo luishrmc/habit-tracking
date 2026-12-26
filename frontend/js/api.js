@@ -182,3 +182,7 @@ export function fetchGCalStatus() {
 export function syncGCalNow() {
     return apiFetch('/api/gcal/sync', { method: 'POST' });
 }
+
+export function fetchBadges(today) {
+    return apiFetch(`/api/badges?today=${encodeURIComponent(today)}`);
+}

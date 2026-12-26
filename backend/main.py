@@ -16,9 +16,20 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from dataclasses import asdict
+
 from backend import gcal_sync
+from backend.badges import (
+    compute_visual_state,
+    evaluate_habit_badge,
+    select_featured_badges,
+    summarize_badges,
+)
 from backend.database import get_db, init_db
 from backend.models import (
+    BadgeItem,
+    BadgesResponse,
+    BadgesSummaryResponse,
     CategoryCreate,
     CategoryResponse,
     ChecklistUpdateRequest,
@@ -48,6 +59,7 @@ from backend.models import (
     SlipUpdateRequest,
     SlipUpdateResponse,
     StatsResponse,
+    VisualState,
     WidgetHabitItem,
     WidgetSummaryResponse,
     calculate_clean_streaks,
@@ -2363,6 +2375,12 @@ def get_widget_summary(
 
     items.sort(key=lambda item: (item.completed_today, -item.current_streak, item.id))
 
+    evaluated_badges, visual_state_eval, _ = _evaluate_badges_from_rows(
+        all_habits, all_logs, values_map, slips_map, rest_map, ref_date
+    )
+    featured = [BadgeItem(**asdict(b)) for b in select_featured_badges(evaluated_badges, limit=4)]
+    visual_state = VisualState(**asdict(visual_state_eval))
+
     response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
     response.headers["Pragma"] = "no-cache"
     response.headers["Expires"] = "0"
@@ -2377,6 +2395,122 @@ def get_widget_summary(
         top_streak_unit=top_streak_unit,
         top_streak_habit=top_streak_habit,
         habits=items[:limit],
+        visual_state=visual_state,
+        featured_badges=featured,
+    )
+
+
+def _evaluate_badges_from_rows(
+    all_habits: list[sqlite3.Row],
+    all_logs: dict[int, set[str]],
+    values_map: dict[int, dict[str, float]],
+    slips_map: dict[int, dict[str, str | None]],
+    rest_map: dict[int, set[str]],
+    ref_date: date,
+):
+    """Evaluate all habit badges, visual integrity state, and summary from loaded rows."""
+    today_key = ref_date.isoformat()
+    evaluated = []
+    today_completed = 0
+    today_total = 0
+    rested_today_count = 0
+
+    for row in all_habits:
+        hid = int(row["id"])
+        raw_type = row["habit_type"]
+        habit_type = (
+            raw_type
+            if raw_type in (
+                "positive",
+                "book",
+                "scheduled",
+                "milestone",
+                "counter",
+                "checklist",
+                "clean_streak",
+                "rating",
+            )
+            else "positive"
+        )
+        dates = all_logs.get(hid, set())
+        rest_set = rest_map.get(hid, set())
+        slips = slips_map.get(hid, {})
+        slip_date_set = set(slips.keys())
+        is_rest_today = today_key in rest_set
+
+        start_date_str: str | None = None
+        if habit_type == "clean_streak":
+            cfg = _parse_config_json(row["config_json"])
+            raw_start = cfg.get("start_date")
+            start_date_str = str(raw_start).strip() if raw_start else str(row["created_at"])[:10]
+            completed_today = today_key not in slip_date_set
+        elif habit_type == "rating":
+            raw_val = values_map.get(hid, {}).get(today_key)
+            completed_today = raw_val is not None and 1 <= int(round(raw_val)) <= 5
+        else:
+            completed_today = today_key in dates
+
+        if is_rest_today:
+            rested_today_count += 1
+        else:
+            today_total += 1
+            if completed_today:
+                today_completed += 1
+
+        evaluated.append(
+            evaluate_habit_badge(
+                habit_id=hid,
+                name=str(row["name"]),
+                emoji=str(row["emoji"]),
+                color=str(row["color"]),
+                habit_type=habit_type,
+                completed_dates=dates,
+                ref_date=ref_date,
+                rest_dates=rest_set,
+                slip_dates=slip_date_set,
+                start_date_str=start_date_str,
+                weekly_target=int(row["target_per_week"]),
+            )
+        )
+
+    visual_state = compute_visual_state(
+        evaluated, today_completed, today_total, rested_today_count
+    )
+    summary = summarize_badges(evaluated)
+    return evaluated, visual_state, summary
+
+
+def _evaluate_badges(conn: sqlite3.Connection, ref_date: date):
+    """Load active habits and compute automaticity badges, visual state, and summary."""
+    all_habits, all_logs = _fetch_habits_with_logs(conn, category=None)
+    habit_ids = [int(row["id"]) for row in all_habits]
+    values_map, _ = _fetch_log_meta_by_habit(conn, habit_ids)
+    slips_map = _fetch_slip_meta_by_habit(conn, habit_ids)
+    rest_map = _fetch_rest_dates_by_habit(conn, habit_ids)
+    return _evaluate_badges_from_rows(
+        all_habits, all_logs, values_map, slips_map, rest_map, ref_date
+    )
+
+
+@app.get("/api/badges", response_model=BadgesResponse)
+def get_badges(
+    response: Response,
+    today: str | None = Query(default=None, description="Client local date (YYYY-MM-DD)"),
+    conn: sqlite3.Connection = Depends(get_db),
+) -> BadgesResponse:
+    """Return computed automaticity badges, decay/comeback state, and visual orbit integrity."""
+    today_key, ref_date = _parse_today_param(today)
+    evaluated, visual_state_eval, summary_eval = _evaluate_badges(conn, ref_date)
+
+    response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate"
+    response.headers["Pragma"] = "no-cache"
+    response.headers["Expires"] = "0"
+
+    return BadgesResponse(
+        date=today_key,
+        visual_state=VisualState(**asdict(visual_state_eval)),
+        summary=BadgesSummaryResponse(**asdict(summary_eval)),
+        badges=[BadgeItem(**asdict(b)) for b in evaluated],
     )
 
 
