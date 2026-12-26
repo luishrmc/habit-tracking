@@ -1,12 +1,12 @@
 # Memory Index (`habit-tracking`)
 
-Last Updated: 2026-12-25
+Last Updated: 2026-12-26
 
 ## Core Logs
 - [decisions.md](decisions.md) — Append-only Architectural Decision Records (`ADR-001`..`ADR-028`)
 - [known-issues.md](known-issues.md) — Verified quirks, test warnings, and mitigations (`KI-002` & `KI-003` resolved; `KI-001` & `KI-004` open)
-- [../plan/STATUS.md](../plan/STATUS.md) — Current milestone, completed work, and next actions
-- [../plan/milestones.md](../plan/milestones.md) — Full roadmap (`M1`–`M9` complete)
+- [../plan/STATUS.md](../plan/STATUS.md) — Current milestone (`M11` complete, `?v=i31`), completed work, and next actions
+- [../plan/milestones.md](../plan/milestones.md) — Full roadmap (`M1`–`M11` complete; `M10.2` intentionally dropped)
 
 ## Module Digests (`utils/memory/modules/`)
 - [backend.md](modules/backend.md) — FastAPI routes (23), SQLite WAL/FK, streak engines, GCal sync (`verified`)

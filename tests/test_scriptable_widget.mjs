@@ -1,0 +1,616 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import path from "node:path";
+import vm from "node:vm";
+
+const SCRIPT_PATH = path.resolve(process.cwd(), "mobile/scriptable/habit-widget.js");
+const SOURCE = fs.readFileSync(SCRIPT_PATH, "utf8");
+
+let passed = 0;
+
+async function runTest(name, fn) {
+  await fn();
+  passed += 1;
+  console.log(`PASS ${name}`);
+}
+
+function collectTexts(node, out = []) {
+  if (!node) return out;
+  if (node.kind === "text") {
+    out.push(node.value);
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      collectTexts(child, out);
+    }
+  }
+  return out;
+}
+
+function collectImages(node, out = []) {
+  if (!node) return out;
+  if (node.kind === "image") {
+    out.push(node);
+  }
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      collectImages(child, out);
+    }
+  }
+  return out;
+}
+
+function makeHarness({
+  widgetFamily = "large",
+  widgetParameter = "",
+  runsInWidget = true,
+  responseSummary = null,
+  fetchError = null,
+  cachedPayload = null,
+} = {}) {
+  const drawContexts = [];
+  const fileStore = new Map();
+  const consoleErrors = [];
+  let setWidgetArg = null;
+  let completed = false;
+  let presented = null;
+
+  const CACHE_KEY = "/docs/orbit-widget-cache.json";
+  if (cachedPayload !== null) {
+    fileStore.set(CACHE_KEY, JSON.stringify(cachedPayload));
+  }
+
+  class Color {
+    constructor(hex, alpha = 1) {
+      this.hex = String(hex);
+      this.alpha = alpha;
+    }
+  }
+
+  class Font {
+    constructor(weight, size) {
+      this.weight = weight;
+      this.size = size;
+    }
+    static boldSystemFont(size) {
+      return new Font("bold", size);
+    }
+    static semiboldSystemFont(size) {
+      return new Font("semibold", size);
+    }
+    static mediumSystemFont(size) {
+      return new Font("medium", size);
+    }
+    static systemFont(size) {
+      return new Font("regular", size);
+    }
+  }
+
+  class Point {
+    constructor(x, y) {
+      this.x = x;
+      this.y = y;
+    }
+  }
+
+  class Size {
+    constructor(width, height) {
+      this.width = width;
+      this.height = height;
+    }
+  }
+
+  class Rect {
+    constructor(x, y, width, height) {
+      this.x = x;
+      this.y = y;
+      this.width = width;
+      this.height = height;
+    }
+  }
+
+  class Path {
+    constructor() {
+      this.ops = [];
+    }
+    move(pt) {
+      this.ops.push({ op: "move", pt });
+    }
+    addLine(pt) {
+      this.ops.push({ op: "line", pt });
+    }
+    addQuadCurve(control, end) {
+      this.ops.push({ op: "quad", control, end });
+    }
+    addRoundedRect(rect, rx, ry) {
+      this.ops.push({ op: "roundedRect", rect, rx, ry });
+    }
+    addEllipse(rect) {
+      this.ops.push({ op: "ellipse", rect });
+    }
+    closeSubpath() {
+      this.ops.push({ op: "close" });
+    }
+  }
+
+  class DrawContext {
+    constructor() {
+      this.size = new Size(0, 0);
+      this.opaque = false;
+      this.respectScreenScale = false;
+      this.currentPath = null;
+      this.currentFill = null;
+      this.currentStroke = null;
+      this.currentLineWidth = 1;
+      this.ops = [];
+      this.strokes = [];
+      this.fills = [];
+      drawContexts.push(this);
+    }
+    addPath(p) {
+      this.currentPath = p;
+      this.ops.push({ op: "addPath", path: p });
+    }
+    setFillColor(color) {
+      this.currentFill = color;
+      this.ops.push({ op: "setFillColor", color });
+    }
+    setStrokeColor(color) {
+      this.currentStroke = color;
+      this.ops.push({ op: "setStrokeColor", color });
+    }
+    setLineWidth(width) {
+      this.currentLineWidth = width;
+      this.ops.push({ op: "setLineWidth", width });
+    }
+    fillRect(rect) {
+      this.fills.push({ kind: "rect", rect, color: this.currentFill });
+      this.ops.push({ op: "fillRect", rect, color: this.currentFill });
+    }
+    fillEllipse(rect) {
+      this.fills.push({ kind: "ellipse", rect, color: this.currentFill });
+      this.ops.push({ op: "fillEllipse", rect, color: this.currentFill });
+    }
+    strokeEllipse(rect) {
+      this.strokes.push({ kind: "ellipse", rect, color: this.currentStroke, lineWidth: this.currentLineWidth });
+      this.ops.push({ op: "strokeEllipse", rect, color: this.currentStroke, lineWidth: this.currentLineWidth });
+    }
+    fillPath() {
+      this.fills.push({ kind: "path", path: this.currentPath, color: this.currentFill });
+      this.ops.push({ op: "fillPath", path: this.currentPath, color: this.currentFill });
+    }
+    strokePath() {
+      this.strokes.push({ kind: "path", path: this.currentPath, color: this.currentStroke, lineWidth: this.currentLineWidth });
+      this.ops.push({ op: "strokePath", path: this.currentPath, color: this.currentStroke, lineWidth: this.currentLineWidth });
+    }
+    getImage() {
+      return {
+        kind: "drawnImage",
+        width: this.size.width,
+        height: this.size.height,
+        ctx: this,
+      };
+    }
+  }
+
+  class WidgetNode {
+    constructor(kind) {
+      this.kind = kind;
+      this.children = [];
+    }
+    addStack() {
+      const s = new WidgetNode("stack");
+      s.layout = "vertical";
+      s.setPadding = () => {};
+      s.layoutHorizontally = () => { s.layout = "horizontal"; };
+      s.layoutVertically = () => { s.layout = "vertical"; };
+      s.centerAlignContent = () => {};
+      this.children.push(s);
+      return s;
+    }
+    addText(value) {
+      const t = { kind: "text", value: String(value), lineLimit: 0 };
+      this.children.push(t);
+      return t;
+    }
+    addImage(image) {
+      const img = { kind: "image", image, imageSize: null, cornerRadius: 0 };
+      this.children.push(img);
+      return img;
+    }
+    addSpacer(length) {
+      const sp = { kind: "spacer", length };
+      this.children.push(sp);
+      return sp;
+    }
+    setPadding() {}
+  }
+
+  class ListWidget extends WidgetNode {
+    constructor() {
+      super("widget");
+      this.backgroundColor = null;
+      this.backgroundImage = null;
+      this.refreshAfterDate = null;
+      this.url = null;
+    }
+    async presentLarge() { presented = "large"; }
+    async presentMedium() { presented = "medium"; }
+    async presentSmall() { presented = "small"; }
+  }
+
+  const FileManager = {
+    local() {
+      return {
+        documentsDirectory: () => "/docs",
+        joinPath: (dir, name) => `${dir}/${name}`,
+        fileExists: (p) => fileStore.has(p),
+        readString: (p) => (fileStore.has(p) ? fileStore.get(p) : null),
+        writeString: (p, str) => { fileStore.set(p, String(str)); },
+      };
+    },
+  };
+
+  class Request {
+    constructor(url) {
+      this.url = url;
+      this.timeoutInterval = 0;
+      this.headers = {};
+      this.response = { statusCode: 200 };
+    }
+    async loadJSON() {
+      if (fetchError) {
+        throw fetchError;
+      }
+      return responseSummary;
+    }
+  }
+
+  const Script = {
+    setWidget(w) { setWidgetArg = w; },
+    complete() { completed = true; },
+  };
+
+  const sandbox = {
+    ListWidget,
+    DrawContext,
+    Path,
+    Color,
+    Font,
+    Point,
+    Size,
+    Rect,
+    FileManager,
+    Request,
+    Script,
+    config: { widgetFamily, runsInWidget },
+    args: { widgetParameter },
+    console: {
+      log: () => {},
+      warn: () => {},
+      error: (...parts) => { consoleErrors.push(parts.join(" ")); },
+    },
+    Date,
+    Number,
+    String,
+    Array,
+    Object,
+    JSON,
+    Math,
+    isFinite,
+  };
+
+  const context = vm.createContext(sandbox);
+  const wrapped = `(async () => {\n${SOURCE}\n})()`;
+  const script = new vm.Script(wrapped, { filename: "habit-widget.js" });
+
+  return {
+    async run() {
+      await script.runInContext(context);
+      return {
+        widget: setWidgetArg,
+        completed,
+        presented,
+        drawContexts,
+        consoleErrors,
+        fileStore,
+      };
+    },
+  };
+}
+
+function makeHabits(count = 14) {
+  const habits = [];
+  for (let i = 1; i <= count; i++) {
+    habits.push({
+      id: 100 + i,
+      name: i === 2 ? "Morning Run" : `Habit ${i}`,
+      emoji: i === 2 ? "🏃" : "✨",
+      color: i % 2 === 0 ? "emerald" : "indigo",
+      completed_today: i % 3 === 0,
+      current_streak: i * 2,
+      streak_unit: i % 4 === 0 ? "weeks" : "days",
+    });
+  }
+  return habits;
+}
+
+function makeSummary(overrides = {}) {
+  return {
+    date: "2026-12-26",
+    today_completed: 4,
+    today_total: 10,
+    today_pct: 40,
+    top_streak: 24,
+    top_streak_unit: "d",
+    top_streak_habit: "Morning Run",
+    habits: makeHabits(6),
+    visual_state: {
+      status: "thriving",
+      missed_days: 0,
+      completion_ratio_today: 0.4,
+      headline: "Momentum strong — 4/10 done",
+    },
+    featured_badges: [
+      {
+        habit_id: 101,
+        theme: "read",
+        material: "gold",
+        state: "active",
+        tier_label: "Gold",
+        unit: "days",
+        current_value: 30,
+      },
+      {
+        habit_id: 102,
+        theme: "run",
+        material: "platinum",
+        state: "active",
+        tier_label: "Platinum",
+        unit: "days",
+        current_value: 60,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+await runTest("Static JSC safety checks", () => {
+  assert.equal(/fetch\s*\(/.test(SOURCE), false, "Must not use fetch(");
+  assert.equal(/toISOString\s*\(/.test(SOURCE), false, "Must not use toISOString(");
+  assert.equal(/\bwindow\./.test(SOURCE), false, "Must not use window.");
+  assert.equal(/\bdocument\./.test(SOURCE), false, "Must not use document.");
+  assert.equal(/\bLinearGradient\b/.test(SOURCE), false, "Must not use LinearGradient");
+  assert.equal(/\?\./.test(SOURCE), false, "Must not use optional chaining ?.");
+  assert.equal(/\?\?/.test(SOURCE), false, "Must not use nullish coalescing ??");
+
+  const baseUrlMatches = SOURCE.match(/^\s*const\s+BASE_URL\s*=/gm) || [];
+  assert.equal(baseUrlMatches.length, 1, "Must declare exactly one const BASE_URL =");
+  assert.equal(
+    /const\s+OPEN_URL_ON_TAP\s*=\s*false\s*;/.test(SOURCE),
+    true,
+    "Must set OPEN_URL_ON_TAP = false"
+  );
+});
+
+await runTest("All 5 visual_state statuses render backgroundImage with expected strokes", async () => {
+  const crackColors = new Set(["#fb7185", "#f43f5e", "#05070b", "#090b12"]);
+  const strokeCounts = {};
+
+  for (const status of ["thriving", "at_risk", "cracking", "broken", "shielded"]) {
+    const res = await makeHarness({
+      widgetFamily: "large",
+      responseSummary: makeSummary({
+        visual_state: {
+          status,
+          missed_days: status === "broken" ? 4 : status === "cracking" ? 2 : 0,
+          completion_ratio_today: 0.4,
+          headline: `Status: ${status}`,
+        },
+      }),
+    }).run();
+
+    assert.equal(res.consoleErrors.length, 0, `${status} had console errors: ${res.consoleErrors.join("; ")}`);
+    assert.equal(res.completed, true, `${status} did not call Script.complete()`);
+    assert.ok(res.widget.backgroundImage, `${status} must assign backgroundImage`);
+
+    const bgCtx = res.widget.backgroundImage.ctx;
+    const pathStrokes = bgCtx.strokes.filter((s) => s.kind === "path");
+    strokeCounts[status] = pathStrokes.length;
+
+    if (status === "cracking" || status === "broken") {
+      assert.ok(pathStrokes.length > 0, `${status} must call strokePath for cracks`);
+      const hasCrackStroke = pathStrokes.some(
+        (s) => s.color && crackColors.has(s.color.hex.toLowerCase())
+      );
+      assert.equal(hasCrackStroke, true, `${status} must draw crack stroke colors`);
+    }
+
+    if (status === "shielded") {
+      const hasCrackColor = pathStrokes.some(
+        (s) => s.color && crackColors.has(s.color.hex.toLowerCase())
+      );
+      assert.equal(hasCrackColor, false, "shielded must draw zero crack-colored strokes");
+
+      const hasOpenPolylineCrack = pathStrokes.some((s) => {
+        if (!s.path) return false;
+        const lineOps = s.path.ops.filter((o) => o.op === "line");
+        const isClosed = s.path.ops.some((o) => o.op === "close");
+        return !isClosed && lineOps.length >= 2;
+      });
+      assert.equal(hasOpenPolylineCrack, false, "shielded must draw zero fracture/crack polylines");
+    }
+  }
+
+  assert.ok(
+    strokeCounts.broken > strokeCounts.cracking,
+    "broken must draw more crack stroke paths than cracking"
+  );
+});
+
+await runTest("Large 2-column widget caps habits at 12, renders headline, caps Medal Shelf at 4", async () => {
+  const badges = [
+    { habit_id: 101, theme: "read", material: "bronze", state: "active", tier_label: "Bronze", unit: "days", current_value: 7 },
+    { habit_id: 102, theme: "run", material: "silver", state: "active", tier_label: "Silver", unit: "days", current_value: 14 },
+    { habit_id: 103, theme: "sleep", material: "gold", state: "active", tier_label: "Gold", unit: "days", current_value: 30 },
+    { habit_id: 104, theme: "hygiene", material: "platinum", state: "active", tier_label: "Platinum", unit: "days", current_value: 60 },
+    { habit_id: 105, theme: "orbit", material: "obsidian", state: "active", tier_label: "Obsidian", unit: "days", current_value: 90 },
+    { habit_id: 106, theme: "read", material: "diamond", state: "active", tier_label: "Diamond", unit: "days", current_value: 180 },
+  ];
+
+  const headline = "On fire — keep the orbit spinning";
+  const res = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: makeSummary({
+      habits: makeHabits(14),
+      visual_state: { status: "thriving", missed_days: 0, completion_ratio_today: 0.7, headline },
+      featured_badges: badges,
+    }),
+  }).run();
+
+  const texts = collectTexts(res.widget);
+  assert.ok(texts.includes(headline), "Large widget must render visual_state.headline");
+  assert.ok(texts.includes("Habit 12"), "Large widget must include 12th habit");
+  assert.equal(texts.includes("Habit 13"), false, "Large widget must cap at 12 habits");
+  assert.equal(texts.includes("Habit 14"), false, "Large widget must cap at 12 habits");
+
+  const medalImages = collectImages(res.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
+  );
+  assert.equal(medalImages.length, 4, "Medal Shelf footer must cap at 4 medals");
+});
+
+await runTest("Small single-habit widget matches by exact ID and case-insensitive name, with orbit fallback", async () => {
+  // Match by exact ID
+  const byId = await makeHarness({
+    widgetFamily: "small",
+    widgetParameter: "102",
+    responseSummary: makeSummary(),
+  }).run();
+
+  const idTexts = collectTexts(byId.widget);
+  assert.ok(idTexts.includes("Morning Run"), "Small widget must match habit by exact ID");
+  const idMedals = collectImages(byId.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 28 && img.imageSize.height === 28
+  );
+  assert.equal(idMedals.length, 1, "Small widget must draw 28x28 top-right medal");
+  const platinumRim = idMedals[0].image.ctx.fills.some(
+    (f) => f.color && f.color.hex.toLowerCase() === "#e2e8f0"
+  );
+  assert.equal(platinumRim, true, "Matched platinum badge must draw platinum rim");
+
+  // Match by case-insensitive name
+  const byName = await makeHarness({
+    widgetFamily: "small",
+    widgetParameter: "  mOrNiNg rUn  ",
+    responseSummary: makeSummary(),
+  }).run();
+  assert.ok(collectTexts(byName.widget).includes("Morning Run"), "Small widget must match habit by case-insensitive name");
+
+  // Fallback orbit medal when habit is not in featured_badges
+  const fallback = await makeHarness({
+    widgetFamily: "small",
+    widgetParameter: "105",
+    responseSummary: makeSummary(),
+  }).run();
+  assert.ok(collectTexts(fallback.widget).includes("Habit 5"), "Fallback habit must render");
+  const fbMedals = collectImages(fallback.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 28 && img.imageSize.height === 28
+  );
+  assert.equal(fbMedals.length, 1, "Fallback single-habit widget must still draw 28x28 medal");
+  const fbCtx = fbMedals[0].image.ctx;
+  const usesFallbackRim = fbCtx.fills.some((f) => f.color && f.color.hex.toLowerCase() === "#475569");
+  const usesOrbitRing = fbCtx.strokes.some(
+    (s) => s.kind === "path" && s.path && s.path.ops.some((o) => o.op === "quad")
+  );
+  assert.equal(usesFallbackRim, true, "Fallback medal must use fallback rim material");
+  assert.equal(usesOrbitRing, true, "Fallback medal must draw orbit emblem quad curves");
+});
+
+await runTest("All 5 medal themes and badge states render cleanly with expected overlays and labels", async () => {
+  const badges = [
+    { habit_id: 101, theme: "read", material: "gold", state: "active", tier_label: "Gold", unit: "days", current_value: 30 },
+    { habit_id: 102, theme: "run", material: "silver", state: "cracked", comeback_progress: 2, tier_label: "Silver", unit: "days", current_value: 14 },
+    { habit_id: 103, theme: "sleep", material: "bronze", state: "lost", comeback_progress: 2, tier_label: "Bronze", unit: "days", current_value: 0 },
+    { habit_id: 104, theme: "hygiene", material: "copper", state: "active", is_rest_today: true, tier_label: "Copper", unit: "days", current_value: 10 },
+  ];
+
+  const res = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: makeSummary({ featured_badges: badges }),
+  }).run();
+
+  const texts = collectTexts(res.widget);
+  assert.ok(texts.includes("2/3"), "cracked comeback_progress: 2 must render '2/3'");
+  assert.ok(texts.includes("Lost 2/3"), "lost comeback_progress: 2 must render 'Lost 2/3'");
+  assert.ok(texts.includes("Rest"), "is_rest_today: true must render 'Rest'");
+
+  const medalImages = collectImages(res.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 24 && img.imageSize.height === 24
+  );
+  assert.equal(medalImages.length, 4);
+
+  // Cracked medal (index 1) has rose crack stroke #fb7185
+  const crackedHasOverlay = medalImages[1].image.ctx.strokes.some(
+    (s) => s.color && s.color.hex.toLowerCase() === "#fb7185"
+  );
+  assert.equal(crackedHasOverlay, true, "cracked medal must draw #fb7185 crack overlay");
+
+  // Lost medal (index 2) has both #64748b and #f43f5e crack strokes
+  const lostColors = new Set(
+    medalImages[2].image.ctx.strokes.filter((s) => s.color).map((s) => s.color.hex.toLowerCase())
+  );
+  assert.equal(lostColors.has("#64748b"), true, "lost medal must draw #64748b crack stroke");
+  assert.equal(lostColors.has("#f43f5e"), true, "lost medal must draw #f43f5e crack stroke");
+
+  // Also render orbit theme explicitly via small widget fallback
+  const orbitRes = await makeHarness({
+    widgetFamily: "small",
+    widgetParameter: "106",
+    responseSummary: makeSummary({ featured_badges: badges }),
+  }).run();
+  assert.equal(orbitRes.consoleErrors.length, 0);
+  const orbitMedals = collectImages(orbitRes.widget).filter(
+    (img) => img.imageSize && img.imageSize.width === 28 && img.imageSize.height === 28
+  );
+  assert.equal(orbitMedals.length, 1, "orbit theme medal must draw cleanly");
+});
+
+await runTest("Legacy cached payload missing visual_state and featured_badges renders on Large and Small", async () => {
+  const legacy = {
+    savedAt: Date.now() - 60_000,
+    summary: {
+      date: "2026-12-25",
+      today_completed: 2,
+      today_total: 4,
+      today_pct: 50,
+      top_streak: 7,
+      top_streak_unit: "d",
+      top_streak_habit: "Morning Run",
+      habits: makeHabits(4),
+    },
+  };
+
+  for (const cfg of [
+    { widgetFamily: "large", widgetParameter: "" },
+    { widgetFamily: "small", widgetParameter: "" },
+    { widgetFamily: "small", widgetParameter: "102" },
+  ]) {
+    const res = await makeHarness({
+      widgetFamily: cfg.widgetFamily,
+      widgetParameter: cfg.widgetParameter,
+      fetchError: new Error("Network offline"),
+      cachedPayload: legacy,
+    }).run();
+
+    assert.equal(res.completed, true, `legacy ${cfg.widgetFamily} (${cfg.widgetParameter}) must complete`);
+    assert.ok(res.widget.backgroundImage, `legacy ${cfg.widgetFamily} must assign backgroundImage`);
+    const texts = collectTexts(res.widget);
+    assert.ok(
+      texts.some((t) => t.startsWith("Cached · ") || t.startsWith("C ")),
+      `legacy ${cfg.widgetFamily} must display cached timestamp`
+    );
+  }
+});
+
+console.log(`ALL ${passed} SCRIPTABLE WIDGET TESTS PASSED`);

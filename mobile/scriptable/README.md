@@ -24,10 +24,31 @@ A lightweight, read-only iOS Home Screen widget for **Habit Orbit** built for **
 
 ## Features & Cache Behavior
 
-- **Generic `display_badge` & `top_streak_unit`:** Works across all 8 habit types (`p. 41–60`, `3/4 wk`, `L7–8`, `5/8`, `2/3`, `12d`, `4/5`) while keeping `WidgetHabitItem` locked at 13 top-level keys. Footer streak displays `d` or `w` using `top_streak_unit`.
+- **Dynamic `DrawContext` Visual-State Themes:** Every widget size renders a pure `DrawContext` background (zero `LinearGradient`, zero external images) driven by `visual_state.status` from `GET /api/widget/summary`:
+  - `thriving` — Deep `--orbit-*` dark bands with subtle emerald/cyan/indigo ambient glow and orbital arcs.
+  - `at_risk` — Deep dark backdrop with muted amber edge glow and subtle warning rim.
+  - `cracking` — Desaturated slate backdrop with crisp hairline diagonal fracture lines in the corners.
+  - `broken` — Darker charcoal backdrop with heavier multi-branch corner cracks, dimmed border, and muted repair tint.
+  - `shielded` — Cool-blue frosted border tint (Rest Day active) with a drawn shield accent and **zero cracks**.
+- **Themed Vector Medals (`drawMedalImage`):** Renders crisp circular metallic rings for all 8 tier materials (`Iron`, `Bronze`, `Copper`, `Silver`, `Gold`, `Platinum`, `Obsidian`, `Diamond`, plus greyed slate for unearned/`lost`), with decay overlays (`active`, `cracked` hairline diagonal crack, `lost` dimmed cross-crack) and 5 minimal vector emblems:
+  - `read` — Open book silhouette
+  - `run` — Forward stride/lightning chevron
+  - `sleep` — Crescent moon + star dot
+  - `hygiene` — Water droplet silhouette
+  - `orbit` — Planet core + orbital ring (default fallback)
+- **Large Widget Headline & Medal Shelf:** Displays a compact `visual_state.headline` pill beneath the header and a slim **Medal Shelf footer** showing up to **4 `featured_badges`** with tier/state labels (`Spark 3d`, `Lost`, `2/3`, `Rest`, or next threshold).
+- **Small Single-Habit Medal:** When `Parameter` matches a habit (by ID or case-insensitive name), the matching medal from `featured_badges` (or an `orbit` fallback ring) renders in the top-right corner.
+- **Generic `display_badge` & `top_streak_unit`:** Works across all 8 habit types (`p. 41–60`, `3/4 wk`, `L7–8`, `5/8`, `2/3`, `12d`, `4/5`, `Rest`) while keeping `WidgetHabitItem` locked at 13 top-level keys. Footer streak displays `d` or `w` using `top_streak_unit`.
 - **Fast read-only dashboard:** Tapping anywhere on the widget opens Orbit at `BASE_URL` for instant check-ins (`OPEN_URL_ON_TAP = false` inside individual rows).
-- **Local snapshot cache:** On every successful fetch, the script saves `orbit-widget-cache.json` via `FileManager.local()`. If a request fails or times out (for example, while Tailscale is reconnecting), it renders the last snapshot with an amber **`Cached · HH:MM`** footer (`C HH:MM` on Small). The **`OFFLINE`** screen appears only when no cache exists.
+- **Local snapshot cache & legacy safety:** On every successful fetch, the script saves `orbit-widget-cache.json` via `FileManager.local()`. If a request fails or times out (for example, while Tailscale is reconnecting), it renders the last snapshot with an amber **`Cached · HH:MM`** footer (`C HH:MM` on Small). Missing or `null` `visual_state` / `featured_badges` fields in legacy caches fall back safely without throwing. The **`OFFLINE`** screen appears only when no cache exists.
 - **Background refresh throttling:** Requests `refreshAfterDate` every 5 minutes and bypasses HTTP caches, showing **`Updated HH:MM`** (`HH:MM` on Small) when live.
+
+## Updating / Refreshing in Scriptable (iPhone 12)
+
+1. Open **Scriptable** → tap the **`...`** menu on **Orbit Habits** to open the editor.
+2. Select all → paste the latest [`habit-widget.js`](./habit-widget.js) (double-check your `BASE_URL` line at the top).
+3. Tap **▶ Play** once inside Scriptable to preview the updated theme & Medal Shelf, then tap **Done**.
+4. iOS refreshes placed Home Screen widgets automatically on the next 5-minute window, or immediately via the **Shortcuts** silent refresh automation below.
 
 ## Avoiding Tab Sprawl (Standalone Safari PWA)
 

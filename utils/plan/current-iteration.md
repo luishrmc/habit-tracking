@@ -1,202 +1,177 @@
-# Current Iteration Contract — M11.1 (I31)
+# Current Iteration Contract — M11.2 (I32): Dynamic `DrawContext` Scriptable Widget Themes, Cracks & Themed Medals
 
-- **iteration_id**: `iter-2026-12-26-31`
-- **Milestone**: M11.1 (I31) — Dynamic Orbit Integrity, Automaticity Badge Engine & Web Trophy Case
-- **Cache-Buster Token**: `?v=i31` (replaces `?v=i30` uniformly across `frontend/index.html`, every local ES module import in `frontend/js/**/*.js`, and `tests/test_frontend_interactions.mjs`)
-- **Base State**: `M10.3` (`iter-2026-12-26-30`, `?v=i30`) with `I28.1` board polish preserved.
-
-## Hard Constraints (Zero Tolerance)
-
-1. **Zero `backend/database.py` changes / zero `DROP TABLE` / zero schema migrations.** The badge engine is 100% pure and computed on read from existing `habits`, `completions`, and `habit_log_meta` rows.
-2. **Zero M10.2 leakage.** Do not introduce `fetchReview`, `#reviewCard`, `/api/review`, `renderReviewCard`, `set-review-period`, `yRating`, `ReviewResponse`, `CompletedReviewItem`, or `DailyRatingPoint`.
-3. **Strict `WidgetHabitItem` 13-key lock.** Every item in `GET /api/widget/summary` `habits[]` MUST contain **exactly** these 13 top-level keys: `id`, `name`, `emoji`, `color`, `habit_type`, `completed_today`, `current_streak`, `streak_unit`, `display_badge`, `book_range_label`, `pages_read`, `total_pages`, `is_finished`. Only add optional top-level `visual_state` and `featured_badges` (max 4) on `WidgetSummaryResponse`.
-4. **Do NOT edit `mobile/scriptable/habit-widget.js`** in this iteration.
-5. **Leave the 9 unstaged `Gemini 4 Hydrogen -> Helium` harness files untouched.**
-6. **Preserve I28.1 Weekly Check-in Board polish.** Zero badge/medal clutter inside `#habitMatrixBody` rows or `#habitMobileCards` cards.
-7. **Local YYYY-MM-DD dates only.** Reject future dates where applicable; reuse `parse_local_date` / `resolve_reference_date` / `get_week_dates`.
+- **Iteration ID**: `iter-2026-12-26-32`
+- **Milestone**: `M11.2 (I32)`
+- **Role Sequence**: `planner-architect` → `ui-design-architect` (or widget implementer) → `independent-critic-verifier`
+- **Primary Goal**: Upgrade `mobile/scriptable/habit-widget.js` to render dynamic `DrawContext` visual-state backgrounds, themed vector medals (`drawMedalImage`), a Large widget headline pill + Medal Shelf footer, and a Small single-habit top-right medal—consuming the live `GET /api/widget/summary` fields from M11.1 (`I31`) with full offline/legacy payload safety.
 
 ---
 
-## 1. Backend — `backend/badges.py` (New, Pure, Zero DB Writes)
+## 1. Scope & Non-Negotiable Exclusions
 
-Create `backend/badges.py` with pure dataclasses/functions and no SQLite or FastAPI imports.
+### Allowed Writes
+- `mobile/scriptable/habit-widget.js`
+- `mobile/scriptable/README.md`
+- `tests/test_scriptable_widget.mjs` *(new lightweight Node mock test)*
+- `utils/plan/STATUS.md`, `utils/plan/milestones.md`, `utils/memory/INDEX.md` *(docs sync at end of iteration)*
+- `utils/memory/iteration-state.json` *(pipeline checkpoints)*
 
-### 1.1 8-Tier Automaticity Ladder
-
-Ordered ascending by threshold (`TIER_LADDER`):
-
-| # | `tier_id` | `material` | `label` | `threshold` |
-|---|---|---|---|---|
-| 1 | `spark` | `Iron` | `Spark` | `3` |
-| 2 | `seed` | `Bronze` | `Seed` | `7` |
-| 3 | `momentum` | `Copper` | `Momentum` | `21` |
-| 4 | `groove` | `Silver` | `Groove` | `42` |
-| 5 | `automatic` | `Gold` | `Automatic` | `66` |
-| 6 | `cemented` | `Platinum` | `Cemented` | `106` |
-| 7 | `anchored` | `Obsidian` | `Anchored` | `180` |
-| 8 | `permanent` | `Diamond` | `Permanent` | `254` |
-
-### 1.2 Theme Mapping
-
-`infer_badge_theme(name: str, emoji: str, habit_type: str) -> Literal["read", "run", "sleep", "hygiene", "orbit"]`
-
-Case-insensitive keyword + emoji matching in priority order (deterministic):
-- `"read"`: `habit_type == "book"`, or keywords (`read`, `book`, `page`, `study`, `learn`, `journal`, `write`), or emojis (`📚`, `📖`, `📕`, `✍️`, `📝`)
-- `"run"`: keywords (`run`, `jog`, `walk`, `gym`, `workout`, `lift`, `exercise`, `stretch`, `yoga`, `bike`, `cycle`, `swim`, `pushup`, `cardio`, `fitness`), or emojis (`🏃`, `🏋️`, `🚴`, `🏊`, `🧘`, `💪`, `🚶`)
-- `"sleep"`: keywords (`sleep`, `bed`, `nap`, `rest`, `wind down`, `lights out`, `wake`), or emojis (`😴`, `🛏️`, `🌙`, `⏰`)
-- `"hygiene"`: keywords (`floss`, `brush`, `teeth`, `tooth`, `shower`, `skincare`, `face`, `hygiene`, `water`, `hydrate`, `vitamin`, `meds`), or emojis (`🪥`, `🦷`, `🚿`, `🧴`, `💧`, `💊`)
-- `"orbit"`: fallback default for everything else.
-
-### 1.3 Progress Counting, 3-Stage Decay & Comeback Loop
-
-For each active habit as of `ref_date` (all dates `<= ref_date`):
-- **Rest-day neutrality (M10.3)**: Dates in `rest_dates` never count as missed days, never increment progress, and never trigger `cracked` or `lost` decay.
-- **Progress count**:
-  - For `scheduled`: count unique scheduled completions (`len({d for d in completed_dates if d <= ref_date})`).
-  - For `positive`, `book`, `milestone`, `counter`, `checklist`, `rating`: consecutive non-rest completion days (`calculate_streaks(completed_dates, ref_date, rest_dates)` -> `current` / `best`).
-  - For `clean_streak`: consecutive clean non-rest days (`calculate_clean_streaks(start_date, slip_dates, ref_date, rest_dates)` -> `current` / `best`).
-- **Best & Current Tier**:
-  - `best_tier`: highest tier whose `threshold <= best_progress` (or `None` if `< 3`).
-  - `current_tier`: highest tier whose `threshold <= active_progress` (or `None` if `< 3`).
-  - `next_tier` / `next_threshold` / `progress_pct`: next unearned tier above `active_progress` (for `permanent`, `next_tier = None`, `next_threshold = 254`, `progress_pct = 100`).
-- **3-Stage Decay (`state`)**:
-  - Compute `missed_days`: count of consecutive non-rest missed days looking backward from `ref_date` (excluding future dates; for `clean_streak`, count consecutive slip days ending at `ref_date` excluding rest days; for `scheduled`, count consecutive missed non-rest days only when not yet met for the week and past last completion, or `0` when current week target is already met).
-  - If `rest_dates` covers `ref_date`, today is shielded (does not increment `missed_days`).
-  - `state`:
-    - `"active"`: `missed_days == 0`
-    - `"cracked"`: `1 <= missed_days <= 2`
-    - `"lost"`: `missed_days >= 3`
-- **Comeback Loop (`comeback_progress`: `0..3`)**:
-  - `best_tier` is **always preserved** even when `state` is `"cracked"` or `"lost"`.
-  - When a habit previously had `best_tier` earned and experienced a break (`missed_days > 0` previously) and is rebuilding, `comeback_progress = min(3, current_recovery_streak)` where `0..3` tracks consecutive non-rest completions since the break (`3` completes the comeback and restores `"active"`). When fully active with no pending comeback, `comeback_progress = 0`.
-
-### 1.4 Top-Level `visual_state`
-
-`compute_visual_state(habits_eval, today_completed: int, today_total: int, rested_today_count: int) -> VisualState`:
-- `completion_ratio_today`: `round(today_completed / today_total, 4)` if `today_total > 0` else `1.0` if `rested_today_count > 0` else `0.0`.
-- `missed_days`: max `missed_days` across active non-rested habits (or `0` if none).
-- `status` (`Literal["thriving", "at_risk", "cracking", "broken", "shielded"]`):
-  - `"shielded"`: `today_total == 0 and rested_today_count > 0` (all active habits rested today).
-  - `"broken"`: `missed_days >= 3`.
-  - `"cracking"`: `1 <= missed_days <= 2`.
-  - `"at_risk"`: `missed_days == 0` and `today_total > 0` and `today_completed < today_total`.
-  - `"thriving"`: `missed_days == 0` and (`today_total == 0` or `today_completed >= today_total`).
-- `headline`: concise human-readable status string (e.g. `"All systems in orbit"`, `"Shielded — rest day active"`, `"2 habits remaining today"`, `"Orbit cracking — 1–2 missed days"`, `"Orbit broken — 3+ missed days"`).
+### Zero-Edit Boundaries
+- **DO NOT** edit `backend/` (already ships `visual_state` and `featured_badges` in `GET /api/widget/summary`).
+- **DO NOT** edit `frontend/` (no `?v=` bump needed; Web Trophy Case shipped in I31).
+- **DO NOT** edit `tests/test_frontend_interactions.mjs`.
+- **DO NOT** edit the 9 unstaged `Gemini 4 Hydrogen → Helium` harness files (`GEMINI.md`, `.agents/*`).
+- Keep `mobile/scriptable/habit-widget.js` strictly **Scriptable 1.8+ / JavaScriptCore** compatible: no `fetch()`, no DOM (`window`/`document`), no `toISOString()`, no external dependencies, single top-level `const BASE_URL = ...;`.
+- Preserve `OPEN_URL_ON_TAP = false`, `orbit-widget-cache.json` offline snapshot behavior, and `refreshAfterDate` 5-minute throttling.
 
 ---
 
-## 2. Backend — `backend/models.py` & `backend/main.py`
+## 2. Exact API Contract Consumed (`backend/models.py`)
 
-### 2.1 Pydantic Schemas in `backend/models.py`
-Add (zero changes to existing `WidgetHabitItem` fields — keep strictly 13 keys):
-- `BadgeState = Literal["active", "cracked", "lost"]`
-- `BadgeTheme = Literal["read", "run", "sleep", "hygiene", "orbit"]`
-- `OrbitVisualStatus = Literal["thriving", "at_risk", "cracking", "broken", "shielded"]`
-- `VisualState`: `status: OrbitVisualStatus`, `missed_days: int`, `completion_ratio_today: float`, `headline: str`
-- `BadgeItem`:
-  - `habit_id: int`
-  - `name: str`
-  - `emoji: str`
-  - `color: str`
-  - `habit_type: HabitType`
-  - `theme: BadgeTheme`
-  - `tier_id: str | None = None`
-  - `material: str | None = None`
-  - `tier_label: str | None = None`
-  - `best_tier_id: str | None = None`
-  - `best_material: str | None = None`
-  - `best_tier_label: str | None = None`
-  - `next_tier_id: str | None = None`
-  - `next_tier_label: str | None = None`
-  - `current_value: int`
-  - `best_value: int`
-  - `next_threshold: int | None = None`
-  - `progress_pct: int`
-  - `unit: Literal["days", "completions"]`
-  - `state: BadgeState`
-  - `missed_days: int`
-  - `comeback_progress: int = Field(default=0, ge=0, le=3)`
-  - `is_rest_today: bool = False`
-- `BadgesSummaryResponse`: `total_habits: int`, `earned_count: int`, `active_count: int`, `cracked_count: int`, `lost_count: int`, `highest_tier_id: str | None = None`, `highest_material: str | None = None`, `highest_tier_label: str | None = None`
-- `BadgesResponse`: `date: str`, `visual_state: VisualState`, `summary: BadgesSummaryResponse`, `badges: list[BadgeItem]`
-- Update `WidgetSummaryResponse` ONLY with two optional top-level fields:
-  - `visual_state: VisualState | None = None`
-  - `featured_badges: list[BadgeItem] = Field(default_factory=list)` (capped at 4)
+Consume **exact** field names from `WidgetSummaryResponse` (`GET /api/widget/summary`):
 
-### 2.2 Routes in `backend/main.py`
-- Add shared helper `_evaluate_badges(conn, ref_date)` reusing `_fetch_habits_with_logs`, `_fetch_slip_meta_by_habit`, and `_fetch_rest_dates_by_habit`.
-- Add `GET /api/badges` (`today: str | None = Query(default=None)`):
-  - Returns `BadgesResponse`.
-  - Sets headers: `Cache-Control: no-store, no-cache, must-revalidate`, `Pragma: no-cache`, `Expires: 0`.
-- Update `GET /api/widget/summary`:
-  - Populate top-level `visual_state` and `featured_badges` (top 4 sorted by highest tier threshold desc, earned first, `current_value` desc, `habit_id` asc).
-  - Keep `WidgetHabitItem` instantiation strictly at its existing 13 keys.
-  - Keep `Cache-Control: no-store, no-cache, must-revalidate` header.
+### `visual_state` (`VisualState | null`)
+- `status`: `"thriving" | "at_risk" | "cracking" | "broken" | "shielded"`
+- `missed_days`: `number` (int)
+- `completion_ratio_today`: `number` (float)
+- `headline`: `string`
+
+### `featured_badges` (`BadgeItem[]`, defaults to `[]`)
+Exact `BadgeItem` fields used by the widget:
+- `habit_id`: `number`
+- `name`: `string`
+- `theme`: `"read" | "run" | "sleep" | "hygiene" | "orbit"`
+- `tier_id`: `string | null`
+- `material`: `"Iron" | "Bronze" | "Copper" | "Silver" | "Gold" | "Platinum" | "Obsidian" | "Diamond" | null`
+- `tier_label`: `string | null`
+- `state`: `"active" | "cracked" | "lost"`
+- `current_value`: `number`
+- `next_threshold`: `number | null`
+- `unit`: `"days" | "completions"`
+- `comeback_progress`: `number` (`0..3`)
+- `is_rest_today`: `boolean`
+
+*(Additional fields on `BadgeItem` like `emoji`, `color`, `habit_type`, `best_tier_id`, `best_material`, `best_tier_label`, `next_tier_id`, `next_tier_label`, `best_value`, `progress_pct`, `missed_days` may be present on live payloads and must be tolerated without error.)*
 
 ---
 
-## 3. Frontend — Web Trophy Case & `?v=i31`
+## 3. `DrawContext` Background Spec (`drawWidgetBackground(status, width, height)`)
 
-### 3.1 `frontend/index.html`
-- Add compact **Badges** button in the top `<header>` action bar (`id="openBadgesBtn"`, `data-action="open-badges"`, Lucide `award` icon + `<span class="hidden sm:inline">Badges</span>`). Zero changes inside `#habitMatrixBody` or `#habitMobileCards`.
-- Add `#badgesModal` matching the `#habitActionModal` / `#archivedModal` `100dvh` scrollable modal pattern:
-  - `id="badgesModal"`, `class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm overflow-hidden"`
-  - Inner panel with `max-h-[calc(100dvh-1.5rem)] sm:max-h-[85vh] flex flex-col overflow-hidden`
-  - Header with title `Orbit Trophy Case`, subtitle, close button (`data-action="close-badges"`)
-  - Scrollable body containing `#badgesVisualState`, `#badgesSummaryBar`, and `#badgesList`
-  - Footer with `Close` button (`data-action="close-badges"`)
-- Bump local refs to `?v=i31`: `styles.css?v=i31` and `js/main.js?v=i31`.
+Use **only** core `DrawContext` primitives (`size`, `opaque`, `respectScreenScale`, `setFillColor`, `fillRect`, `fillEllipse`, `addPath`, `strokePath`, `fillPath`, `setStrokeColor`, `setLineWidth`, `getImage`) with `Path`, `Color`, `Point`, `Size`, `Rect`. **Do NOT use `LinearGradient`** or DOM canvas APIs so rendering is 100% deterministic in both Scriptable 1.8+ and lightweight Node mocks.
 
-### 3.2 `frontend/js/api.js`
-- Export `fetchBadges(today)`: `return apiFetch(\`/api/badges?today=${encodeURIComponent(today)}\`);`
+Recommended logical sizes:
+- Small: `320 x 320`
+- Medium: `680 x 320`
+- Large: `680 x 720`
+*(Or pass `w.backgroundImage = drawWidgetBackground(status, width, height)` in addition to setting `w.backgroundColor = THEME.bg` as fallback.)*
 
-### 3.3 `frontend/js/ui/badges_modal.js` (New ES Module)
-- Import `{ escapeHtml } from './toast.js?v=i31'` (1 local import — keeps module pure & lightweight).
-- Export `renderBadgesModal(data)`, `openBadgesModal()`, `closeBadgesModal()`.
-- Renders:
-  - `visual_state` banner (status pill for `thriving | at_risk | cracking | broken | shielded`, `headline`, today ratio %, missed days cue).
-  - Compact summary counts (Earned, Active, Cracked, Lost, Highest Tier).
-  - Per-habit medal cards showing theme badge, material/tier label, best tier preserved badge, progress bar to `next_threshold` (`progress_pct%`), decay state pill (`active | cracked | lost`), and comeback progress (`comeback_progress/3`) when applicable.
-- Strictly uses `--orbit-*` tokens for card/pill/banner surfaces and borders (no raw browser defaults).
+| `visual_state.status` | Base Fill | Ambient Glow / Motifs (`fillEllipse` / bands) | Line / Crack Geometry (`Path` + `strokePath`) |
+|---|---|---|---|
+| `thriving` | `#0b1220` | Deep indigo/emerald dual-corner soft orbital glows (`#10b981` low alpha + `#6366f1` low alpha) | Crisp faint orbital arc/ring in `#34d399` / `#6366f1` |
+| `at_risk` | `#12131f` | Subtle warm amber horizon wash / glow (`#f59e0b` low alpha) | Thin dashed/subtle warning rim line near bottom or corner arc in `#f59e0b` |
+| `cracking` | `#16121b` | Muted amber-rose stress glow (`#f43f5e` / `#f59e0b` very low alpha) | 2–3 branching fracture `Path` segments from upper/right edge toward center (`#fb7185` / `#f59e0b`, `setLineWidth(1.5..2)`) |
+| `broken` | `#111319` | Desaturated cold slate/rose vignette (`#334155` + muted `#9f1239`) | Deeper multi-segment shattered crack network across corners (`#64748b` / `#f43f5e`, `setLineWidth(2)`) |
+| `shielded` | `#0c1722` | Calm cyan/sky protective aura (`#38bdf8` low alpha + `#6366f1` low alpha) | Concentric shield/protective ring arc in `#38bdf8` |
 
-### 3.4 `frontend/js/main.js`
-- Import `fetchBadges` from `./api.js?v=i31`.
-- Import `{ closeBadgesModal, openBadgesModal, renderBadgesModal } from './ui/badges_modal.js?v=i31'`.
-- Wire `open-badges` (opens modal + fetches `fetchBadges(todayKey)` + calls `renderBadgesModal(data)`), `close-badges`, Escape key, backdrop click, and include `'badgesModal'` in `syncBodyScrollLock()`.
-- Bump all existing 11 local ES module imports to `?v=i31` (total 12 imports in `main.js`).
-
-### 3.5 `frontend/styles.css`
-- Add `--orbit-*` trophy case classes: `.orbit-badge-card`, `.orbit-badge-state`, `.orbit-visual-banner`, `.orbit-badge-progress`, `.orbit-badge-progress-fill` using existing dark surface/border/accent variables.
-
-### 3.6 Uniform `?v=i31` Cache-Buster Inventory
-- `frontend/index.html`: **2** local refs (`styles.css?v=i31`, `js/main.js?v=i31`)
-- `frontend/js/**/*.js`: **13** JS files, **23** local ES module imports:
-  - `main.js`: **12** imports (existing 11 + `./ui/badges_modal.js?v=i31`)
-  - `ui/archived_modal.js`: **3** imports
-  - `ui/matrix.js`: **3** imports
-  - `ui/modal.js`: **4** imports
-  - `ui/badges_modal.js`: **1** import (`./toast.js?v=i31`)
+**Legacy / missing fallback:** If `visual_state` is missing, `null`, or has an unknown `status`, fall back safely to `"thriving"` (or a neutral clean `#0f172a` background with no cracks) without throwing.
 
 ---
 
-## 4. Verification & Tests
+## 4. `drawMedalImage(badge, size)` Spec
 
-### 4.1 `tests/test_badges.py` (New)
-- Test all 8 tiers of the Automaticity Ladder (`spark` 3, `seed` 7, `momentum` 21, `groove` 42, `automatic` 66, `cemented` 106, `anchored` 180, `permanent` 254).
-- Test theme inference (`read`, `run`, `sleep`, `hygiene`, `orbit` fallback).
-- Test `scheduled` habits counting scheduled completions.
-- Test 3-stage decay (`active`, `cracked` at 1–2 missed non-rest days, `lost` at 3+ missed non-rest days), `best_tier` preservation, and `comeback_progress` (`0..3`).
-- Test M10.3 `rest_day` neutrality (does not decay, `shielded` `visual_state` when all active habits are rested today).
-- Test `GET /api/badges` returns `200`, `Cache-Control: no-store`, valid `visual_state`, `summary`, and `badges`.
-- Test `GET /api/widget/summary` returns `Cache-Control: no-store`, top-level `visual_state` & `featured_badges` (<= 4), AND strictly locks every `habits[]` item to **13 keys**.
+Create a pure `DrawContext`-based medal renderer returning `ctx.getImage()` (`opaque = false`, `respectScreenScale = true`, square `Size(size, size)`):
 
-### 4.2 `tests/test_frontend_interactions.mjs`
-- Update `?v=i30` imports and Check #6 assertions to `?v=i31`.
-- Register `#openBadgesBtn`, `#badgesModal`, `#badgesVisualState`, `#badgesSummaryBar`, `#badgesList` mocks and mock `fetch('/api/badges?...')`.
-- Keep Checks #1–#11 passing (Check #9 dynamically validates **2** HTML refs + **23** local ES module imports across **13** JS files at `?v=i31`).
-- Add **Check #12**: clicking `open-badges` fetches `/api/badges`, opens `#badgesModal`, renders `visual_state` + medal tier/progress + comeback/decay pill, and `close-badges` hides `#badgesModal`. Confirm Weekly Check-in Board rows/cards contain zero badge-modal clutter.
-- Run gates:
-  - `.venv/bin/pytest -v`
-  - `node tests/test_frontend_interactions.mjs`
-  - `node --check` on changed JS modules + `mobile/scriptable/habit-widget.js`
-  - `python3 .agents/hooks/design_audit_gate.py`
+### 8 Tier Materials (+ Unearned / Lost Greyed Slate Fallback)
+Match `badge.material` case-insensitively (with fallback to greyed slate `#475569` / `#334155` when `material` is `null`/empty/unknown or when `badge.state === "lost"`):
+
+| Material | Outer Rim | Inner Face | Highlight / Accent |
+|---|---|---|---|
+| `Iron` | `#64748b` | `#334155` | `#94a3b8` |
+| `Bronze` | `#b45309` | `#78350f` | `#d97706` |
+| `Copper` | `#c2410c` | `#7c2d12` | `#fb923c` |
+| `Silver` | `#cbd5e1` | `#64748b` | `#f8fafc` |
+| `Gold` | `#eab308` | `#a16207` | `#fef08a` |
+| `Platinum` | `#e2e8f0` | `#94a3b8` | `#f1f5f9` |
+| `Obsidian` | `#6366f1` | `#1e1b4b` | `#a5b4fc` |
+| `Diamond` | `#38bdf8` | `#0369a1` | `#bae6fd` |
+| *Unearned / Lost fallback* | `#475569` | `#1e293b` | `#64748b` |
+
+### 5 Theme Vector Emblems (Drawn inside medal via `Path` / `Rect` / `fillEllipse` / `strokePath`)
+Match `String(badge.theme || "orbit").toLowerCase()`:
+- `read`: Open-book silhouette (two angled pages + center spine).
+- `run`: Forward lightning/motion chevron or running stride slash.
+- `sleep`: Crescent moon + tiny star dot.
+- `hygiene`: Water droplet / sparkle emblem.
+- `orbit`: Planet core circle + tilted orbital ring arc (default fallback for unknown themes).
+
+### Decay State Overlays (`badge.state`)
+- `"active"`: Full tier colors and crisp inner emblem.
+- `"cracked"`: Tier colors retained, plus a jagged **diagonal crack** `Path` drawn across the medal face (high-contrast dark `#0f172a` backing line + bright fracture highlight `#fb7185` or `#f8fafc`).
+- `"lost"`: Greyed/dimmed slate palette (`#475569` / `#1e293b`), muted emblem stroke, and fractured diagonal cross-crack overlay.
+
+---
+
+## 5. Layout Specs
+
+### Large 2-Column Widget (`isLarge`)
+1. **Header**: Keep `Orbit`, date, and `completed/total · pct%`. Add a compact **`visual_state.headline` pill/line** right below or beside the header (only shown when `visual_state && visual_state.headline` is non-empty, truncated cleanly so cards fit comfortably).
+2. **Progress bar + 2-column habit card grid**: Keep existing `addHabitGridCard` layout (up to 12 habits).
+3. **Slim Medal Shelf footer**: Above (or integrated cleanly with) the timestamp footer, render up to **4** `featured_badges` (`featuredBadges.slice(0, 4)`):
+   - Each shelf item shows `drawMedalImage(badge, 24)` (`imageSize = new Size(24, 24)`).
+   - Alongside/under the medal, show a tiny label with `tier_label || material || "—"` and subtle state hint (e.g., `cracked` in amber/rose, `lost` in muted slate, `comeback_progress > 0` as `comeback/3` if space allows, or `REST` if `badge.is_rest_today`).
+   - Omit the Medal Shelf gracefully when `featured_badges` is empty/missing.
+
+### Small Single-Habit Widget (`isSmall && targetHabit`)
+1. Apply the dynamic `DrawContext` background using `data.visual_state` status (or safe fallback).
+2. In `buildSingleHabitSmallWidget`, match the badge from `data.featured_badges` by `Number(badge.habit_id) === Number(habit.id)` (optional helper `findBadgeForHabit(featuredBadges, habit)`).
+3. If a matching badge exists, render `drawMedalImage(matchedBadge, 28)` in the **top-right** area of the header (alongside or replacing the compact corner next to the status pill without overflowing the Small widget).
+4. If no matching badge exists in `featured_badges`, still render cleanly with the dynamic background and no broken image.
+
+### Medium & Default Small List
+- Apply the dynamic `DrawContext` background so all widget sizes share a cohesive visual-state mood.
+- Keep existing compact row layout intact.
+
+---
+
+## 6. Offline Cache & Legacy Payload Safety
+
+- When `summary` is loaded from `orbit-widget-cache.json` or an older server payload where `visual_state` and/or `featured_badges` are `undefined` or `null`:
+  - `buildWidget` must **never throw**.
+  - Default `visual_state` safely to `null` (background uses neutral/thriving fallback; no headline pill rendered).
+  - Default `featured_badges` safely to `[]` (no Medal Shelf rendered; Small widget skips top-right medal cleanly).
+- Keep cache save/load (`saveCache` / `loadCache`) unchanged so cached snapshots preserve `visual_state` and `featured_badges` automatically when present.
+
+---
+
+## 7. Documentation & Testing Plan
+
+### `mobile/scriptable/README.md`
+- Document dynamic `DrawContext` visual-state backgrounds (`thriving`, `at_risk`, `cracking`, `broken`, `shielded`).
+- Document the Large widget Medal Shelf (up to 4 featured badges) and Small single-habit top-right medal.
+- Mention that offline caches and legacy payloads without `visual_state`/`featured_badges` remain safe.
+- Keep `BASE_URL` single-line Raspberry Pi migration instructions intact.
+
+### `tests/test_scriptable_widget.mjs`
+Create a lightweight Node mock test (using `vm` or sandboxed mock globals for Scriptable 1.8+: `Color`, `Size`, `Rect`, `Point`, `Path`, `DrawContext`, `Font`, `ListWidget`, `FileManager`, `Request`, `Script`, `config`, `args`, `console`) verifying:
+1. **All 5 `visual_state.status` values** (`thriving`, `at_risk`, `cracking`, `broken`, `shielded`) render in **Large** and **Small** (single-habit via `args.widgetParameter`) without errors and invoke `DrawContext` background drawing.
+2. **All 5 badge themes** (`read`, `run`, `sleep`, `hygiene`, `orbit`) and representative tiers across the 8 materials (`Iron`, `Bronze`, `Copper`, `Silver`, `Gold`, `Platinum`, `Obsidian`, `Diamond`).
+3. **All 3 badge states** (`active`, `cracked`, `lost`) — verify crack/fracture stroke paths are drawn for `cracked` and `lost`.
+4. **Medal Shelf cap** — passing >4 `featured_badges` renders at most 4 medals in the Large footer.
+5. **Small single-habit medal matching** — matches by `habit_id` and skips cleanly when no match exists.
+6. **Legacy payload safety** — omitting `visual_state` and `featured_badges` (and testing `null` values) renders both Large and Small without throwing.
+7. **Static guard** — assert `habit-widget.js` does not contain `fetch(`, `toISOString(`, `document.`, or `window.`.
+
+### Docs Sync
+After implementation & verification pass:
+- Update `utils/plan/STATUS.md`
+- Update `utils/plan/milestones.md`
+- Update `utils/memory/INDEX.md`
+
+---
+
+## 8. Acceptance Criteria (Verifier Gate)
+1. `node --check mobile/scriptable/habit-widget.js` exits `0`.
+2. `node tests/test_scriptable_widget.mjs` exits `0` with all assertions passing.
+3. `.venv/bin/pytest -v` still passes cleanly (no backend regressions).
+4. `git diff` confirms zero edits to `backend/`, `frontend/`, `tests/test_frontend_interactions.mjs`, and the 9 unstaged harness files.
+5. `mobile/scriptable/habit-widget.js` contains zero `LinearGradient`, `fetch(`, `toISOString(`, `window.`, or `document.` references.

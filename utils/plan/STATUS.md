@@ -1,9 +1,9 @@
 # Project Status (`habit-tracking`)
 
 ## Current Phase
-- **Active Milestone**: `M9 — One-Way Google Calendar Sync (Complete & Live on Tailscale HTTPS)`
-- **Last Completed**: `I27 (iter-2026-12-25-27) — M9.4: Fixed iOS Safari Reminder Time overflow (-webkit-appearance: none + max-width/min-width/overflow-hidden), removed All | Remaining toggle completely per user request, bumped ?v=i27 cache-buster`
+- **Active Milestone**: `M11 — Dynamic Orbit Integrity, Automaticity Badge Engine & Scriptable Medals (Complete & Live on Tailscale HTTPS)`
+- **Last Completed**: `I32 (iter-2026-12-26-32) — M11.2: Dynamic DrawContext Scriptable widget themes (thriving/at_risk/cracking/broken/shielded), 8-material / 5-theme circular medals, Large Medal Shelf footer, Small top-right medal, and offline legacy cache guards`
 
 ## Next Actions
-1. Force-refresh **Habit Orbit** on iPhone 12 (`https://g15.tail41ba90.ts.net:8000`) to pick up `?v=i27` and verify `Reminder Time` fits cleanly inside the Google Calendar card.
-2. Decide whether to commit the pending `Gemini 4 Hydrogen → Helium` harness rename (`GEMINI.md`, `.agents/`).
+1. Refresh **Habit Orbit** Scriptable widget on iPhone 12 and verify both Large 2-column (with Medal Shelf) and Small single-habit widgets on the Home Screen.
+2. Decide whether to push `main` to `origin` and whether to commit the pending `Gemini 4 Hydrogen → Helium` harness rename (`GEMINI.md`, `.agents/`).
