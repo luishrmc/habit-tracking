@@ -298,7 +298,8 @@ def reconcile_all_habits(
 
     for row in habit_rows:
         habit_id = int(row["id"])
-        wants_sync = bool(row.get("sync_to_calendar")) and bool(row.get("reminder_time"))
+        is_archived = bool(row.get("archived_at"))
+        wants_sync = (not is_archived) and bool(row.get("sync_to_calendar")) and bool(row.get("reminder_time"))
         existing_event_id = row.get("gcal_event_id")
 
         if wants_sync:

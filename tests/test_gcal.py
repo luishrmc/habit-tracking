@@ -351,6 +351,225 @@ def test_mocked_sync_lifecycle_create_update_disable_and_reconcile(
     assert gcal_sync.delete_habit_event("evt_missing") is True
 
 
+def test_archive_while_connected_deletes_event_and_clears_id(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Archiving a synced habit while connected deletes its remote event and clears gcal_event_id."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    token_path = tmp_path / "gcal_token.json"
+    token_path.write_text(json.dumps({"calendar_id": "cal_orbit"}), encoding="utf-8")
+    monkeypatch.setenv("GCAL_TOKEN_PATH", str(token_path))
+
+    fake_service = _FakeCalendarService()
+    monkeypatch.setattr(gcal_sync, "_build_service", lambda: (fake_service, "cal_orbit"))
+
+    created = client.post(
+        "/api/habits",
+        params={"today": "2026-12-25"},
+        json={
+            "name": "Morning Run",
+            "sync_to_calendar": True,
+            "reminder_time": "07:00",
+        },
+    )
+    assert created.status_code == 201
+    hid = created.json()["id"]
+    assert created.json()["gcal_event_id"] == "evt_1"
+    assert "evt_1" in fake_service.events_resource.events
+
+    archived = client.delete(f"/api/habits/{hid}")
+    assert archived.status_code == 200
+    assert archived.json() == {"archived": True, "id": hid}
+    assert "evt_1" not in fake_service.events_resource.events
+    assert any(
+        action == "delete" and payload["eventId"] == "evt_1"
+        for action, payload in fake_service.events_resource.calls
+    )
+
+    archived_list = client.get("/api/habits", params={"archived_only": True}).json()
+    matched = [h for h in archived_list if h["id"] == hid]
+    assert len(matched) == 1
+    assert matched[0]["gcal_event_id"] is None
+
+
+def test_permanent_delete_while_connected_deletes_event_and_row(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Permanent delete while connected calls remote delete best-effort and removes the habit row."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    token_path = tmp_path / "gcal_token.json"
+    token_path.write_text(json.dumps({"calendar_id": "cal_orbit"}), encoding="utf-8")
+    monkeypatch.setenv("GCAL_TOKEN_PATH", str(token_path))
+
+    fake_service = _FakeCalendarService()
+    monkeypatch.setattr(gcal_sync, "_build_service", lambda: (fake_service, "cal_orbit"))
+
+    created = client.post(
+        "/api/habits",
+        params={"today": "2026-12-25"},
+        json={
+            "name": "Evening Stretch",
+            "sync_to_calendar": True,
+            "reminder_time": "20:00",
+        },
+    )
+    assert created.status_code == 201
+    hid = created.json()["id"]
+    assert created.json()["gcal_event_id"] == "evt_1"
+    assert "evt_1" in fake_service.events_resource.events
+
+    deleted = client.delete(f"/api/habits/{hid}", params={"permanent": True})
+    assert deleted.status_code == 200
+    assert deleted.json() == {"deleted": True, "id": hid}
+    assert "evt_1" not in fake_service.events_resource.events
+    assert any(
+        action == "delete" and payload["eventId"] == "evt_1"
+        for action, payload in fake_service.events_resource.calls
+    )
+
+    all_habits = client.get("/api/habits", params={"include_archived": True}).json()
+    assert all(h["id"] != hid for h in all_habits)
+
+
+def test_unsync_while_disconnected_retains_gcal_event_id(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Disabling sync when delete_habit_event returns False retains gcal_event_id."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    token_path = tmp_path / "gcal_token.json"
+    token_path.write_text(json.dumps({"calendar_id": "cal_orbit"}), encoding="utf-8")
+    monkeypatch.setenv("GCAL_TOKEN_PATH", str(token_path))
+
+    fake_service = _FakeCalendarService()
+    monkeypatch.setattr(gcal_sync, "_build_service", lambda: (fake_service, "cal_orbit"))
+
+    created = client.post(
+        "/api/habits",
+        params={"today": "2026-12-25"},
+        json={
+            "name": "Journal",
+            "sync_to_calendar": True,
+            "reminder_time": "21:30",
+        },
+    )
+    assert created.status_code == 201
+    hid = created.json()["id"]
+    assert created.json()["gcal_event_id"] == "evt_1"
+
+    # Simulate disconnect so delete_habit_event returns False
+    monkeypatch.setattr(gcal_sync, "_build_service", lambda: None)
+
+    updated = client.patch(
+        f"/api/habits/{hid}",
+        params={"today": "2026-12-25"},
+        json={"sync_to_calendar": False},
+    )
+    assert updated.status_code == 200
+    assert updated.json()["sync_to_calendar"] is False
+    assert updated.json()["gcal_event_id"] == "evt_1"
+    assert "evt_1" in fake_service.events_resource.events
+
+
+def test_archive_while_disconnected_then_reconnect_sync_deletes_event(
+    client: TestClient,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Archiving while disconnected keeps gcal_event_id; reconnecting and syncing deletes it."""
+    monkeypatch.setenv("DATA_DIR", str(tmp_path))
+    token_path = tmp_path / "gcal_token.json"
+    token_path.write_text(json.dumps({"calendar_id": "cal_orbit"}), encoding="utf-8")
+    monkeypatch.setenv("GCAL_TOKEN_PATH", str(token_path))
+
+    fake_service = _FakeCalendarService()
+    monkeypatch.setattr(gcal_sync, "_build_service", lambda: (fake_service, "cal_orbit"))
+
+    created = client.post(
+        "/api/habits",
+        params={"today": "2026-12-25"},
+        json={
+            "name": "Meditate",
+            "sync_to_calendar": True,
+            "reminder_time": "06:45",
+        },
+    )
+    assert created.status_code == 201
+    hid = created.json()["id"]
+    assert created.json()["gcal_event_id"] == "evt_1"
+    assert "evt_1" in fake_service.events_resource.events
+
+    # Disconnect and archive -> gcal_event_id is preserved
+    monkeypatch.setattr(gcal_sync, "_build_service", lambda: None)
+    archived = client.delete(f"/api/habits/{hid}")
+    assert archived.status_code == 200
+    assert archived.json() == {"archived": True, "id": hid}
+
+    archived_before = client.get("/api/habits", params={"archived_only": True}).json()
+    matched_before = [h for h in archived_before if h["id"] == hid]
+    assert len(matched_before) == 1
+    assert matched_before[0]["gcal_event_id"] == "evt_1"
+    assert "evt_1" in fake_service.events_resource.events
+
+    # Reconnect and run manual sync -> deletes evt_1, clears id, never recreates
+    insert_count_before = sum(
+        1 for action, _ in fake_service.events_resource.calls if action == "insert"
+    )
+    monkeypatch.setattr(gcal_sync, "_build_service", lambda: (fake_service, "cal_orbit"))
+
+    sync_resp = client.post("/api/gcal/sync", params={"today": "2026-12-25"})
+    assert sync_resp.status_code == 200
+    assert sync_resp.json() == {
+        "created": 0,
+        "updated": 0,
+        "deleted": 1,
+        "errors": 0,
+        "last_error": None,
+    }
+    assert "evt_1" not in fake_service.events_resource.events
+    insert_count_after = sum(
+        1 for action, _ in fake_service.events_resource.calls if action == "insert"
+    )
+    assert insert_count_after == insert_count_before
+
+    archived_after = client.get("/api/habits", params={"archived_only": True}).json()
+    matched_after = [h for h in archived_after if h["id"] == hid]
+    assert len(matched_after) == 1
+    assert matched_after[0]["gcal_event_id"] is None
+
+
+@pytest.mark.parametrize("status_code", [404, 410])
+def test_delete_habit_event_404_and_410_idempotency(
+    monkeypatch: pytest.MonkeyPatch,
+    status_code: int,
+) -> None:
+    """delete_habit_event treats HTTP 404 and 410 as success and clears _last_error."""
+
+    class _StatusErrorEvents:
+        def delete(self, calendarId: str, eventId: str):
+            def _raise(_self):
+                raise _FakeHttpError(status_code, f"HTTP {status_code}")
+
+            return type("Req", (), {"execute": _raise})()
+
+    class _StatusErrorService:
+        def events(self) -> _StatusErrorEvents:
+            return _StatusErrorEvents()
+
+    monkeypatch.setattr(
+        gcal_sync, "_build_service", lambda: (_StatusErrorService(), "cal_orbit")
+    )
+    gcal_sync._set_last_error("stale error before delete")
+
+    assert gcal_sync.delete_habit_event("evt_missing") is True
+    assert gcal_sync.get_last_error() is None
+
+
 def test_widget_habit_item_locked_to_13_keys() -> None:
     """WidgetHabitItem must remain strictly locked at 13 top-level keys."""
     assert len(WidgetHabitItem.model_fields) == 13

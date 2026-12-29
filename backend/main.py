@@ -209,6 +209,7 @@ def _build_gcal_habit_row(row: sqlite3.Row) -> dict[str, object]:
         "name": str(row["name"]),
         "emoji": str(row["emoji"]),
         "habit_type": str(row["habit_type"]),
+        "archived_at": row["archived_at"],
         **cal_cfg,
     }
 
@@ -1051,8 +1052,8 @@ def update_habit(
         wants_sync = bool(new_cal_cfg["sync_to_calendar"]) and bool(new_cal_cfg["reminder_time"])
 
         if not wants_sync and old_event_id:
-            gcal_sync.delete_habit_event(str(old_event_id))
-            _set_habit_gcal_event_id(conn, habit_id, None)
+            if gcal_sync.delete_habit_event(str(old_event_id)):
+                _set_habit_gcal_event_id(conn, habit_id, None)
         elif wants_sync and (
             cal_updates
             or "name" in updates
@@ -1117,8 +1118,8 @@ def delete_or_archive_habit(
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Habit not found.")
 
     if old_event_id:
-        gcal_sync.delete_habit_event(str(old_event_id))
-        _set_habit_gcal_event_id(conn, habit_id, None)
+        if gcal_sync.delete_habit_event(str(old_event_id)):
+            _set_habit_gcal_event_id(conn, habit_id, None)
 
     now_iso = datetime.now().isoformat(timespec="seconds")
     conn.execute("UPDATE habits SET archived_at = ? WHERE id = ?", (now_iso, habit_id))
@@ -2992,7 +2993,7 @@ def trigger_gcal_sync(
 ) -> GCalSyncResponse:
     """Trigger manual one-way reconciliation across active habits."""
     _, ref_date = _parse_today_param(today)
-    all_habits, _ = _fetch_habits_with_logs(conn, category=None)
+    all_habits, _ = _fetch_habits_with_logs(conn, category=None, include_archived=True)
     habit_rows = [_build_gcal_habit_row(row) for row in all_habits]
     result = gcal_sync.reconcile_all_habits(habit_rows, reference_date=ref_date)
     updated_event_ids = result.get("updated_event_ids", {})

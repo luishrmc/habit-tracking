@@ -701,9 +701,7 @@ function drawMedalImage(badge, size, fallbackEmoji) {
   const isLost = state === "lost" && !isRest;
   const isCracked = state === "cracked" && !isRest;
   const bracket = resolveCrestBracket(badge);
-  const palette = isRest
-    ? resolveMedalPalette(badge)
-    : resolveMedalPalette(badge);
+  const palette = resolveMedalPalette(badge);
   const strokeUnit = Math.max(1, s / 44);
   const cx = s / 2;
   const cy = s * 0.51;

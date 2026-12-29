@@ -1,27 +1,22 @@
 {
-  "iteration_id": "iter-2026-12-26-37",
-  "goal": "Phase 2 — M12 (I34): Trophy Room & Persistent Medal Archive",
+  "iteration_id": "iter-2026-12-29-38",
+  "goal": "M12 Polish / Hygiene Pass (I35): Google Calendar Cleanup Audit + Widget Code Hygiene",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-26-37",
+      "iteration_id": "iter-2026-12-29-38",
       "status": "completed",
-      "summary": "Audited backend/database.py, backend/badges.py, backend/models.py, backend/main.py, frontend/index.html, frontend/js/ui/badges_modal.js, and frontend/js/main.js. Located 25 ?v=i31 references across 6 frontend files. Wrote scoped M12 (I34) contract to utils/plan/current-iteration.md covering medal_history schema, idempotent GET /api/badges sync with deterministic times_earned, export/import round-trip, 13-key WidgetHabitItem lock, 3-tab #badgesModal Trophy Room UI, ?v=i32 cache-buster bump, and Check #13."
+      "summary": "Audited backend/gcal_sync.py, backend/main.py (create/update/archive/delete/restore/gcal sync routes), tests/test_gcal.py, and mobile/scriptable/habit-widget.js:650-710. Found 2 real GCal cleanup gaps: (1) update_habit (un-sync) and delete_or_archive_habit (archive) unconditionally clear gcal_event_id even when delete_habit_event returns False (disconnected/error), risking orphaned remote events; (2) POST /api/gcal/sync excludes archived habits and reconcile_all_habits does not check archived_at, so lingering archived gcal_event_ids are never cleaned up. Confirmed hard delete and 404/410 handling are already sound. Confirmed redundant ternary in mobile/scriptable/habit-widget.js:703-705 (isRest ? resolveMedalPalette(badge) : resolveMedalPalette(badge)). Wrote scoped contract to utils/plan/current-iteration.md."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-26-37",
+      "iteration_id": "iter-2026-12-29-38",
       "status": "completed",
-      "summary": "Implemented M12 (I34) backend in backend/database.py (idempotent non-cascading medal_history table), backend/badges.py (comeback constants, tier_rank_for_id, tier_label_for_id, qualifying_tiers_for_badge, deterministic compute_tier_earned_cycles), backend/models.py (MedalHistoryItem, BadgesResponse.trophy_room, ImportBackupRequest.medal_history, ImportBackupResponse.medal_history_imported; WidgetHabitItem locked at 13 keys), and backend/main.py (idempotent _sync_medal_history, _fetch_trophy_room with LEFT JOIN habits archived check and Diamond->Iron->comeback sort, GET /api/badges integration, GET /api/export & atomic POST /api/import support). Smoke check passed; 86/88 pytest passed (only 2 pre-existing exact-key assertions in tests/test_api.py need medal_history/medal_history_imported updates)."
-    },
-    "ui-design-architect": {
-      "iteration_id": "iter-2026-12-26-37",
-      "status": "completed",
-      "summary": "Implemented 3-tab #badgesModal UI (Active, At Risk / Lost, Trophy Room) with min-h-[44px] touch targets, --orbit-* dark tokens, Diamond->Iron+Comeback grouped Trophy Room cards (Earned YYYY-MM-DD, ×N chip when times_earned > 1, Archived tag when is_archived_habit is true), setBadgesTab() export, and set-badges-tab wiring in frontend/js/main.js. Bumped all 25 ?v=i31 references to ?v=i32 across frontend/index.html and frontend/js/**/*.js (zero ?v=i31 remaining). Verified with node --check (OK) and design_audit_gate.py (OK)."
+      "summary": "Applied minimal GCal cleanup fixes in backend/main.py and backend/gcal_sync.py: (1) guarded _set_habit_gcal_event_id(conn, habit_id, None) on gcal_sync.delete_habit_event(...) returning True in update_habit (un-sync) and delete_or_archive_habit (archive); (2) added archived_at to _build_gcal_habit_row; (3) passed include_archived=True to _fetch_habits_with_logs in trigger_gcal_sync; (4) forced wants_sync = False when row.get('archived_at') is truthy in reconcile_all_habits. Verified zero regressions with .venv/bin/pytest -q (93 passed, 1 warning)."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-26-37",
+      "iteration_id": "iter-2026-12-29-38",
       "status": "completed",
       "verdict": "APPROVE",
-      "summary": "Verified M12 (I34) Trophy Room & Persistent Medal Archive. git diff confirms mobile/scriptable/habit-widget.js and the 9 unstaged Hydrogen->Helium harness files are untouched, and frontend/js/ui/matrix.js only changed 3 ?v=i31->?v=i32 imports. Zero DROP TABLE, toISOString(), M10.2 leakage, or stale ?v=i31. WidgetHabitItem locked at 13 keys; Cache-Control: no-store, no-cache, must-revalidate present on /api/badges, /api/widget/summary, /api/reminders, and /api/gcal/status. pytest 93/93 passed, frontend checks 13/13 passed (Check #9 ?v=i32), design_audit_gate.py OK."
+      "summary": "Verified git status/diff: backend/database.py, frontend/, and all 9 unstaged Gemini 4 Hydrogen -> Helium harness files are untouched. Confirmed backend/main.py and backend/gcal_sync.py diffs match the minimal contract cleanly, mobile/scriptable/habit-widget.js only removed the redundant ternary (node --check OK), and WidgetHabitItem remains locked at 13 top-level keys. Ran bash .gemini/hooks/verify-iteration.sh."
     }
   }
 }
