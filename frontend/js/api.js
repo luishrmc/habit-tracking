@@ -1,3 +1,5 @@
+const OFFLINE_HTTP_STATUSES = new Set([502, 503, 504]);
+
 let networkStatusHandler = null;
 
 export function setNetworkStatusHandler(fn) {
@@ -16,6 +18,20 @@ async function apiFetch(url, options = {}) {
             networkStatusHandler(false, error);
         }
         throw error;
+    }
+    if (OFFLINE_HTTP_STATUSES.has(response.status)) {
+        let detail = `Request failed (${response.status})`;
+        try {
+            const err = await response.json();
+            if (err && err.detail) detail = err.detail;
+        } catch (_e) {
+            // Keep fallback message
+        }
+        const gatewayError = new Error(detail);
+        if (networkStatusHandler) {
+            networkStatusHandler(false, gatewayError);
+        }
+        throw gatewayError;
     }
     if (networkStatusHandler) {
         networkStatusHandler(true);

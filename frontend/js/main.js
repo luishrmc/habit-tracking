@@ -25,18 +25,18 @@ import {
     updateHabit,
     updateRatingLog,
     updateSlipLog
-} from './api.js?v=i34';
-import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i34';
-import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i34';
-import { addDays, getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i34';
-import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i34';
-import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i34';
-import { closeBadgesModal, openBadgesModal, renderBadgesModal, setBadgesTab } from './ui/badges_modal.js?v=i34';
-import { renderKPIs } from './ui/kpis.js?v=i34';
-import { renderMatrix } from './ui/matrix.js?v=i34';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i34';
-import { initCustomSelects } from './ui/select.js?v=i34';
-import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i34';
+} from './api.js?v=i35';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i35';
+import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i35';
+import { addDays, getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i35';
+import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i35';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i35';
+import { closeBadgesModal, openBadgesModal, renderBadgesModal, setBadgesTab } from './ui/badges_modal.js?v=i35';
+import { renderKPIs } from './ui/kpis.js?v=i35';
+import { renderMatrix } from './ui/matrix.js?v=i35';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i35';
+import { initCustomSelects } from './ui/select.js?v=i35';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i35';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
@@ -114,7 +114,7 @@ function setGraceDismissedDate(todayKey) {
 
 function getYesterdayGraceHabits(yesterdayKey) {
     return (state.habits || []).filter(habit => {
-        if (!habit || habit.habit_type === 'clean_streak') return false;
+        if (!habit || habit.habit_type === 'clean_streak' || habit.habit_type === 'scheduled') return false;
         const completed = Array.isArray(habit.completed_dates) ? habit.completed_dates : [];
         const restDates = Array.isArray(habit.rest_dates) ? habit.rest_dates : [];
         return !completed.includes(yesterdayKey) && !restDates.includes(yesterdayKey);

@@ -425,8 +425,8 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i34');
-const { toDateKey, getTodayNoon, addDays } = await import('../frontend/js/dates.js?v=i34');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i35');
+const { toDateKey, getTodayNoon, addDays } = await import('../frontend/js/dates.js?v=i35');
 
 const todayKey = toDateKey(getTodayNoon());
 const weekDays = makeWeekDays(todayKey);
@@ -474,7 +474,7 @@ assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState 
 
 // 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i34');
+await import('../frontend/js/main.js?v=i35');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -540,7 +540,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i34');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i35');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -584,11 +584,11 @@ for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptySta
     assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
 }
 
-// 6. Cache-buster ?v=i34 & #habitTimeSlotInput static checks
-assert.match(indexHtml, /styles\.css\?v=i34/, 'index.html should reference styles.css?v=i34');
-assert.match(indexHtml, /js\/main\.js\?v=i34/, 'index.html should reference js/main.js?v=i34');
-assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i34/, 'main.js should import matrix.js?v=i34');
-assert.match(mainJs, /\.\/ui\/modal\.js\?v=i34/, 'main.js should import modal.js?v=i34');
+// 6. Cache-buster ?v=i35 & #habitTimeSlotInput static checks
+assert.match(indexHtml, /styles\.css\?v=i35/, 'index.html should reference styles.css?v=i35');
+assert.match(indexHtml, /js\/main\.js\?v=i35/, 'index.html should reference js/main.js?v=i35');
+assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i35/, 'main.js should import matrix.js?v=i35');
+assert.match(mainJs, /\.\/ui\/modal\.js\?v=i35/, 'main.js should import modal.js?v=i35');
 assert.match(indexHtml, /<select[^>]*id="habitTimeSlotInput"[^>]*class="[^"]*\borbit-select\b[^"]*min-h-\[44px\][^"]*text-base sm:text-sm/, '#habitTimeSlotInput should use .orbit-select, min-h-[44px], and text-base sm:text-sm');
 
 // 7. Time-slot grouping hides empty sections & orders morning -> afternoon -> evening -> anytime
@@ -664,7 +664,7 @@ const frontendJsDir = join(frontendDir, 'js');
 const canonicalVersionMatch = indexHtml.match(/href="styles\.css\?v=([^"&]+)"/);
 assert.ok(canonicalVersionMatch, 'index.html must define canonical styles.css?v=<token>');
 const canonicalVersion = canonicalVersionMatch[1];
-assert.equal(canonicalVersion, 'i34', 'canonical cache-buster version must be i34');
+assert.equal(canonicalVersion, 'i35', 'canonical cache-buster version must be i35');
 
 const isExternalOrSkipped = ref => (
     /^(?:https?:)?\/\//i.test(ref) || ref.split('?')[0] === 'manifest.webmanifest'
@@ -1022,7 +1022,7 @@ const badgesVisualState = ensureElement('badgesVisualState', 'div');
 const badgesSummaryBar = ensureElement('badgesSummaryBar', 'div');
 const badgesList = ensureElement('badgesList', 'div');
 
-const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i34');
+const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i35');
 assert.equal(typeof badgesMod.renderBadgesModal, 'function', 'badges_modal.js must export renderBadgesModal');
 assert.equal(typeof badgesMod.openBadgesModal, 'function', 'badges_modal.js must export openBadgesModal');
 assert.equal(typeof badgesMod.closeBadgesModal, 'function', 'badges_modal.js must export closeBadgesModal');
@@ -1490,6 +1490,32 @@ document.dispatchClick(offlineRetryTrigger);
 await flushMicrotasks();
 assert.equal(offlineBannerEl.classList.contains('hidden'), true, '#offlineBanner must auto-hide once a fetch receives a response');
 
+// HTTP 502 / 503 / 504 gateway responses must show #offlineBanner and keep it shown until a non-gateway response
+for (const statusCode of [502, 503, 504]) {
+    globalThis.fetch = async () => ({
+        ok: false,
+        status: statusCode,
+        async json() { return { detail: `Gateway ${statusCode}` }; },
+        async text() { return JSON.stringify({ detail: `Gateway ${statusCode}` }); }
+    });
+    document.dispatchClick(offlineRetryTrigger);
+    await flushMicrotasks();
+    assert.equal(
+        offlineBannerEl.classList.contains('hidden'),
+        false,
+        `#offlineBanner must show and remain visible on HTTP ${statusCode}`
+    );
+
+    globalThis.fetch = origFetch;
+    document.dispatchClick(offlineRetryTrigger);
+    await flushMicrotasks();
+    assert.equal(
+        offlineBannerEl.classList.contains('hidden'),
+        true,
+        `#offlineBanner must auto-hide on HTTP 200 after HTTP ${statusCode}`
+    );
+}
+
 // 15c. Morning Yesterday Grace strip
 const graceStripEl = ensureElement('yesterdayGraceStrip', 'section', 'hidden');
 const graceLabelEl = ensureElement('yesterdayGraceLabel', 'span');
@@ -1535,6 +1561,20 @@ const graceRestedHabit = {
     best_streak: 4,
     streak_unit: 'days'
 };
+const graceScheduledHabit = {
+    id: 404,
+    name: 'Gym Workout',
+    emoji: '🏋️',
+    color: 'amber',
+    habit_type: 'scheduled',
+    target_per_week: 3,
+    time_slot: 'afternoon',
+    completed_dates: [],
+    rest_dates: [],
+    current_streak: 2,
+    best_streak: 5,
+    streak_unit: 'weeks'
+};
 
 const triggerRefresh = async () => {
     const btn = new MockElement('button');
@@ -1547,22 +1587,29 @@ const triggerRefresh = async () => {
 const origGetHours = Date.prototype.getHours;
 try {
     localStorage.removeItem('orbit_grace_dismissed_v1');
-    mockHabits = [cleanStreakHabit, gracePendingHabit, graceRestedHabit];
+    mockHabits = [cleanStreakHabit, gracePendingHabit, graceRestedHabit, graceScheduledHabit];
 
     // Local hour >= 12 -> hidden
     Date.prototype.getHours = () => 14;
     await triggerRefresh();
     assert.equal(graceStripEl.classList.contains('hidden'), true, '#yesterdayGraceStrip must stay hidden when local hour >= 12');
 
-    // Local hour < 12 with 1 incomplete non-rest non-clean_streak habit -> visible
+    // Local hour < 12 with 1 incomplete non-rest non-clean_streak non-scheduled habit -> visible
     Date.prototype.getHours = () => 9;
     await triggerRefresh();
     assert.equal(graceStripEl.classList.contains('hidden'), false, '#yesterdayGraceStrip must show when local hour < 12 and pending habits exist');
-    assert.equal(graceLabelEl.textContent, 'Yesterday: 1 habit left', 'grace label must count pending non-clean_streak non-rest habits');
+    assert.equal(graceLabelEl.textContent, 'Yesterday: 1 habit left', 'grace label must count pending non-clean_streak non-rest non-scheduled habits');
     assert.match(gracePillsEl.innerHTML, /data-action="grace-log-yesterday"/, 'simple habit pill must wire grace-log-yesterday');
     assert.match(gracePillsEl.innerHTML, new RegExp(`data-date="${yesterdayKey}"`), 'grace pill must anchor to yesterdayKey');
     assert.equal(gracePillsEl.innerHTML.includes('No Soda'), false, 'clean_streak habit must be excluded from Yesterday Grace strip');
     assert.equal(gracePillsEl.innerHTML.includes('Meditation'), false, 'rested habit must be excluded from Yesterday Grace strip');
+    assert.equal(gracePillsEl.innerHTML.includes('Gym Workout'), false, 'scheduled habit must be excluded from Yesterday Grace strip');
+
+    // Stale dismissal from yesterdayKey must NOT suppress the strip today
+    localStorage.setItem('orbit_grace_dismissed_v1', yesterdayKey);
+    await triggerRefresh();
+    assert.equal(graceStripEl.classList.contains('hidden'), false, 'orbit_grace_dismissed_v1 set to yesterdayKey must not suppress strip today');
+    localStorage.removeItem('orbit_grace_dismissed_v1');
 
     // One-tap pill calls POST /api/logs with yesterdayKey
     const graceLogCalls = [];
@@ -1621,7 +1668,7 @@ try {
         };
         globalThis.document.querySelector = selector => queryMap[selector] ?? null;
 
-        await import(`../frontend/js/main.js?v=i34&dl=${tag}`);
+        await import(`../frontend/js/main.js?v=i35&dl=${tag}`);
         for (const fn of winListeners.get('DOMContentLoaded') || []) {
             await fn();
         }
