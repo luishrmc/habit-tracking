@@ -3,21 +3,14 @@
 Last Updated: 2026-12-29
 
 ## Core Logs
-- [decisions.md](decisions.md) — Append-only Architectural Decision Records (`ADR-001`..`ADR-028`)
-- [known-issues.md](known-issues.md) — Verified quirks, test warnings, and mitigations (`KI-002` & `KI-003` resolved; `KI-001` & `KI-004` open)
-- [../plan/STATUS.md](../plan/STATUS.md) — `M14 / I37` (`?v=i34`, `100` pytest, `15/15` frontend, `15/15` widget tests)
-- [../plan/milestones.md](../plan/milestones.md) — Full roadmap (`M1`–`M14` complete; `M10.2` intentionally dropped)
+- [../../AGENTS.md](../../AGENTS.md) — Canonical tool-agnostic workspace directives
+- [decisions.md](decisions.md) — Active Architectural Decision Records (`ADR-001`–`ADR-008`, `ADR-021`–`ADR-028`)
+- [archive/decisions-retired.md](archive/decisions-retired.md) — Retired ADRs (`ADR-009`–`ADR-020`)
+- [known-issues.md](known-issues.md) — Open/resolved quirks (`KI-001` open; `KI-002`–`KI-004` resolved)
+- [../plan/STATUS.md](../plan/STATUS.md) — `M14 / I37` (`?v=i34`, `100` pytest, `15/15` frontend, `15/15` widget)
+- [../plan/milestones.md](../plan/milestones.md) — Full roadmap (`M1`–`M14` complete; `M10.2` dropped)
 
 ## Module Digests (`utils/memory/modules/`)
-- [backend.md](modules/backend.md) — FastAPI routes (26), SQLite WAL/FK, streak engines, badges, GCal sync (`verified`)
-- [frontend.md](modules/frontend.md) — Orbit mobile-first PWA, `/api/...` client, Chart.js, Badges & GCal UI (`verified`)
-- [tests.md](modules/tests.md) — Isolated `tmp_path` fixtures, unit, API, mocked GCal, badges, Node DOM-mock & Scriptable suites (`verified`)
-
-## Key Guides
-- [../../README.md](../../README.md) — Phone-first overview, 8 habit types, retired/dropped features, 26 API routes
-- [../../docs/google-calendar-setup.md](../../docs/google-calendar-setup.md) — Verified Google Cloud Console OAuth guide & troubleshooting
-- [../../docs/operations.md](../../docs/operations.md) — WAL-safe backups, export/import, Pi migration, I24/I28/I33 verification lessons
-- [../../mobile/scriptable/README.md](../../mobile/scriptable/README.md) — Small/Medium/Large `2×` LoL-crest Scriptable 1.8+ widget & Shortcuts
-
-## Active Handoffs
-- None (Phase 1 docs/memory sync complete at `d453c25`; M9–M11 closed out)
+- [backend.md](modules/backend.md) — `27` API routes, SQLite WAL/FK, badges, GCal sync
+- [frontend.md](modules/frontend.md) — ES-module PWA (`?v=i34`), offline banner, grace strip, backup modal
+- [tests.md](modules/tests.md) — `100` pytest, `15/15` frontend, `15/15` Scriptable widget suites

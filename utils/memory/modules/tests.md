@@ -2,15 +2,18 @@
 module: tests
 status: verified
 sources:
-  - tests/conftest.py sha256=230b4473438a57e0cb04747abe281e95568c78fb2d511a9f9db295e6bb57bc52
-  - tests/test_streaks.py sha256=7b61cb38773fc5970fcff9b50da9c9e2cecc379da4ab4fcb2a632cb9787edc9d
-  - tests/test_api.py sha256=a462d06c31477013914f1e88e0882a40fa01ac64f7199b228bd7ed96e04aec50
-gates_passed: [pytest]
+  - tests/conftest.py
+  - tests/test_api.py
+  - tests/test_streaks.py
+  - tests/test_badges.py
+  - tests/test_gcal.py
+  - tests/test_frontend_interactions.mjs
+  - tests/test_scriptable_widget.mjs
+gates_passed: [pytest, test_frontend_interactions, test_scriptable_widget]
 ---
 
 # Tests Module Digest
 
-## Coverage Summary (13 Tests)
-- `tests/conftest.py`: `client` fixture isolating `DB_PATH` per test via `tmp_path` + `init_db()`.
-- `tests/test_streaks.py` (8 tests): empty, today chain, yesterday grace, broken streak, duplicates/unsorted, future dates ignored, Monday week bounds, invalid date format.
-- `tests/test_api.py` (5 tests): health & `/` HTML mount, habit CRUD + soft-archive, log toggle + future 400 rejection, `complete-all` + `/api/stats`, idempotent `seed_database`.
+- **`100` pytest passing** (`tmp_path` DB isolation): `test_api.py`, `test_streaks.py`, `test_badges.py`, mocked `test_gcal.py` (`12`).
+- **`15/15` Node frontend checks** (`test_frontend_interactions.mjs`): Check #9 (`?v=i34` import-graph gate), Checks #10–#15 (`I28.1`, Rest Day, Badges, Trophy Room, Rest All + Backup/Restore, Deep Links + Offline + Yesterday Grace).
+- **`15/15` Scriptable widget tests** (`test_scriptable_widget.mjs`): Small/Medium/Large layouts, `2×` LoL crests, JSC safety, deep links.

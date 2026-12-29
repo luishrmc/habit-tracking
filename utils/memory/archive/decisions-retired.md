@@ -1,0 +1,95 @@
+# Retired Architectural Decisions (`habit-tracking`)
+
+
+
+Archived decisions (`ADR-009`–`ADR-020`) covering retired Chrome MV3 extension, Pomodoro, `limit`, `focus_timer`, and Document PiP features. Kept for historical traceability only.
+
+## ADR-009: Chrome MV3 Time-Limit Habits & Domain Usage Sync (M3.1–M3.4)
+- **Context**: Support time-limit habits (e.g., `< 30 min/day` on `youtube.com`) by capturing active foreground Chrome tab time without losing state when MV3 service workers suspend.
+- **Decision**:
+  - Extend `habits` with `habit_type` (`'positive' | 'limit'`), `max_minutes_per_day`, and `tracked_domains` (JSON array), plus a `domain_usage` table (`habit_id, usage_date, domain, seconds_spent`) in `backend/database.py`.
+  - Match domains by normalized hostname + subdomain suffix (`host == pat or host.endswith("." + pat)`).
+  - Evaluate `limit` streaks from `created_at` local date through `yesterday` (provisional "On Track" during `today`, finalized at day close; immediate breach if `today_usage > max_seconds`).
+  - Expose `GET /api/usage/tracked-domains` and `POST /api/usage/sync` with `CORSMiddleware` (`chrome-extension://.*`, `localhost`, `127.0.0.1`).
+  - Build a zero-build unpacked MV3 extension in `extension/` using `chrome.tabs`, `chrome.windows.onFocusChanged`, `chrome.idle`, `chrome.alarms` (30s), and `chrome.storage.local`.
+
+## ADR-010: Time-Limit Parity, Units, Live Sync, Time-Evolution Chart & Custom Categories
+- **Context**: Refine Time Limit habits for real-time usability, unit flexibility, time-evolution analytics, and custom category organization.
+- **Decision**:
+  - **Goal & Streak Parity**: Time-limit habits count `today` as completed (and part of `current_streak`) while `today_usage_seconds <= max_minutes_per_day * 60`, revoking immediately if exceeded.
+  - **Units**: Store canonical `max_minutes_per_day` (integer) + `limit_unit` (`'minutes' | 'hours'`) in `habits` so the UI converts inputs/labels cleanly (e.g., `1.5h / 2h` or `45m / 60m`).
+  - **Live Sync**: `frontend/js/main.js` polls `/api/habits`, `/api/stats`, and `/api/usage/history` every 10s while `document.visibilityState === 'visible'` and updates DOM/Chart.js in place.
+  - **Time-Evolution Analytics**: `GET /api/usage/history` returns daily time spent vs. limit threshold for a selected `limit` habit across `week` or `month` periods.
+  - **Custom Categories (Max 5)**: Persist categories in a `categories` SQLite table (seeded with 3 defaults) and enforce a strict 5-category cap in `POST /api/categories` (HTTP 400) and the UI.
+
+## ADR-011: Timed Focus Habits & Floating Pomodoro Mini-Player (M4.1)
+- **Context**: Add positive daily duration goals (`focus_timer`, e.g., 30m reading) with a drift-free Pomodoro mini-player without covering dashboard content.
+- **Decision**:
+  - Extend `habits` with `habit_type = 'focus_timer'`, `target_minutes_per_day`, `pomodoro_focus_minutes` (default 25), `pomodoro_break_minutes` (default 5), and add `focus_logs` (`habit_id, focus_date, seconds_spent`).
+  - Strict Completion Gate: `focus_timer` marks a day complete and credits `calculate_streaks` only when `seconds_spent >= target_minutes_per_day * 60` (reusing `calculate_streaks` on qualifying dates).
+  - Cap each Focus block to `min(pomodoro_focus_minutes * 60, remaining_daily_target)` so shorter targets finish in one block and longer targets split across Pomodoro cycles; exclude Break time from progress.
+  - Persist timer timestamps (`startedAtMs`, `accumulatedMs`, `phase`) in `localStorage` for drift-free countdowns across tab throttling and reloads; move `#toastContainer` to `top-20 right-5` to avoid overlapping the bottom-right mini-player.
+
+## ADR-012: Single-Container Docker Deployment & Standalone Mini-Window (M4.2)
+- **Context**: Package Orbit for background Ubuntu deployment with host-persisted SQLite, local timezone alignment, and standalone Pomodoro desktop window support.
+- **Decision**:
+  - `Dockerfile` (`python:3.12-slim`, `uvicorn backend.main:app --host 0.0.0.0 --port 8000`) + `.dockerignore` excluding `.git/`, `.venv/`, `*.db`, `extension/`, `out/`.
+  - `docker-compose.yml` binds `127.0.0.1:8000:8000`, mounts `${HOME}/.local/share/habit-tracking:/data` (`DB_PATH=/data/habits.db`), `/etc/localtime:/etc/localtime:ro`, `/etc/timezone:/etc/timezone:ro`, runs as `user: "${UID:-1000}:${GID:-1000}"`, and sets `restart: unless-stopped`.
+  - `/?view=mini` renders `#pomodoroPlayer` standalone (launched via `google-chrome --app=http://127.0.0.1:8000/?view=mini`) and syncs with the full dashboard via `localStorage` `storage` events and `/api/focus/sync`.
+
+## ADR-013: UI Design Architect, Design Consistency Gate & UI Refinements (M4.3)
+- **Context**: Enforce visual consistency, custom dropdowns, unified time-based habit rows, and styled Document Picture-in-Picture mini-windows across `frontend/`.
+- **Decision**:
+  - Added `ui-design-architect` agent (`.agents/agents/ui-design-architect.md`), `design-system-audit` & `ui-component-refinement` skills (`.agents/skills/`), and `design_audit_gate.py` integrated into `stop_test_gate.py` (`design_max_iterations: 5`).
+  - Defined `--orbit-*` CSS tokens in `frontend/styles.css` and built `frontend/js/ui/select.js` (progressive `appearance: base-select` + keyboard-accessible `.orbit-dropdown` enhancement for all `<select class="orbit-select">`).
+  - Unified `limit` and `focus_timer` rows in `frontend/js/ui/matrix.js` via `renderDurationDayCell` and `renderTimeGoalCell` with subtle semantic pills (`Limit` vs `Focus`).
+  - Upgraded `openPomodoroPopout()` in `frontend/js/pomodoro.js` to use `documentPictureInPicture.requestWindow({ disallowReturnToOpener: true })` with full stylesheet/theme cloning and `pagehide` dock-back.
+
+## ADR-014: Authoritative Backend Pomodoro State, Chrome Extension Controls & `.localhost` Identity
+- **Context**: `localStorage` prevented the Chrome MV3 extension from sharing live Pomodoro timer state with the web dashboard and Document Picture-in-Picture mini-window, and `127.0.0.1:8000` displayed a raw IP in Chrome's PiP origin bar.
+- **Decision**:
+  - Added `pomodoro_state` singleton table in `backend/database.py` and `GET /api/pomodoro/state`, `POST /api/pomodoro/start`, `POST /api/pomodoro/pause`, `POST /api/pomodoro/reset` in `backend/main.py` with server-side phase rollover and `focus_logs` crediting.
+  - Added `frontend/manifest.webmanifest` (`Habit Orbit`), `#pomodoroBrandStrip` in PiP/mini mode, and `CORSMiddleware` support for `http://habit-orbit.localhost:8000`.
+  - Updated `extension/{manifest.json,background.js,popup.html,popup.css,popup.js}` to host the Orbit Focus Timer mini-player synced against `/api/pomodoro/state`.
+
+## ADR-015: Enforced 4-Agent Harness, Duration Row Parity & Extension Popup Mini-Window
+- **Context**: Needed deterministic multi-agent governance (`GEMINI.md`, `.gemini/skills/`, `.gemini/hooks/verify-iteration.sh`, `.git/hooks/pre-commit`), exact visual/cursor parity between `limit` and `focus_timer` rows, and an app-branded Focus Timer mini-window without Document PiP's raw origin bar.
+- **Decision**:
+  - Added Orchestrator Write Lock and sequential 4-agent checkpointing (`utils/memory/iteration-state.json`) enforced by `.gemini/hooks/verify-iteration.sh` and `.git/hooks/pre-commit` (`scripts/install-git-hooks.sh`).
+  - Removed `isLimit && beforeCreated` dimming and non-future `disabled` / `cursor-default` in `frontend/js/ui/matrix.js` (`renderDurationDayCell`) so `limit` and `focus_timer` rows share identical brightness, borders, hover, and `cursor-pointer`.
+  - Replaced `documentPictureInPicture` in `frontend/js/pomodoro.js` with `ORBIT_OPEN_MINI_POPUP` -> `extension/content_bridge.js` -> `chrome.windows.create({ url: chrome.runtime.getURL("mini.html"), type: "popup", width: 340, height: 410 })` + `/?view=mini` fallback, and added the Habit Orbit gradient flame SVG logo to `#pomodoroBrandStrip` and `extension/mini.html`.
+
+## ADR-016: Form & Input Styling Invariant, Unified Duration Rows & Keyed In-Place Patching
+- **Context**: Native browser autofill popups on `<input>` elements, `<i data-lucide="x">` breach markers on uncompleted `limit` habit day cells, and unconditional `innerHTML` / `chart.update()` calls during 10s background polling caused visual regressions and zero-reset bar animations.
+- **Decision**:
+  - **Form & Input Styling Invariant**: Ban `<datalist>` and `autocomplete="on"` across `frontend/` and `extension/`; require `autocomplete="off"` on every `<input>`, custom `.orbit-autocomplete-menu` / `.orbit-autocomplete-item` suggestions styled with `--orbit-*` tokens, and `.orbit-select` on every `<select>`.
+  - **Unified Duration Rows**: Remove the `else if (isLimit)` `<i data-lucide="x">` branch in `frontend/js/ui/matrix.js` (`renderDurationDayCell`) so `limit` and `focus_timer` rows share identical day-cell structure without `X` markers.
+  - **Keyed In-Place DOM & Chart.js Patching**: Reconcile `#habitMatrixBody` rows by `data-habit-id` and update progress bars (`style.width`), labels, and streaks in place without rebuilding DOM nodes or replaying `animate-pop`; pass `{ animate: false }` (`chart.update('none')`) on background polling ticks in `frontend/js/charts.js` and `frontend/js/main.js`. Extension Pomodoro cards (`extension/popup.js`, `extension/mini.js`) similarly patch `style.width` and `textContent` in place without replacing `#pomoCard.innerHTML`.
+
+## ADR-017: Chromeless MiniWindowRegistry, Unified Brand Icon, 8-Color/12-Icon Palette & Manual Pomodoro Phase-Start
+- **Context**: External Chrome popup spawning for the Focus Timer created OS window chrome, brand icons varied across surfaces (`flame` vs `.brand-dot`), accent/icon choices needed expansion, and auto-starting Break after Focus caused users to miss transitions without deliberate acknowledgement.
+- **Decision**:
+  - **Chromeless Draggable `MiniWindowRegistry`**: Replaced external `ORBIT_OPEN_MINI_POPUP` spawning in `frontend/js/pomodoro.js` with an in-app draggable, viewport-clamped floating widget (`frontend/js/mini_window.js`) persisted in `localStorage`.
+  - **Unified Brand Icon & PNG Assets**: Standardized on the `#0f172a` orbital-ring (`#6366f1`) + emerald node/checkmark (`#10b981`) icon in `frontend/favicon.svg`, `frontend/manifest.webmanifest`, `extension/icons/icon{16,32,48,128}.png`, and `extension/manifest.json`.
+  - **Curated Palette & Icons**: Expanded `COLOR_PALETTES` to 8 `--orbit-accent-*` tokens (preserving legacy `purple` fallback) and curated `EMOJI_OPTIONS` (`HABIT_ICONS`) to 12 habit icons.
+  - **Manual Phase-Start & Multi-Channel Alerts**: `_reconcile_pomodoro` in `backend/main.py` transitions `focus -> break (idle)` and `break -> focus (idle)` with `target_end_ts = NULL` without auto-starting; `start_pomodoro` preserves the pending `idle` phase (`break` or `focus`) unless switching habits or `remaining_seconds <= 0`. `frontend/js/pomodoro.js` and `extension/background.js` (`chrome.notifications`) announce `running -> idle` transitions.
+
+## ADR-018: Dark Segmented-Control Tokens, Persistent Companion Window & Shared MiniWindowRegistry
+- **Context**: Period/range/today buttons (`This week`, `This month`, `Week`, `Month`, `Weekly`, `Monthly`) rendered with white backgrounds in dark mode due to hardcoded `bg-white` and undefined `brand-950`/`brand-800` Tailwind shades, while `frontend/js/pomodoro.js`, `extension/popup.js`, and `extension/mini.js` duplicated Pomodoro/time-limit logic and lacked a persistent out-of-page companion window.
+- **Decision**:
+  - **Dark Segmented-Control Tokens & Audit Gate**: Added `.orbit-segmented`, `.orbit-segmented-btn` (`.is-active`), `.orbit-nav-icon-btn`, and `.orbit-today-btn` in `frontend/styles.css` using `--orbit-*` tokens, applied them in `frontend/index.html` and `frontend/js/main.js`, and hardened `.agents/hooks/design_audit_gate.py` to reject `bg-white` / `bg-brand-950` on buttons.
+  - **Shared `MiniWindowRegistry` (`widget_core.js`)**: Extracted shared formatters, countdown math, API client, and `MiniWindowRegistry` with `focus_timer` and `time_limit` adapters into `frontend/js/widget_core.js` and `extension/widget_core.js`.
+  - **Persistent Out-of-Page Companion Window**: Built `extension/widget.html` + `extension/widget.js` (single-instance 360×520 popup managed by `openOrFocusCompanionWindow()` and `openOrFocusDashboardTab()` in `extension/background.js`, triggered via `ORBIT_OPEN_COMPANION` in `extension/content_bridge.js` and `#openCompanionBtn` in `extension/popup.js`), with `frontend/widget.html` + `frontend/js/widget.js` as the web fallback.
+
+## ADR-019: In-App Mini-Player Consolidation, Month Scroll Ergonomics & Unified Time Tracking Evolution
+- **Context**: External pop-out/companion windows (`widget.html`, `mini.html`, `content_bridge.js`) duplicated `MiniWindowRegistry` and added unwanted OS popup chrome, Month-view tables lacked a sticky habit column and styled horizontal scroll, and `GET /api/usage/history` only served `limit` habits.
+- **Decision**:
+  - **In-App & Extension Consolidation**: Removed `extension/{widget.html,widget.js,widget_core.js,mini.html,mini.js,content_bridge.js}`, `frontend/{widget.html,js/widget.js,js/widget_core.js}`, `content_scripts` in `extension/manifest.json`, and `openOrFocusCompanionWindow()` (`chrome.windows.create`) in `extension/background.js`, retaining in-app `MiniWindowRegistry`, `/?view=mini`, and the Chrome extension popup.
+  - **Month-View Scroll & Sticky Column**: Added `#matrixScrollContainer.orbit-matrix-scroll` with styled 8px horizontal scrollbar, wheel-to-horizontal scrolling, opaque `.orbit-sticky-header`/`.orbit-sticky-col` sticky column, and smart scroll-to-today on Month view entry (preserving `scrollLeft` on 10s background refreshes).
+  - **Unified Time Tracking Evolution**: Extended `TimeEvolutionPoint` (`met_target`) and `TimeEvolutionResponse` (`habit_type`, `target_minutes_per_day`) in `backend/models.py`, generalized `GET /api/usage/history` in `backend/main.py` to serve both `limit` (`_fetch_usage_by_habit`) and `focus_timer` (`_fetch_focus_by_habit`) habits across `week` and `month` periods, and updated `#timeEvolutionPane` + `renderTimeEvolutionChart` in `frontend/`.
+
+## ADR-020: Historical Threshold Persistence (`habit_target_history`), Scroll Isolation & Scrollable Streak Momentum
+- **Context**: Updating a `limit` or `focus_timer` habit's daily threshold overwrote `habits.max_minutes_per_day` / `target_minutes_per_day` in place, retroactively altering historical `exceeded` / `met_target` evaluations and flattening the reference line in `GET /api/usage/history`; additionally, Monthly Check-In Board wheel events chained to page scroll at horizontal boundaries and Streak Momentum capped at 6 habits.
+- **Decision**:
+  - **Historical Threshold Snapshots**: Added `habit_target_history` (`habit_id`, `target_minutes`, `effective_date`, `UNIQUE(habit_id, effective_date)`) with startup backfill in `backend/database.py`, `_upsert_target_history` on `create_habit` / `update_habit`, and per-day `MAX(effective_date) <= day_key` resolution in `GET /api/usage/history` (`TimeEvolutionPoint.target_minutes`, `TimeEvolutionResponse.target_minutes`) rendered via `stepped: 'before'` in `renderTimeEvolutionChart`.
+  - **Scroll Isolation & Uncapped Streak Chart**: Added `overscroll-behavior: contain` and unconditional wheel `preventDefault()` on `#matrixScrollContainer` and `#streakChartScrollContainer` (`.orbit-streak-scroll`), and removed the 6-habit slice in `renderStreakComparisonChart` with dynamic height (`items.length > 5 ? max(240, items.length * 44) : 240`).
