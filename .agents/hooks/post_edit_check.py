@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PostToolUse hook: records edits to backend/, frontend/, or tests/ for the Stop gate."""
+"""PostToolUse hook: records edits to backend/, frontend/, mobile/, or tests/ for the Stop gate."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 DIRTY_FILE = ROOT / "out" / "dirty_files.json"
-WATCHED_PREFIXES = ("backend/", "frontend/", "tests/")
+WATCHED_PREFIXES = ("backend/", "frontend/", "mobile/", "tests/")
 
 
 def main() -> int:

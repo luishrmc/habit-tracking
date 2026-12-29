@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stop hook: blocks session stop ONLY when tracked code edits fail pytest."""
+"""Stop hook: blocks session stop when tracked edits fail pytest, Node, or design gates."""
 
 from __future__ import annotations
 
@@ -13,15 +13,19 @@ DIRTY_FILE = ROOT / "out" / "dirty_files.json"
 PYTEST_BIN = ROOT / ".venv" / "bin" / "pytest"
 
 
+def run_check(cmd: list[str], timeout: int = 30) -> tuple[bool, str]:
+    proc = subprocess.run(cmd, cwd=str(ROOT), capture_output=True, text=True, timeout=timeout)
+    if proc.returncode == 0:
+        return True, ""
+    tail = "\n".join((proc.stdout + "\n" + proc.stderr).strip().splitlines()[-12:])
+    return False, tail
+
+
 def main() -> int:
     raw = sys.stdin.read().strip()
     event = json.loads(raw) if raw else {}
 
-    if event.get("continuationActive"):
-        print(json.dumps({"decision": "allow"}))
-        return 0
-
-    if not DIRTY_FILE.exists():
+    if event.get("continuationActive") or not DIRTY_FILE.exists():
         print(json.dumps({"decision": "allow"}))
         return 0
 
@@ -30,50 +34,27 @@ def main() -> int:
         print(json.dumps({"decision": "allow"}))
         return 0
 
-    pytest_cmd = [str(PYTEST_BIN) if PYTEST_BIN.exists() else "pytest", "-q"]
-    proc = subprocess.run(
-        pytest_cmd,
-        cwd=str(ROOT),
-        capture_output=True,
-        text=True,
-        timeout=25,
-    )
+    checks: list[tuple[str, list[str]]] = [
+        ("pytest", [str(PYTEST_BIN) if PYTEST_BIN.exists() else "pytest", "-q"]),
+    ]
+    if any(p.startswith(("frontend/", "tests/")) for p in dirty):
+        checks.append(("frontend-interactions", ["node", "tests/test_frontend_interactions.mjs"]))
+        checks.append(("design-audit", [sys.executable, ".agents/hooks/design_audit_gate.py"]))
+    if any(p.startswith(("mobile/", "tests/")) for p in dirty):
+        checks.append(("scriptable-widget", ["node", "tests/test_scriptable_widget.mjs"]))
 
-    if proc.returncode != 0:
-        tail = "\n".join((proc.stdout + "\n".join([proc.stderr])).strip().splitlines()[-12:])
-        print(
-            json.dumps(
-                {
-                    "decision": "continue",
-                    "reason": (
-                        "Stop gate blocked: pytest failed after edits to "
-                        f"{', '.join(dirty)}. Fix the failing tests:\n{tail}"
-                    ),
-                }
-            )
-        )
-        return 0
-
-    if any(path.startswith("frontend/") for path in dirty):
-        design_gate = ROOT / ".agents" / "hooks" / "design_audit_gate.py"
-        if design_gate.exists():
-            dproc = subprocess.run(
-                [sys.executable, str(design_gate)],
-                cwd=str(ROOT),
-                capture_output=True,
-                text=True,
-                timeout=10,
-            )
-            if dproc.returncode != 0:
-                print(
-                    json.dumps(
-                        {
-                            "decision": "continue",
-                            "reason": f"Design Consistency Critique Gate failed:\n{dproc.stderr.strip()}",
-                        }
-                    )
+    for name, cmd in checks:
+        ok, tail = run_check(cmd)
+        if not ok:
+            print(
+                json.dumps(
+                    {
+                        "decision": "continue",
+                        "reason": f"Stop gate blocked ({name}) after edits to {', '.join(dirty)}:\n{tail}",
+                    }
                 )
-                return 0
+            )
+            return 0
 
     DIRTY_FILE.unlink(missing_ok=True)
     print(json.dumps({"decision": "allow"}))

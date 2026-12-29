@@ -10,6 +10,20 @@ if [[ ! -f "$STATE_FILE" ]]; then
     exit 1
 fi
 
+on_fail() {
+    local code=$?
+    if [[ -n "${LOOP_TASK:-}" ]]; then
+        python3 .agents/hooks/loop_guard.py tick "$LOOP_TASK" "verify_gate" || true
+    fi
+    exit "$code"
+}
+trap on_fail ERR
+
+if [[ -n "${BOUNDARY_AGENT:-}" ]]; then
+    echo "[OK][verify-gate] Running boundary_guard.py for ${BOUNDARY_AGENT}..."
+    python3 .agents/hooks/boundary_guard.py check --agent "$BOUNDARY_AGENT"
+fi
+
 python3 - "$STATE_FILE" <<'PY'
 import json
 import sys
@@ -82,8 +96,19 @@ for btn in re.finditer(r"<button\b([^>]*)>", html_text):
 print("[OK][verify-gate] Static form-styling, button-contrast, and local-date assertions passed.")
 PY
 
+echo "[OK][verify-gate] Running pytest..."
+.venv/bin/pytest -q
+
+echo "[OK][verify-gate] Running test_frontend_interactions.mjs..."
+node tests/test_frontend_interactions.mjs
+
+echo "[OK][verify-gate] Running test_scriptable_widget.mjs..."
+node tests/test_scriptable_widget.mjs
+
 echo "[OK][verify-gate] Running design_audit_gate.py..."
 python3 .agents/hooks/design_audit_gate.py
 
-echo "[OK][verify-gate] Running pytest..."
-.venv/bin/pytest -q
+echo "[OK][verify-gate] Running memory_check.py..."
+python3 .agents/hooks/memory_check.py
+
+echo "[OK][verify-gate] All Harness v2 gates passed."
