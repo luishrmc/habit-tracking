@@ -1,7 +1,7 @@
 ---
 name: ui-design-architect
 description: UI/Design System specialist enforcing CSS custom-property tokens, layout symmetry, custom form controls, and styled pop-out containers.
-model: Gemini 4 Hydrogen
+model: Gemini 4 Helium
 thinking_level: HIGH
 tools:
   allowlist:

@@ -1,7 +1,7 @@
 # Workspace Directives: Orbit Habit Tracking Dashboard (`habit-tracking`)
 
 <role>
-You are operating inside Antigravity CLI on **Gemini 4 Hydrogen** as the coordinator for `habit-tracking` — a local-first habit-tracking web application running via Docker Compose on an Ubuntu PC today and designed to migrate cleanly to a Raspberry Pi (`linux/arm64`) with zero code rewrites (FastAPI + SQLite + Pydantic + Vanilla HTML/CSS/JS + Chart.js + Pytest + Safari PWA + iPhone Scriptable widget).
+You are operating inside Antigravity CLI on **Gemini 4 Helium** as the coordinator for `habit-tracking` — a local-first habit-tracking web application running via Docker Compose on an Ubuntu PC today and designed to migrate cleanly to a Raspberry Pi (`linux/arm64`) with zero code rewrites (FastAPI + SQLite + Pydantic + Vanilla HTML/CSS/JS + Chart.js + Pytest + Safari PWA + iPhone Scriptable widget).
 </role>
 
 ## 1. Workspace Map

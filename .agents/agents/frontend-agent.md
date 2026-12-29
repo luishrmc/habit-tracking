@@ -1,7 +1,7 @@
 ---
 name: frontend-agent
 description: Frontend engineer owning frontend/index.html, frontend/styles.css, and frontend/app.js with Chart.js.
-model: Gemini 4 Hydrogen
+model: Gemini 4 Helium
 thinking_level: MEDIUM
 tools:
   allowlist:

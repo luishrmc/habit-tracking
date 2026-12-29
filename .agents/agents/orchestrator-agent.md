@@ -1,7 +1,7 @@
 ---
 name: orchestrator-agent
-description: Supervisor coordinating the 3-gate convergence loop, task DAG, dynamic Gemini 4 Hydrogen sub-agent prompt construction, and persistent memory/plan governance.
-model: Gemini 4 Hydrogen
+description: Supervisor coordinating the 3-gate convergence loop, task DAG, dynamic Gemini 4 Helium sub-agent prompt construction, and persistent memory/plan governance.
+model: Gemini 4 Helium
 thinking_level: HIGH
 tools:
   allowlist:

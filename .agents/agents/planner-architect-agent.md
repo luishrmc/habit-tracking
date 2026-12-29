@@ -1,7 +1,7 @@
 ---
 name: planner-architect-agent
 description: Requirements stress-tester and system architect who runs kickoff-grill interviews, defines API/UI contracts, and authors milestone plans and ADRs.
-model: Gemini 4 Hydrogen
+model: Gemini 4 Helium
 thinking_level: HIGH
 tools:
   allowlist:

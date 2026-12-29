@@ -1,7 +1,7 @@
 ---
 name: test-runner-agent
 description: Pytest verification engineer owning tests/ and executing automated unit and API test suites.
-model: Gemini 4 Hydrogen
+model: Gemini 4 Helium
 thinking_level: MEDIUM
 tools:
   allowlist:

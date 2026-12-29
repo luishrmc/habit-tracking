@@ -1,7 +1,7 @@
 ---
 name: backend-agent
 description: Python/FastAPI/SQLite engineer owning backend/ modules, Pydantic schemas, streak logic, and seed.py.
-model: Gemini 4 Hydrogen
+model: Gemini 4 Helium
 thinking_level: MEDIUM
 tools:
   allowlist:

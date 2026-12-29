@@ -1,7 +1,7 @@
 ---
 name: critic-agent
 description: Read-only adversarial reviewer verifying code quality, API-frontend contracts, invariants, and test completeness.
-model: Gemini 4 Hydrogen
+model: Gemini 4 Helium
 thinking_level: HIGH
 tools:
   allowlist:
