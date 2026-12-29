@@ -1,18 +1,11 @@
 ---
 name: frontend-chartjs
-description: Conventions for Orbit's vanilla HTML/CSS/JS dashboard, relative /api/... client, and in-place Chart.js updates.
+description: Conventions for Orbit's native ES-module frontend, relative /api/... client, uniform ?v= cache-busting, and in-place Chart.js updates.
 ---
 
 # Frontend & Chart.js Skill
 
-## Invariants
-
-1. **Same-Origin Relative API (`frontend/app.js`)**:
-   - Always call `/api/habits`, `/api/logs`, `/api/logs/complete-all`, `/api/stats`, `/api/seed` using relative URLs.
-   - Pass browser local `today` (`YYYY-MM-DD` from `toDateKey(getTodayNoon())`) and `week_offset` (`<= 0`).
-2. **Chart.js In-Place Updates**:
-   - Reuse `weeklyChartInstance` and `streakChartInstance` and call `.update()` instead of recreating `new Chart(...)` on every click.
-   - Sync chart tick/grid colors when `toggleTheme()` switches dark/light mode.
-3. **XSS & UX Safety**:
-   - Escape all user-entered habit names/categories via `escapeHtml()` before inserting into HTML templates.
-   - Never persist habit/log state in `localStorage`.
+1. **Same-Origin Relative API (`frontend/js/api.js`)**: Always use relative `/api/...` URLs and pass browser local `today` (`YYYY-MM-DD`, never `toISOString()`).
+2. **Uniform Cache-Busting**: Keep `?v=<token>` identical across `frontend/index.html` and every local ES module import inside `frontend/js/**/*.js` (enforced by Check #9 in `tests/test_frontend_interactions.mjs`).
+3. **Chart.js In-Place Updates**: Reuse chart instances and call `chart.update('none')` on background refreshes.
+4. **XSS & Event Delegation**: Escape user-entered text via `escapeHtml()` and wire interactions using literal `data-action` attributes.

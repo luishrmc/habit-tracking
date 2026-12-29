@@ -87,7 +87,7 @@ habit-tracking/
 │   ├── test_frontend_interactions.mjs  # Node DOM-mock & ?v= import-graph tests (12/12)
 │   └── test_scriptable_widget.mjs      # Mocked Scriptable widget render tests (14/14)
 ├── .agents/                      # Antigravity CLI agents, skills, hooks, manifest.json
-├── .gemini/                      # Iteration verification hook (verify-iteration.sh)
+├── .agents/                      # Harness v2 (manifest, 4 roles, skills, hooks, verify_gate.sh)
 └── utils/
     ├── plan/                     # milestones.md, STATUS.md, current-iteration.md
     └── memory/                   # INDEX.md, decisions.md (ADR-001..ADR-028), known-issues.md
@@ -152,7 +152,7 @@ python3 -m venv .venv
 .venv/bin/pytest -v                    # 88 passed
 node tests/test_frontend_interactions.mjs  # 12/12 passed
 node tests/test_scriptable_widget.mjs      # 14/14 passed
-bash .gemini/hooks/verify-iteration.sh
+bash .agents/hooks/verify_gate.sh
 ```
 
 See [docs/operations.md](docs/operations.md) for WAL-safe backups ([scripts/backup-db.sh](scripts/backup-db.sh)), export/import, and Raspberry Pi migration.

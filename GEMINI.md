@@ -40,8 +40,8 @@ Every iteration must execute these four roles sequentially, with each agent writ
 
 ### Mandatory End-of-Iteration Skills & Git Gate
 Before committing, every iteration must:
-1. Invoke `.gemini/skills/design-system-audit/SKILL.md` and `.gemini/skills/iteration-gate/SKILL.md`.
-2. Run `.gemini/hooks/verify-iteration.sh` (also enforced automatically by `.git/hooks/pre-commit`).
+1. Invoke `.agents/skills/design-system-audit/SKILL.md` and `.agents/skills/iteration-gate/SKILL.md`.
+2. Run `.agents/hooks/verify_gate.sh` (also enforced automatically by `.git/hooks/pre-commit`).
 3. Update `utils/memory/decisions.md` and `utils/memory/modules/*.md`, then stage and commit verified changes.
 
 ## 4. Multi-Agent Topology (`.agents/manifest.json`)

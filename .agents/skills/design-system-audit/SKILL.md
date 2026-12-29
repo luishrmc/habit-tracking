@@ -1,11 +1,17 @@
 ---
 name: design-system-audit
-description: Extract CSS custom properties from frontend/styles.css and flag raw browser defaults, misaligned rows, or unstyled pop-out containers.
+description: Verify Orbit's --orbit-* CSS tokens, dark-theme controls, form-styling invariants, mobile touch targets, and Weekly Check-in Board cleanliness.
 ---
 
 # Design System Audit Skill
 
-1. **Token Extraction**: Read `:root` and `.dark` variables in `frontend/styles.css` (`--orbit-surface`, `--orbit-surface-alt`, `--orbit-border`, `--orbit-text`, `--orbit-muted`, `--orbit-accent`, `--orbit-radius-*`).
-2. **Native Control Check**: Scan `frontend/index.html` and `frontend/js/**` for `<select>` or `<input type="number">` elements missing `.orbit-select` or `.no-spinner`.
-3. **Row Symmetry Check**: Verify `limit` and `focus_timer` rows in `frontend/js/ui/matrix.js` share the same cell dimensions, Goal column progress bar structure, and semantic pill placement in both Weekly and Monthly modes.
-4. **Pop-Out Container Check**: Verify `frontend/js/pomodoro.js` clones `<link>`, `<style>`, and root theme classes into `documentPictureInPicture` windows with `disallowReturnToOpener: true`.
+1. **Token Extraction**: Verify `:root` and `.dark` CSS custom properties in `frontend/styles.css` (`--orbit-surface`, `--orbit-surface-alt`, `--orbit-border`, `--orbit-text`, `--orbit-muted`, `--orbit-accent`).
+2. **Form & Input Styling**:
+   - Ban `<datalist>` and `autocomplete="on"` across `frontend/`.
+   - Require `autocomplete="off"` on every `<input>` in `frontend/index.html` and `.orbit-select` on every `<select>` (backed by `frontend/js/ui/select.js`).
+   - Require `16px+` mobile inputs to avoid iOS Safari auto-zoom.
+3. **Dark-Theme Controls & Touch Targets**:
+   - Reject `#fff`, `#ffffff`, `white`, or `rgb(255, 255, 255)` button backgrounds and undefined `bg-brand-950` classes.
+   - Keep mobile touch targets `min-h-[44px]` and modals scrollable inside `100dvh`.
+4. **Board Cleanliness**: Keep Weekly Check-in Board rows/cards free of extra utility clutter (`I28.1` polish). Place secondary tools in modals (`#habitActionModal`, `#badgesModal`, `#backupModal`).
+5. **PWA Dark Launch**: Keep `theme-color` and `background_color` aligned to `#0f172a` in `frontend/index.html` and `frontend/manifest.webmanifest`.
