@@ -147,6 +147,31 @@ export function setRestDay(habitId, date, active = true, today = null) {
     });
 }
 
+export function setRestDayAll(date = null, active = true, today = null) {
+    const body = { active: Boolean(active) };
+    if (date) {
+        body.date = date;
+    }
+    if (today) {
+        body.today = today;
+    }
+    return apiFetch('/api/logs/rest-day-all', {
+        method: 'POST',
+        body: JSON.stringify(body)
+    });
+}
+
+export function exportBackup() {
+    return apiFetch('/api/export');
+}
+
+export function importBackup(payload) {
+    return apiFetch('/api/import', {
+        method: 'POST',
+        body: JSON.stringify(payload)
+    });
+}
+
 export function completeAllToday(today, category) {
     return apiFetch('/api/logs/complete-all', {
         method: 'POST',

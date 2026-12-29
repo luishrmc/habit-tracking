@@ -99,6 +99,9 @@ class MockElement {
         return this.children.filter(c => c.tagName === 'OPTION');
     }
     focus() {}
+    click() {
+        this._clicked = true;
+    }
     reset() {}
     appendChild(child) {
         child.parentNode = this;
@@ -113,6 +116,12 @@ class MockElement {
     addEventListener(type, fn) {
         if (!this._listeners.has(type)) this._listeners.set(type, []);
         this._listeners.get(type).push(fn);
+    }
+    dispatchEvent(type, event = {}) {
+        const listeners = this._listeners.get(type) || [];
+        for (const fn of listeners) {
+            fn({ target: this, ...event });
+        }
     }
     closest(selector) {
         if (selector === '[data-action]' && this.dataset.action) return this;
@@ -189,6 +198,15 @@ const habitActionModal = ensureElement('habitActionModal', 'div', 'hidden');
 ensureElement('actionModalTitle', 'h3');
 ensureElement('actionModalSubtitle', 'p');
 const actionModalBody = ensureElement('actionModalBody', 'div');
+const backupModal = ensureElement('backupModal', 'div', 'hidden');
+const restoreConfirmPanel = ensureElement('restoreConfirmPanel', 'div', 'hidden');
+const restoreBackupFileInput = ensureElement('restoreBackupFileInput', 'input');
+const confirmRestoreBtn = ensureElement('confirmRestoreBtn', 'button');
+const restorePreviewCategories = ensureElement('restorePreviewCategories', 'span');
+const restorePreviewHabits = ensureElement('restorePreviewHabits', 'span');
+const restorePreviewCompletions = ensureElement('restorePreviewCompletions', 'span');
+const restorePreviewMedals = ensureElement('restorePreviewMedals', 'span');
+const mockCreatedLinks = [];
 
 const docListeners = new Map();
 const winListeners = new Map();
@@ -205,7 +223,11 @@ globalThis.document = {
     documentElement: new MockElement('html'),
     body: new MockElement('body'),
     getElementById(id) { return elements.get(id) ?? null; },
-    createElement(tag) { return new MockElement(tag); },
+    createElement(tag) {
+        const el = new MockElement(tag);
+        if (String(tag).toLowerCase() === 'a') mockCreatedLinks.push(el);
+        return el;
+    },
     querySelectorAll() { return []; },
     querySelector() { return null; },
     addEventListener(type, fn) {
@@ -251,9 +273,55 @@ let restDayHandler = async (habitId, body) => ({
     streak_unit: 'days',
     display_badge: body.active ? 'Rest' : null
 });
+let restDayAllHandler = async body => ({
+    date: body.date,
+    active: Boolean(body.active),
+    updated_count: mockHabits.length
+});
+let exportHandler = async () => ({
+    categories: [{ name: 'Health' }],
+    habits: [{ id: 1, name: 'Run' }],
+    completions: [{ habit_id: 1, completed_date: '2026-11-28' }],
+    medal_history: [{ habit_id: 1, tier_id: 'spark' }]
+});
+let importHandler = async payload => ({
+    categories_imported: (payload.categories || []).length,
+    habits_imported: (payload.habits || []).length,
+    completions_imported: (payload.completions || []).length,
+    medal_history_imported: (payload.medal_history || []).length
+});
 
 globalThis.fetch = async (url, options = {}) => {
     const path = String(url);
+    if (path === '/api/logs/rest-day-all' && options.method === 'POST') {
+        const body = JSON.parse(options.body || '{}');
+        const payload = await restDayAllHandler(body);
+        return {
+            ok: true,
+            status: 200,
+            async json() { return payload; },
+            async text() { return JSON.stringify(payload); }
+        };
+    }
+    if (path === '/api/export') {
+        const payload = await exportHandler();
+        return {
+            ok: true,
+            status: 200,
+            async json() { return payload; },
+            async text() { return JSON.stringify(payload); }
+        };
+    }
+    if (path === '/api/import' && options.method === 'POST') {
+        const body = JSON.parse(options.body || '{}');
+        const payload = await importHandler(body);
+        return {
+            ok: true,
+            status: 200,
+            async json() { return payload; },
+            async text() { return JSON.stringify(payload); }
+        };
+    }
     const restDayMatch = path.match(/^\/api\/habits\/(\d+)\/rest-day$/);
     if (restDayMatch && options.method === 'POST') {
         const body = JSON.parse(options.body || '{}');
@@ -357,8 +425,8 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i32');
-const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i32');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i33');
+const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i33');
 
 const todayKey = toDateKey(getTodayNoon());
 const weekDays = makeWeekDays(todayKey);
@@ -406,7 +474,7 @@ assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState 
 
 // 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i32');
+await import('../frontend/js/main.js?v=i33');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -472,7 +540,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i32');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i33');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -516,11 +584,11 @@ for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptySta
     assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
 }
 
-// 6. Cache-buster ?v=i32 & #habitTimeSlotInput static checks
-assert.match(indexHtml, /styles\.css\?v=i32/, 'index.html should reference styles.css?v=i32');
-assert.match(indexHtml, /js\/main\.js\?v=i32/, 'index.html should reference js/main.js?v=i32');
-assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i32/, 'main.js should import matrix.js?v=i32');
-assert.match(mainJs, /\.\/ui\/modal\.js\?v=i32/, 'main.js should import modal.js?v=i32');
+// 6. Cache-buster ?v=i33 & #habitTimeSlotInput static checks
+assert.match(indexHtml, /styles\.css\?v=i33/, 'index.html should reference styles.css?v=i33');
+assert.match(indexHtml, /js\/main\.js\?v=i33/, 'index.html should reference js/main.js?v=i33');
+assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i33/, 'main.js should import matrix.js?v=i33');
+assert.match(mainJs, /\.\/ui\/modal\.js\?v=i33/, 'main.js should import modal.js?v=i33');
 assert.match(indexHtml, /<select[^>]*id="habitTimeSlotInput"[^>]*class="[^"]*\borbit-select\b[^"]*min-h-\[44px\][^"]*text-base sm:text-sm/, '#habitTimeSlotInput should use .orbit-select, min-h-[44px], and text-base sm:text-sm');
 
 // 7. Time-slot grouping hides empty sections & orders morning -> afternoon -> evening -> anytime
@@ -596,7 +664,7 @@ const frontendJsDir = join(frontendDir, 'js');
 const canonicalVersionMatch = indexHtml.match(/href="styles\.css\?v=([^"&]+)"/);
 assert.ok(canonicalVersionMatch, 'index.html must define canonical styles.css?v=<token>');
 const canonicalVersion = canonicalVersionMatch[1];
-assert.equal(canonicalVersion, 'i32', 'canonical cache-buster version must be i32');
+assert.equal(canonicalVersion, 'i33', 'canonical cache-buster version must be i33');
 
 const isExternalOrSkipped = ref => (
     /^(?:https?:)?\/\//i.test(ref) || ref.split('?')[0] === 'manifest.webmanifest'
@@ -942,7 +1010,7 @@ const headerSectionMatch = indexHtml.match(/<header[\s\S]*?<\/header>/i);
 assert.ok(headerSectionMatch, 'frontend/index.html must contain a <header> section');
 assert.match(headerSectionMatch[0], /id="openBadgesBtn"[^>]*data-action="open-badges"/, '#openBadgesBtn with data-action="open-badges" must exist in header');
 
-const badgesModalMatch = indexHtml.match(/<div[^>]*id="badgesModal"[\s\S]*?<\/div>\s*<script/i);
+const badgesModalMatch = indexHtml.match(/<div[^>]*id="badgesModal"[\s\S]*?(?=<div[^>]*id="backupModal")/i);
 assert.ok(badgesModalMatch, '#badgesModal must exist in frontend/index.html');
 const badgesModalHtml = badgesModalMatch[0];
 assert.match(badgesModalHtml, /data-action="close-badges"/, '#badgesModal must contain data-action="close-badges" close control');
@@ -954,7 +1022,7 @@ const badgesVisualState = ensureElement('badgesVisualState', 'div');
 const badgesSummaryBar = ensureElement('badgesSummaryBar', 'div');
 const badgesList = ensureElement('badgesList', 'div');
 
-const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i32');
+const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i33');
 assert.equal(typeof badgesMod.renderBadgesModal, 'function', 'badges_modal.js must export renderBadgesModal');
 assert.equal(typeof badgesMod.openBadgesModal, 'function', 'badges_modal.js must export openBadgesModal');
 assert.equal(typeof badgesMod.closeBadgesModal, 'function', 'badges_modal.js must export closeBadgesModal');
@@ -1225,6 +1293,162 @@ assert.match(badgesList.innerHTML, /No medals unlocked yet/, 'Trophy Room must r
 // Restore default active tab
 badgesMod.setBadgesTab('active');
 
+// 14. M13 (I36) Global "Rest All Today" & In-App Backup/Restore
+assert.match(headerSectionMatch[0], /id="openBackupBtn"[^>]*data-action="open-backup"/, '#openBackupBtn with data-action="open-backup" must exist in header');
+
+const backupModalMatch = indexHtml.match(/<div[^>]*id="backupModal"[\s\S]*?<\/div>\s*<script/i);
+assert.ok(backupModalMatch, '#backupModal must exist in frontend/index.html');
+const backupModalHtml = backupModalMatch[0];
+assert.match(backupModalHtml, /data-action="close-backup"/, '#backupModal must contain data-action="close-backup" close control');
+assert.match(backupModalHtml, /100dvh/, '#backupModal must use 100dvh viewport cap');
+assert.match(backupModalHtml, /overflow-y-auto/, '#backupModal must have scrollable overflow-y-auto body');
+assert.match(backupModalHtml, /id="downloadBackupBtn"/, '#backupModal must contain #downloadBackupBtn');
+assert.match(backupModalHtml, /id="restoreBackupFileInput"/, '#backupModal must contain #restoreBackupFileInput');
+assert.match(backupModalHtml, /id="restoreConfirmPanel"/, '#backupModal must contain #restoreConfirmPanel');
+
+// Zero clutter added to Weekly Check-in Board (matrix.js)
+assert.equal(/rest-day-all/i.test(matrixJs), false, 'matrix.js must not inject rest-day-all clutter');
+assert.equal(/backupModal|open-backup/i.test(matrixJs), false, 'matrix.js must not inject backup controls');
+
+// Zero toISOString() used for backup filename in main.js
+const handleDownloadMatch = mainJs.match(/async function handleDownloadBackup\(\)[\s\S]*?\n\}/);
+assert.ok(handleDownloadMatch, 'main.js must define handleDownloadBackup');
+assert.equal(/toISOString\s*\(/.test(handleDownloadMatch[0]), false, 'handleDownloadBackup must use local date key, never toISOString()');
+
+// Rest All Today trigger inside #habitActionModal calling POST /api/logs/rest-day-all
+mockHabits = [
+    { ...restedPositiveHabit, id: 301, rest_dates: [], today_is_rest: false },
+    { ...counterHabit, id: 302, rest_dates: [], today_is_rest: false }
+];
+const refreshForRestAllBtn = new MockElement('button');
+refreshForRestAllBtn.dataset.action = 'filter-category';
+refreshForRestAllBtn.dataset.cat = 'All';
+document.dispatchClick(refreshForRestAllBtn);
+await flushMicrotasks();
+
+const openForRestAll = new MockElement('button');
+openForRestAll.dataset.action = 'open-action-sheet';
+openForRestAll.dataset.habitId = '301';
+openForRestAll.dataset.date = todayKey;
+document.dispatchClick(openForRestAll);
+assert.match(actionModalBody.innerHTML, /data-action="toggle-rest-day-all"/, '#habitActionModal must render toggle-rest-day-all');
+assert.match(actionModalBody.innerHTML, /Rest All Today/, '#habitActionModal should label Rest All Today when not all rested');
+
+const restAllCalls = [];
+restDayAllHandler = async body => {
+    restAllCalls.push(body);
+    let updated = 0;
+    for (const h of mockHabits) {
+        const has = (h.rest_dates || []).includes(body.date);
+        if (has !== Boolean(body.active)) {
+            h.rest_dates = body.active ? [body.date] : [];
+            h.today_is_rest = Boolean(body.active && body.date === todayKey);
+            updated += 1;
+        }
+    }
+    return { date: body.date, active: Boolean(body.active), updated_count: updated };
+};
+
+const restAllBtn = new MockElement('button');
+restAllBtn.dataset.action = 'toggle-rest-day-all';
+restAllBtn.dataset.date = todayKey;
+restAllBtn.dataset.restActive = 'false';
+document.dispatchClick(restAllBtn);
+await flushMicrotasks();
+assert.equal(restAllCalls.length, 1);
+assert.deepEqual(restAllCalls[0], { date: todayKey, active: true, today: todayKey });
+assert.match(actionModalBody.innerHTML, /data-action="toggle-rest-day-all"[\s\S]*?data-rest-active="true"/, 'modal should re-render Rest All as active');
+assert.match(actionModalBody.innerHTML, /All Resting Today \(Undo\)/, 'modal should show Undo label when all rested');
+
+// Backup / Restore UI flow
+const origCreateObjectURL = globalThis.URL.createObjectURL;
+const origRevokeObjectURL = globalThis.URL.revokeObjectURL;
+let revokedUrl = null;
+globalThis.URL.createObjectURL = () => 'blob:mock-backup-url';
+globalThis.URL.revokeObjectURL = url => { revokedUrl = url; };
+
+let exportCalls = 0;
+const sampleBackupData = {
+    categories: [{ name: 'Health' }, { name: 'Focus' }],
+    habits: [{ id: 1, name: 'Run' }],
+    completions: [{ habit_id: 1, completed_date: todayKey }, { habit_id: 1, completed_date: '2026-11-27' }],
+    medal_history: [{ habit_id: 1, tier_id: 'spark' }, { habit_id: 1, tier_id: 'seed' }, { habit_id: 1, tier_id: 'sprout' }]
+};
+exportHandler = async () => {
+    exportCalls += 1;
+    return sampleBackupData;
+};
+
+const importCalls = [];
+importHandler = async payload => {
+    importCalls.push(payload);
+    return {
+        categories_imported: payload.categories.length,
+        habits_imported: payload.habits.length,
+        completions_imported: payload.completions.length,
+        medal_history_imported: (payload.medal_history || []).length
+    };
+};
+
+// Open #backupModal via #openBackupBtn click
+const openBackupTrigger = new MockElement('button');
+openBackupTrigger.id = 'openBackupBtn';
+openBackupTrigger.dataset.action = 'open-backup';
+document.dispatchClick(openBackupTrigger);
+assert.equal(backupModal.classList.contains('hidden'), false, '#openBackupBtn must open #backupModal');
+assert.equal(restoreConfirmPanel.classList.contains('hidden'), true, '#restoreConfirmPanel starts hidden');
+
+// Download Backup calls GET /api/export and triggers local date filename
+mockCreatedLinks.length = 0;
+const downloadBtn = new MockElement('button');
+downloadBtn.dataset.action = 'download-backup';
+document.dispatchClick(downloadBtn);
+await flushMicrotasks();
+assert.equal(exportCalls, 1, 'Download Backup must call GET /api/export');
+assert.equal(mockCreatedLinks.length, 1, 'Download Backup should create anchor link');
+assert.equal(mockCreatedLinks[0].download, `habit-orbit-backup-${todayKey}.json`, 'Backup filename must use local YYYY-MM-DD');
+assert.equal(mockCreatedLinks[0]._clicked, true, 'Download anchor should be clicked');
+assert.equal(revokedUrl, 'blob:mock-backup-url', 'Blob URL must be revoked after download');
+
+// Select valid backup JSON -> populates #restoreConfirmPanel BEFORE calling POST /api/import
+const mockFile = {
+    async text() {
+        return JSON.stringify(sampleBackupData);
+    }
+};
+restoreBackupFileInput.files = [mockFile];
+restoreBackupFileInput.dispatchEvent('change');
+await flushMicrotasks();
+assert.equal(importCalls.length, 0, 'Selecting file must NOT call POST /api/import before confirmation');
+assert.equal(restoreConfirmPanel.classList.contains('hidden'), false, '#restoreConfirmPanel must appear after valid file selection');
+assert.equal(restorePreviewCategories.textContent, '2');
+assert.equal(restorePreviewHabits.textContent, '1');
+assert.equal(restorePreviewCompletions.textContent, '2');
+assert.equal(restorePreviewMedals.textContent, '3');
+
+// Cancel aborts without importing
+const cancelRestoreBtn = new MockElement('button');
+cancelRestoreBtn.dataset.action = 'cancel-restore-backup';
+document.dispatchClick(cancelRestoreBtn);
+await flushMicrotasks();
+assert.equal(importCalls.length, 0, 'Cancel must abort without calling POST /api/import');
+assert.equal(restoreConfirmPanel.classList.contains('hidden'), true, 'Cancel must hide #restoreConfirmPanel');
+
+// Re-select and Confirm calls POST /api/import and shows toast with counts
+restoreBackupFileInput.files = [mockFile];
+restoreBackupFileInput.dispatchEvent('change');
+await flushMicrotasks();
+const confirmActionBtn = new MockElement('button');
+confirmActionBtn.dataset.action = 'confirm-restore-backup';
+document.dispatchClick(confirmActionBtn);
+await flushMicrotasks();
+assert.equal(importCalls.length, 1, 'Confirm must call POST /api/import');
+assert.equal(backupModal.classList.contains('hidden'), true, 'Confirm should close #backupModal');
+assert.match(lastToastText(), /Restored 1 habits, 2 logs, 2 categories, 3 medals/, 'Toast must display imported counts');
+
+globalThis.URL.createObjectURL = origCreateObjectURL;
+globalThis.URL.revokeObjectURL = origRevokeObjectURL;
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 13 frontend interaction & static checks succeeded.');
+console.log('PASS: all 14 frontend interaction & static checks succeeded.');

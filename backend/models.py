@@ -927,6 +927,22 @@ class RestDayUpdateResponse(BaseModel):
     display_badge: str | None = None
 
 
+class RestDayAllRequest(BaseModel):
+    """Request payload for toggling a neutral rest/freeze day across all active habits."""
+
+    date: str | None = None
+    active: bool = True
+    today: str | None = None
+
+
+class RestDayAllResponse(BaseModel):
+    """Result of toggling a rest/freeze day across all active habits."""
+
+    date: str
+    active: bool
+    updated_count: int
+
+
 class CompleteAllTodayRequest(BaseModel):
     """Request payload for marking all active habits complete for today."""
 

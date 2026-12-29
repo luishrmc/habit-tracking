@@ -40,7 +40,7 @@
             }
         }
     </script>
-    <link rel="stylesheet" href="styles.css?v=i32">
+    <link rel="stylesheet" href="styles.css?v=i33">
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans min-h-screen transition-colors duration-300 selection:bg-brand-500 selection:text-white pb-28">
 
@@ -94,6 +94,11 @@
                 <button id="openBadgesBtn" type="button" data-action="open-badges" class="flex items-center gap-1.5 px-2.5 sm:px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition border border-slate-200/70 dark:border-slate-700/70 text-xs sm:text-sm font-semibold whitespace-nowrap touch-manipulation" title="Orbit Trophy Case">
                     <i data-lucide="award" class="w-4 h-4 text-amber-400"></i>
                     <span class="hidden sm:inline">Badges</span>
+                </button>
+
+                <button id="openBackupBtn" type="button" data-action="open-backup" class="min-h-[44px] flex items-center gap-1.5 px-2.5 sm:px-3 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition border border-slate-200/70 dark:border-slate-700/70 text-xs sm:text-sm font-semibold whitespace-nowrap touch-manipulation" title="Backup &amp; Restore">
+                    <i data-lucide="database" class="w-4 h-4 text-sky-400"></i>
+                    <span class="hidden sm:inline">Backup</span>
                 </button>
 
                 <button type="button" data-action="toggle-theme" class="p-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 transition border border-slate-200/70 dark:border-slate-700/70" title="Toggle Light/Dark Mode">
@@ -681,6 +686,102 @@
         </div>
     </div>
 
-    <script type="module" src="js/main.js?v=i32"></script>
+    <!-- Backup & Restore Modal -->
+    <div id="backupModal" class="fixed inset-0 z-50 hidden items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm overflow-hidden">
+        <div class="border border-[var(--orbit-border)] bg-[var(--orbit-surface)] text-[var(--orbit-text)] rounded-2xl max-w-md w-full max-h-[calc(100dvh-1.5rem)] sm:max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="shrink-0 px-5 py-3.5 sm:px-6 sm:py-4 flex items-center justify-between border-b border-[var(--orbit-border)]">
+                <div class="min-w-0">
+                    <h3 class="font-bold text-lg flex items-center gap-2">
+                        <i data-lucide="database" class="w-5 h-5 text-[var(--orbit-accent-sky)] shrink-0"></i>
+                        <span>Backup &amp; Restore</span>
+                    </h3>
+                    <p class="text-xs text-[var(--orbit-muted)]">Export your Orbit data or restore from a JSON snapshot.</p>
+                </div>
+                <button type="button" data-action="close-backup" class="min-h-[44px] min-w-[44px] flex items-center justify-center p-2 rounded-xl touch-manipulation text-[var(--orbit-muted)] hover:text-[var(--orbit-text)] hover:bg-[var(--orbit-surface-alt)] transition" aria-label="Close backup modal">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 space-y-4">
+                <!-- Download Backup Section -->
+                <div class="p-4 rounded-xl bg-[var(--orbit-surface-alt)] border border-[var(--orbit-border)] space-y-3">
+                    <div class="space-y-1">
+                        <h4 class="text-sm font-semibold text-[var(--orbit-text)] flex items-center gap-2">
+                            <i data-lucide="download" class="w-4 h-4 text-[var(--orbit-accent-indigo)] shrink-0"></i>
+                            <span>Download Backup (JSON)</span>
+                        </h4>
+                        <p class="text-xs text-[var(--orbit-muted)]">Saves categories, habits, completion logs, rest days, and medal history locally.</p>
+                    </div>
+                    <button id="downloadBackupBtn" type="button" data-action="download-backup"
+                        class="w-full min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-semibold bg-brand-600 hover:bg-brand-500 text-white shadow-md shadow-brand-600/20 flex items-center justify-center gap-2 transition touch-manipulation">
+                        <i data-lucide="download" class="w-4 h-4 shrink-0"></i>
+                        <span>Download Backup (JSON)</span>
+                    </button>
+                </div>
+
+                <!-- Restore Backup Section -->
+                <div class="p-4 rounded-xl bg-[var(--orbit-surface-alt)] border border-[var(--orbit-border)] space-y-3">
+                    <div class="space-y-1">
+                        <h4 class="text-sm font-semibold text-[var(--orbit-text)] flex items-center gap-2">
+                            <i data-lucide="upload" class="w-4 h-4 text-[var(--orbit-accent-amber)] shrink-0"></i>
+                            <span>Restore Backup (JSON)</span>
+                        </h4>
+                        <p class="text-xs text-[var(--orbit-muted)]">Select an Orbit backup file. You will review counts before anything is overwritten.</p>
+                    </div>
+                    <label for="restoreBackupFileInput" class="block">
+                        <span class="sr-only">Choose backup JSON file</span>
+                        <input id="restoreBackupFileInput" type="file" accept=".json,application/json" autocomplete="off"
+                            class="block w-full min-h-[44px] px-2.5 py-2 rounded-xl bg-[var(--orbit-surface)] border border-[var(--orbit-border)] text-xs text-[var(--orbit-muted)] cursor-pointer focus:outline-none focus:ring-2 focus:ring-brand-500 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-[var(--orbit-border)] file:text-xs file:font-semibold file:bg-[var(--orbit-surface-alt)] file:text-[var(--orbit-text)] hover:file:border-[var(--orbit-accent)]">
+                    </label>
+
+                    <!-- Inline Confirmation Guard -->
+                    <div id="restoreConfirmPanel" class="hidden pt-3 border-t border-[var(--orbit-border)] space-y-3">
+                        <div class="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-2">
+                            <p class="text-xs font-semibold text-amber-400 flex items-center gap-1.5">
+                                <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0"></i>
+                                <span>This will atomically replace your current data.</span>
+                            </p>
+                            <div class="grid grid-cols-2 gap-2 text-xs">
+                                <div class="px-2.5 py-1.5 rounded-lg bg-[var(--orbit-surface)] border border-[var(--orbit-border)] flex items-center justify-between">
+                                    <span class="text-[var(--orbit-muted)]">Categories</span>
+                                    <span id="restorePreviewCategories" class="font-bold tabular-nums text-[var(--orbit-text)]">0</span>
+                                </div>
+                                <div class="px-2.5 py-1.5 rounded-lg bg-[var(--orbit-surface)] border border-[var(--orbit-border)] flex items-center justify-between">
+                                    <span class="text-[var(--orbit-muted)]">Habits</span>
+                                    <span id="restorePreviewHabits" class="font-bold tabular-nums text-[var(--orbit-text)]">0</span>
+                                </div>
+                                <div class="px-2.5 py-1.5 rounded-lg bg-[var(--orbit-surface)] border border-[var(--orbit-border)] flex items-center justify-between">
+                                    <span class="text-[var(--orbit-muted)]">Logs</span>
+                                    <span id="restorePreviewCompletions" class="font-bold tabular-nums text-[var(--orbit-text)]">0</span>
+                                </div>
+                                <div class="px-2.5 py-1.5 rounded-lg bg-[var(--orbit-surface)] border border-[var(--orbit-border)] flex items-center justify-between">
+                                    <span class="text-[var(--orbit-muted)]">Medals</span>
+                                    <span id="restorePreviewMedals" class="font-bold tabular-nums text-[var(--orbit-text)]">0</span>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="flex items-center justify-end gap-2">
+                            <button type="button" data-action="cancel-restore-backup"
+                                class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold text-[var(--orbit-muted)] hover:text-[var(--orbit-text)] bg-[var(--orbit-surface)] border border-[var(--orbit-border)] transition touch-manipulation">
+                                Cancel
+                            </button>
+                            <button id="confirmRestoreBtn" type="button" data-action="confirm-restore-backup"
+                                class="min-h-[44px] px-4 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 hover:bg-amber-500/30 text-amber-300 border border-amber-500/40 transition touch-manipulation disabled:opacity-50 disabled:cursor-not-allowed">
+                                Confirm Restore
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <div class="shrink-0 px-5 pt-3 pb-[max(0.875rem,env(safe-area-inset-bottom))] sm:px-6 sm:pb-4 flex justify-end border-t border-[var(--orbit-border)] bg-[var(--orbit-surface)]">
+                <button type="button" data-action="close-backup" class="min-h-[44px] px-4 py-2.5 rounded-xl text-xs font-semibold text-[var(--orbit-muted)] hover:text-[var(--orbit-text)] hover:bg-[var(--orbit-surface-alt)] transition touch-manipulation">
+                    Close
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script type="module" src="js/main.js?v=i33"></script>
 </body>
 </html>

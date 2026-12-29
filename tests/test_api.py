@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -2469,3 +2470,158 @@ def test_no_store_cache_headers_on_dynamic_read_endpoints(client: TestClient) ->
         assert resp.headers.get("cache-control") == "no-store, no-cache, must-revalidate", path
         assert resp.headers.get("pragma") == "no-cache", path
         assert resp.headers.get("expires") == "0", path
+
+
+def test_rest_day_all_lifecycle_parity_and_validation(client: TestClient) -> None:
+    """POST /api/logs/rest-day-all toggles all active habits, skips archived, preserves meta, and keeps parity."""
+    today = "2026-11-28"
+
+    h_pos = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Morning Walk", "emoji": "🚶", "color": "emerald"},
+    ).json()["id"]
+    h_counter = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={
+            "name": "Water",
+            "emoji": "💧",
+            "color": "sky",
+            "habit_type": "counter",
+            "daily_target": 8,
+            "step_size": 1,
+            "unit_label": "glasses",
+        },
+    ).json()["id"]
+    h_archived = client.post(
+        "/api/habits",
+        params={"today": today},
+        json={"name": "Old Habit", "emoji": "📦", "color": "slate"},
+    ).json()["id"]
+
+    # Seed counter value and an unrelated meta_json key on h_counter.
+    c_resp = client.post(
+        f"/api/habits/{h_counter}/counter",
+        json={"date": today, "today": today, "value": 3},
+    )
+    assert c_resp.status_code == 200
+    conn = get_connection()
+    try:
+        conn.execute(
+            "UPDATE habit_log_meta SET meta_json = ? WHERE habit_id = ? AND log_date = ?",
+            ('{"note": "halfway there"}', h_counter, today),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # Archive h_archived.
+    assert client.delete(f"/api/habits/{h_archived}").status_code == 200
+
+    # Invalid date format and future date return HTTP 400.
+    assert (
+        client.post(
+            "/api/logs/rest-day-all",
+            json={"date": "not-a-date", "active": True, "today": today},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/api/logs/rest-day-all",
+            json={"date": "2026-11-29", "active": True, "today": today},
+        ).status_code
+        == 400
+    )
+
+    # Activate rest day for all active habits (skips archived).
+    resp = client.post(
+        "/api/logs/rest-day-all",
+        json={"date": today, "active": True, "today": today},
+    )
+    assert resp.status_code == 200
+    assert resp.json() == {"date": today, "active": True, "updated_count": 2}
+
+    # Idempotent re-call with active=True returns updated_count == 0.
+    resp_idem = client.post(
+        "/api/logs/rest-day-all",
+        json={"date": today, "active": True, "today": today},
+    )
+    assert resp_idem.status_code == 200
+    assert resp_idem.json() == {"date": today, "active": True, "updated_count": 0}
+
+    # Archived habit was untouched.
+    conn = get_connection()
+    try:
+        arch_row = conn.execute(
+            "SELECT * FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+            (h_archived, today),
+        ).fetchone()
+        assert arch_row is None
+    finally:
+        conn.close()
+
+    # /api/badges reflects shielded visual state.
+    badges = client.get("/api/badges", params={"today": today})
+    assert badges.status_code == 200
+    assert badges.json()["visual_state"]["status"] == "shielded"
+
+    # /api/widget/summary stays locked at exactly 13 top-level keys and shows Rest.
+    widget = client.get("/api/widget/summary", params={"today": today})
+    assert widget.status_code == 200
+    expected_keys = {
+        "id",
+        "name",
+        "emoji",
+        "color",
+        "habit_type",
+        "completed_today",
+        "current_streak",
+        "streak_unit",
+        "display_badge",
+        "book_range_label",
+        "pages_read",
+        "total_pages",
+        "is_finished",
+    }
+    assert len(expected_keys) == 13
+    by_id = {item["id"]: item for item in widget.json()["habits"]}
+    assert set(by_id.keys()) == {h_pos, h_counter}
+    for hid in (h_pos, h_counter):
+        assert set(by_id[hid].keys()) == expected_keys
+        assert by_id[hid]["display_badge"] == "Rest"
+
+    # Clear rest day across all active habits; counter value and unrelated meta_json preserved.
+    clear_resp = client.post(
+        "/api/logs/rest-day-all",
+        json={"date": today, "active": False, "today": today},
+    )
+    assert clear_resp.status_code == 200
+    assert clear_resp.json() == {"date": today, "active": False, "updated_count": 2}
+
+    clear_idem = client.post(
+        "/api/logs/rest-day-all",
+        json={"date": today, "active": False, "today": today},
+    )
+    assert clear_idem.status_code == 200
+    assert clear_idem.json() == {"date": today, "active": False, "updated_count": 0}
+
+    conn = get_connection()
+    try:
+        pos_meta = conn.execute(
+            "SELECT * FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+            (h_pos, today),
+        ).fetchone()
+        assert pos_meta is None
+
+        counter_meta = conn.execute(
+            "SELECT value, meta_json FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+            (h_counter, today),
+        ).fetchone()
+        assert counter_meta is not None
+        assert counter_meta["value"] == 3.0
+        assert json.loads(counter_meta["meta_json"]) == {"note": "halfway there"}
+    finally:
+        conn.close()
+

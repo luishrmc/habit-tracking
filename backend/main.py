@@ -62,6 +62,8 @@ from backend.models import (
     RatingUpdateResponse,
     ReminderHabitItem,
     RemindersResponse,
+    RestDayAllRequest,
+    RestDayAllResponse,
     RestDayUpdateRequest,
     RestDayUpdateResponse,
     SlipUpdateRequest,
@@ -1924,6 +1926,63 @@ def update_rating_log(
     )
 
 
+def _set_habit_rest_day(
+    conn: sqlite3.Connection,
+    habit_id: int,
+    target_date_str: str,
+    active: bool,
+    now_iso: str,
+) -> bool:
+    """Upsert or clear meta.rest_day for a habit/date without clobbering other metadata.
+
+    Returns True when the effective rest state actually changed.
+    """
+    meta_row = conn.execute(
+        "SELECT value, meta_json FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+        (habit_id, target_date_str),
+    ).fetchone()
+    existing_value = meta_row["value"] if meta_row is not None else None
+    existing_meta = (
+        _parse_config_json(meta_row["meta_json"])
+        if meta_row and meta_row["meta_json"]
+        else {}
+    )
+    was_rest = existing_meta.get("rest_day") is True
+
+    merged_meta = dict(existing_meta)
+    if active:
+        merged_meta["rest_day"] = True
+        conn.execute(
+            """
+            INSERT INTO habit_log_meta (habit_id, log_date, value, meta_json, updated_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(habit_id, log_date) DO UPDATE SET
+                meta_json = excluded.meta_json,
+                updated_at = excluded.updated_at
+            """,
+            (habit_id, target_date_str, existing_value, json.dumps(merged_meta), now_iso),
+        )
+    elif meta_row is not None:
+        merged_meta.pop("rest_day", None)
+        if existing_value is None and not merged_meta:
+            conn.execute(
+                "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
+                (habit_id, target_date_str),
+            )
+        else:
+            conn.execute(
+                "UPDATE habit_log_meta SET meta_json = ?, updated_at = ? WHERE habit_id = ? AND log_date = ?",
+                (
+                    json.dumps(merged_meta) if merged_meta else None,
+                    now_iso,
+                    habit_id,
+                    target_date_str,
+                ),
+            )
+
+    return was_rest != active
+
+
 @app.post("/api/habits/{habit_id}/rest-day", response_model=RestDayUpdateResponse)
 def update_rest_day(
     habit_id: int,
@@ -1953,48 +2012,8 @@ def update_rest_day(
         )
     target_date_str = target_date_obj.isoformat()
 
-    meta_row = conn.execute(
-        "SELECT value, meta_json FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
-        (habit_id, target_date_str),
-    ).fetchone()
-    existing_value = meta_row["value"] if meta_row is not None else None
-    existing_meta = (
-        _parse_config_json(meta_row["meta_json"])
-        if meta_row and meta_row["meta_json"]
-        else {}
-    )
-
     now_iso = datetime.now().isoformat(timespec="seconds")
-    merged_meta = dict(existing_meta)
-    if payload.active:
-        merged_meta["rest_day"] = True
-        conn.execute(
-            """
-            INSERT INTO habit_log_meta (habit_id, log_date, value, meta_json, updated_at)
-            VALUES (?, ?, ?, ?, ?)
-            ON CONFLICT(habit_id, log_date) DO UPDATE SET
-                meta_json = excluded.meta_json,
-                updated_at = excluded.updated_at
-            """,
-            (habit_id, target_date_str, existing_value, json.dumps(merged_meta), now_iso),
-        )
-    else:
-        merged_meta.pop("rest_day", None)
-        if existing_value is None and not merged_meta:
-            conn.execute(
-                "DELETE FROM habit_log_meta WHERE habit_id = ? AND log_date = ?",
-                (habit_id, target_date_str),
-            )
-        else:
-            conn.execute(
-                "UPDATE habit_log_meta SET meta_json = ?, updated_at = ? WHERE habit_id = ? AND log_date = ?",
-                (
-                    json.dumps(merged_meta) if merged_meta else None,
-                    now_iso,
-                    habit_id,
-                    target_date_str,
-                ),
-            )
+    _set_habit_rest_day(conn, habit_id, target_date_str, payload.active, now_iso)
     conn.commit()
 
     logs = conn.execute(
@@ -2019,6 +2038,43 @@ def update_rest_day(
         best_streak=streaks.best,
         streak_unit=streak_unit,
         display_badge="Rest" if payload.active and target_date_str == ref_date.isoformat() else None,
+    )
+
+
+@app.post("/api/logs/rest-day-all", response_model=RestDayAllResponse)
+def update_rest_day_all(
+    payload: RestDayAllRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> RestDayAllResponse:
+    """Toggle a neutral rest/freeze day across all active (non-archived) habits."""
+    try:
+        ref_date = resolve_reference_date(payload.today)
+        target_date_str = payload.date or ref_date.isoformat()
+        target_date_obj = parse_local_date(target_date_str)
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    if target_date_obj > ref_date:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot set rest day for future dates.",
+        )
+    normalized_date = target_date_obj.isoformat()
+    now_iso = datetime.now().isoformat(timespec="seconds")
+
+    rows = conn.execute("SELECT id FROM habits WHERE archived_at IS NULL").fetchall()
+    updated_count = 0
+    for row in rows:
+        if _set_habit_rest_day(conn, int(row["id"]), normalized_date, payload.active, now_iso):
+            updated_count += 1
+    conn.commit()
+
+    return RestDayAllResponse(
+        date=normalized_date,
+        active=payload.active,
+        updated_count=updated_count,
     )
 
 

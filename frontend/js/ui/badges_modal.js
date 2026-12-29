@@ -1,4 +1,4 @@
-import { escapeHtml } from './toast.js?v=i32';
+import { escapeHtml } from './toast.js?v=i33';
 
 const VISUAL_STATUS_META = {
     thriving: { label: 'Thriving', icon: 'sparkles' },

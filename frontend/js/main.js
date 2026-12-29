@@ -4,16 +4,19 @@ import {
     createCategory,
     createHabit,
     deleteCategory,
+    exportBackup,
     fetchArchivedHabits,
     fetchBadges,
     fetchCategories,
     fetchGCalStatus,
     fetchHabits,
     fetchStats,
+    importBackup,
     permanentlyDeleteHabit,
     reorderHabits,
     restoreHabit,
     setRestDay,
+    setRestDayAll,
     syncGCalNow,
     toggleLog,
     updateChecklistLog,
@@ -21,18 +24,18 @@ import {
     updateHabit,
     updateRatingLog,
     updateSlipLog
-} from './api.js?v=i32';
-import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i32';
-import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i32';
-import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i32';
-import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i32';
-import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i32';
-import { closeBadgesModal, openBadgesModal, renderBadgesModal, setBadgesTab } from './ui/badges_modal.js?v=i32';
-import { renderKPIs } from './ui/kpis.js?v=i32';
-import { renderMatrix } from './ui/matrix.js?v=i32';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i32';
-import { initCustomSelects } from './ui/select.js?v=i32';
-import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i32';
+} from './api.js?v=i33';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i33';
+import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i33';
+import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i33';
+import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i33';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i33';
+import { closeBadgesModal, openBadgesModal, renderBadgesModal, setBadgesTab } from './ui/badges_modal.js?v=i33';
+import { renderKPIs } from './ui/kpis.js?v=i33';
+import { renderMatrix } from './ui/matrix.js?v=i33';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i33';
+import { initCustomSelects } from './ui/select.js?v=i33';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i33';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
@@ -600,9 +603,123 @@ async function handleSyncGCalNow() {
     }
 }
 
+let pendingBackupPayload = null;
+
+function resetRestorePanel() {
+    pendingBackupPayload = null;
+    const panel = document.getElementById('restoreConfirmPanel');
+    const fileInput = document.getElementById('restoreBackupFileInput');
+    const confirmBtn = document.getElementById('confirmRestoreBtn');
+    if (panel) panel.classList.add('hidden');
+    if (fileInput) fileInput.value = '';
+    if (confirmBtn) confirmBtn.disabled = false;
+}
+
+function openBackupModal() {
+    const modal = document.getElementById('backupModal');
+    if (!modal) return;
+    resetRestorePanel();
+    modal.classList.remove('hidden');
+    modal.classList.add('flex');
+    syncBodyScrollLock();
+    if (typeof window.lucide !== 'undefined') {
+        window.lucide.createIcons();
+    }
+}
+
+function closeBackupModal() {
+    const modal = document.getElementById('backupModal');
+    if (!modal) return;
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+    resetRestorePanel();
+    syncBodyScrollLock();
+}
+
+async function handleDownloadBackup() {
+    try {
+        const data = await exportBackup();
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const filename = `habit-orbit-backup-${toDateKey(getTodayNoon())}.json`;
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        URL.revokeObjectURL(url);
+        showToast(`Saved ${filename}`, 'emerald');
+    } catch (error) {
+        showToast(error.message || 'Failed to download backup', 'amber');
+    }
+}
+
+async function handleBackupFileSelected(event) {
+    const input = event.target;
+    const file = input && input.files ? input.files[0] : null;
+    if (!file) {
+        resetRestorePanel();
+        return;
+    }
+    try {
+        const text = await file.text();
+        const parsed = JSON.parse(text);
+        if (
+            !parsed ||
+            typeof parsed !== 'object' ||
+            !Array.isArray(parsed.categories) ||
+            !Array.isArray(parsed.habits) ||
+            !Array.isArray(parsed.completions)
+        ) {
+            throw new Error('Invalid backup format: expected categories, habits, and completions arrays.');
+        }
+        pendingBackupPayload = parsed;
+        const setEl = (id, count) => {
+            const el = document.getElementById(id);
+            if (el) el.textContent = String(count);
+        };
+        setEl('restorePreviewCategories', parsed.categories.length);
+        setEl('restorePreviewHabits', parsed.habits.length);
+        setEl('restorePreviewCompletions', parsed.completions.length);
+        setEl('restorePreviewMedals', Array.isArray(parsed.medal_history) ? parsed.medal_history.length : 0);
+
+        const panel = document.getElementById('restoreConfirmPanel');
+        if (panel) panel.classList.remove('hidden');
+        if (typeof window.lucide !== 'undefined') {
+            window.lucide.createIcons();
+        }
+    } catch (error) {
+        resetRestorePanel();
+        showToast(error.message || 'Could not read backup JSON file.', 'amber');
+    }
+}
+
+async function handleConfirmRestore() {
+    if (!pendingBackupPayload) return;
+    const confirmBtn = document.getElementById('confirmRestoreBtn');
+    if (confirmBtn) confirmBtn.disabled = true;
+    try {
+        const res = await importBackup(pendingBackupPayload);
+        resetRestorePanel();
+        closeBackupModal();
+        showToast(
+            `Restored ${res.habits_imported} habits, ${res.completions_imported} logs, ${res.categories_imported} categories, ${res.medal_history_imported} medals`,
+            'emerald'
+        );
+        await Promise.all([refreshDashboard(), refreshGCalStatus()]);
+    } catch (error) {
+        if (confirmBtn) confirmBtn.disabled = false;
+        showToast(error.message || 'Restore failed.', 'amber');
+    }
+}
+
+function handleCancelRestore() {
+    resetRestorePanel();
+}
+
 function handleExportJson() {
-    window.location.href = '/api/export';
-    showToast('Downloading JSON backup...', 'indigo');
+    handleDownloadBackup();
 }
 
 function renderCategoryManageList() {
@@ -679,7 +796,7 @@ let activeActionHabitId = null;
 let activeActionDate = null;
 
 function syncBodyScrollLock() {
-    const anyOpen = ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal', 'badgesModal'].some(id => {
+    const anyOpen = ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal', 'badgesModal', 'backupModal'].some(id => {
         const el = document.getElementById(id);
         return el && !el.classList.contains('hidden');
     });
@@ -707,8 +824,16 @@ function renderActionModalBody() {
 
     const restDates = Array.isArray(habit.rest_dates) ? habit.rest_dates : [];
     const isRest = restDates.includes(activeActionDate);
+    const activeHabits = state.habits || [];
+    const allRested = activeHabits.length > 0 && activeHabits.every(
+        h => Array.isArray(h.rest_dates) && h.rest_dates.includes(activeActionDate)
+    );
+    const isTodayAction = activeActionDate === toDateKey(getTodayNoon());
+    const restAllLabel = allRested
+        ? (isTodayAction ? 'All Resting Today (Undo)' : 'All Resting (Undo)')
+        : (isTodayAction ? 'Rest All Today' : 'Rest All (This Day)');
     const restToggleHtml = `
-        <div class="pt-3 border-t border-slate-200/80 dark:border-slate-800">
+        <div class="pt-3 border-t border-slate-200/80 dark:border-slate-800 space-y-2">
             <button type="button"
                 data-action="toggle-rest-day"
                 data-habit-id="${habit.id}"
@@ -722,7 +847,19 @@ function renderActionModalBody() {
                 </span>
                 <span class="text-[11px] font-semibold uppercase tracking-wider shrink-0">${isRest ? 'On' : 'Off'}</span>
             </button>
-            <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5">Protects your streak for this day without affecting completion rate.</p>
+            <button type="button"
+                data-action="toggle-rest-day-all"
+                data-date="${activeActionDate}"
+                data-rest-active="${allRested ? 'true' : 'false'}"
+                aria-pressed="${allRested ? 'true' : 'false'}"
+                class="orbit-rest-toggle w-full min-h-[44px] px-3.5 py-2.5 rounded-xl flex items-center justify-between gap-3 text-left transition touch-manipulation">
+                <span class="inline-flex items-center gap-2.5 min-w-0">
+                    <i data-lucide="shield-check" class="w-4 h-4 shrink-0"></i>
+                    <span class="text-sm font-semibold truncate">${restAllLabel}</span>
+                </span>
+                <span class="text-[11px] font-semibold uppercase tracking-wider shrink-0">${allRested ? 'On' : 'All'}</span>
+            </button>
+            <p class="text-[11px] text-slate-500 dark:text-slate-400">Protects streaks for this day without affecting completion rate.</p>
         </div>
     `;
 
@@ -1046,6 +1183,31 @@ async function handleToggleRestDay(habitId, dateKey, nextActive) {
     }
 }
 
+async function handleToggleRestDayAll(dateKey, nextActive) {
+    const todayKey = toDateKey(getTodayNoon());
+    if (dateKey > todayKey) {
+        showToast('Cannot log future dates!', 'amber');
+        return;
+    }
+    try {
+        const res = await setRestDayAll(dateKey, nextActive, todayKey);
+        await refreshDashboard({ backgroundRefresh: true });
+        if (activeActionHabitId !== null && activeActionDate === dateKey) {
+            renderActionModalBody();
+        }
+        const count = res && typeof res.updated_count === 'number' ? res.updated_count : 0;
+        const dayLabel = dateKey === todayKey ? 'today' : dateKey;
+        showToast(
+            res && res.active
+                ? `All ${count} habit${count === 1 ? '' : 's'} shielded for ${dayLabel}`
+                : `Rest day cleared for ${count} habit${count === 1 ? '' : 's'}`,
+            res && res.active ? 'indigo' : 'slate'
+        );
+    } catch (error) {
+        showToast(error.message || 'Could not update rest day for all habits', 'amber');
+    }
+}
+
 function closeCategoryModal() {
     const modal = document.getElementById('categoryModal');
     if (!modal) return;
@@ -1162,6 +1324,12 @@ function bindEvents() {
             if (habitId && dateKey) {
                 handleToggleRestDay(habitId, dateKey, !isCurrentlyRest);
             }
+        } else if (action === 'toggle-rest-day-all') {
+            const dateKey = target.dataset.date || activeActionDate || toDateKey(getTodayNoon());
+            const isCurrentlyAllRest = target.dataset.restActive === 'true';
+            if (dateKey) {
+                handleToggleRestDayAll(dateKey, !isCurrentlyAllRest);
+            }
         } else if (action === 'toggle-slot-collapse') {
             toggleCollapsedSlot(target.dataset.slot);
             renderDashboard({ backgroundRefresh: true });
@@ -1182,6 +1350,16 @@ function bindEvents() {
             handleOpenBadges();
         } else if (action === 'close-badges') {
             closeBadgesModal();
+        } else if (action === 'open-backup') {
+            openBackupModal();
+        } else if (action === 'close-backup') {
+            closeBackupModal();
+        } else if (action === 'download-backup') {
+            handleDownloadBackup();
+        } else if (action === 'confirm-restore-backup') {
+            handleConfirmRestore();
+        } else if (action === 'cancel-restore-backup') {
+            handleCancelRestore();
         } else if (action === 'set-badges-tab') {
             setBadgesTab(target.dataset.tab || 'active');
         } else if (action === 'restore-habit') {
@@ -1297,6 +1475,11 @@ function bindEvents() {
         syncCalendarToggle.addEventListener('change', syncHabitGCalFields);
     }
 
+    const restoreFileInput = document.getElementById('restoreBackupFileInput');
+    if (restoreFileInput) {
+        restoreFileInput.addEventListener('change', handleBackupFileSelected);
+    }
+
     const matrixScrollContainer = document.getElementById('matrixScrollContainer');
     if (matrixScrollContainer) {
         matrixScrollContainer.addEventListener(
@@ -1343,10 +1526,11 @@ function bindEvents() {
             closeCategoryModal();
             closeActionModal();
             closeBadgesModal();
+            closeBackupModal();
         }
     });
 
-    ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal', 'badgesModal'].forEach(id => {
+    ['habitModal', 'archivedModal', 'categoryModal', 'habitActionModal', 'badgesModal', 'backupModal'].forEach(id => {
         const modalEl = document.getElementById(id);
         if (!modalEl) return;
         modalEl.addEventListener('click', event => {
@@ -1356,6 +1540,7 @@ function bindEvents() {
                 else if (id === 'categoryModal') closeCategoryModal();
                 else if (id === 'habitActionModal') closeActionModal();
                 else if (id === 'badgesModal') closeBadgesModal();
+                else if (id === 'backupModal') closeBackupModal();
             }
         });
     });

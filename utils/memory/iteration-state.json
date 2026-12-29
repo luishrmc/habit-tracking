@@ -1,22 +1,27 @@
 {
-  "iteration_id": "iter-2026-12-29-38",
-  "goal": "M12 Polish / Hygiene Pass (I35): Google Calendar Cleanup Audit + Widget Code Hygiene",
+  "iteration_id": "iter-2026-12-29-39",
+  "goal": "M13 (I36): Global Rest All Today (Vacation / Sick Day) & In-App Backup/Restore (?v=i33)",
   "checkpoints": {
     "planner-architect": {
-      "iteration_id": "iter-2026-12-29-38",
+      "iteration_id": "iter-2026-12-29-39",
       "status": "completed",
-      "summary": "Audited backend/gcal_sync.py, backend/main.py (create/update/archive/delete/restore/gcal sync routes), tests/test_gcal.py, and mobile/scriptable/habit-widget.js:650-710. Found 2 real GCal cleanup gaps: (1) update_habit (un-sync) and delete_or_archive_habit (archive) unconditionally clear gcal_event_id even when delete_habit_event returns False (disconnected/error), risking orphaned remote events; (2) POST /api/gcal/sync excludes archived habits and reconcile_all_habits does not check archived_at, so lingering archived gcal_event_ids are never cleaned up. Confirmed hard delete and 404/410 handling are already sound. Confirmed redundant ternary in mobile/scriptable/habit-widget.js:703-705 (isRest ? resolveMedalPalette(badge) : resolveMedalPalette(badge)). Wrote scoped contract to utils/plan/current-iteration.md."
+      "summary": "Audited backend/main.py, backend/models.py, frontend/index.html, frontend/js/api.js, frontend/js/main.js, frontend/js/dates.js, frontend/js/ui/{archived_modal,badges_modal}.js, frontend/styles.css, tests/test_frontend_interactions.mjs, and tests/test_api.py. Wrote minimal exact contract to utils/plan/current-iteration.md: extract _set_habit_rest_day helper and add POST /api/logs/rest-day-all (zero migrations, backend/database.py untouched); add #openBackupBtn + #backupModal (Download JSON using local toDateKey + Restore JSON with inline confirmation guard) and Rest All Today .orbit-rest-toggle inside #habitActionModal (zero Weekly Check-in Board clutter, zero new JS files); bump ?v=i32 -> ?v=i33 uniformly across 2 HTML refs and 23 ES imports; WidgetHabitItem locked at 13 keys."
+    },
+    "ui-design-architect": {
+      "iteration_id": "iter-2026-12-29-39",
+      "status": "completed",
+      "summary": "Implemented frontend M13 (I36): added #openBackupBtn next to #openBadgesBtn and #backupModal (100dvh, overflow-y-auto, --orbit-* dark tokens, min-h-[44px] touch targets, Download Backup JSON using local toDateKey, Restore Backup JSON file input with autocomplete=\"off\" and inline #restoreConfirmPanel confirmation guard) in frontend/index.html; added setRestDayAll, exportBackup, and importBackup relative /api/... helpers in frontend/js/api.js; added compact Rest All Today .orbit-rest-toggle inside #habitActionModal (zero clutter on Weekly Check-in Board / matrix.js) and wired backup/restore modal, Escape/backdrop/scroll-lock, and file preview/confirm/cancel handlers in frontend/js/main.js; bumped ?v=i32 -> ?v=i33 uniformly across all 2 HTML refs and 23 ES module imports (verified 0 remaining ?v=i32, 0 toISOString, 0 un-busted local imports, all JS passed node --check)."
     },
     "fullstack-engineer": {
-      "iteration_id": "iter-2026-12-29-38",
+      "iteration_id": "iter-2026-12-29-39",
       "status": "completed",
-      "summary": "Applied minimal GCal cleanup fixes in backend/main.py and backend/gcal_sync.py: (1) guarded _set_habit_gcal_event_id(conn, habit_id, None) on gcal_sync.delete_habit_event(...) returning True in update_habit (un-sync) and delete_or_archive_habit (archive); (2) added archived_at to _build_gcal_habit_row; (3) passed include_archived=True to _fetch_habits_with_logs in trigger_gcal_sync; (4) forced wants_sync = False when row.get('archived_at') is truthy in reconcile_all_habits. Verified zero regressions with .venv/bin/pytest -q (93 passed, 1 warning)."
+      "summary": "Implemented backend M13 (I36): added RestDayAllRequest and RestDayAllResponse to backend/models.py (WidgetHabitItem locked at 13 keys, backend/database.py untouched); extracted _set_habit_rest_day(conn, habit_id, target_date_str, active, now_iso) -> bool in backend/main.py preserving existing habit_log_meta value/metadata keys and returning True only when rest state changes; reused _set_habit_rest_day in POST /api/habits/{habit_id}/rest-day; added POST /api/logs/rest-day-all validating local YYYY-MM-DD (rejecting future/invalid dates with HTTP 400) and toggling all active (archived_at IS NULL) habits in a single transaction; left GET /api/export and POST /api/import untouched; verified .venv/bin/pytest -q (99 passed) and WidgetHabitItem 13-key lock."
     },
     "independent-critic-verifier": {
-      "iteration_id": "iter-2026-12-29-38",
+      "iteration_id": "iter-2026-12-29-39",
       "status": "completed",
       "verdict": "APPROVE",
-      "summary": "Verified git status/diff: backend/database.py, frontend/, and all 9 unstaged Gemini 4 Hydrogen -> Helium harness files are untouched. Confirmed backend/main.py and backend/gcal_sync.py diffs match the minimal contract cleanly, mobile/scriptable/habit-widget.js only removed the redundant ternary (node --check OK), and WidgetHabitItem remains locked at 13 top-level keys. Ran bash .gemini/hooks/verify-iteration.sh."
+      "summary": "Verified git status/diff against utils/plan/current-iteration.md and all invariants: backend/database.py, mobile/scriptable/habit-widget.js, and 9 unstaged Gemini 4 Hydrogen->Helium harness files untouched; WidgetHabitItem locked at 13 keys; _set_habit_rest_day preserves unrelated meta_json keys and value; POST /api/logs/rest-day-all rejects invalid/future dates with HTTP 400; uniform ?v=i33 across 2 HTML refs and 23/23 ES imports (0 ?v=i32, 0 un-busted, 13 JS files); 0 toISOString() in frontend/; #backupModal uses --orbit-* dark tokens, 100dvh, overflow-y-auto, min-h-[44px], autocomplete=\"off\", and inline #restoreConfirmPanel guard before POST /api/import; zero clutter on matrix.js. Passed .venv/bin/pytest -v (100 passed), node tests/test_frontend_interactions.mjs (14/14 passed), and node tests/test_scriptable_widget.mjs (14/14 passed)."
     }
   }
 }

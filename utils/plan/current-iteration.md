@@ -1,101 +1,109 @@
-# Current Iteration Contract — M12 Polish / Hygiene Pass (I35): GCal Cleanup Audit + Widget Code Hygiene
+# Current Iteration Contract — `iter-2026-12-29-39`
 
-- **iteration_id**: `iter-2026-12-29-38`
-- **phase**: M12 Polish / Hygiene Pass (I35)
-- **status**: Planned (ready for `fullstack-engineer` → `independent-critic-verifier`)
+## Milestone / Scope
+**M13 (I36): Global "Rest All Today" (Vacation / Sick Day) & In-App Backup/Restore**
+Uniform cache-buster: `?v=i32` → `?v=i33`.
 
-## Scope & Strict Boundaries
-
-- **In Scope**:
-  - `backend/main.py` (conditional `gcal_event_id` clearing on archive/un-sync + include archived habits during `POST /api/gcal/sync` cleanup)
-  - `backend/gcal_sync.py` (guard `reconcile_all_habits` so archived rows never re-create/update remote events)
-  - `tests/test_gcal.py` (targeted tests for archive, permanent delete, un-sync, disconnected retention, manual reconcile cleanup of archived habits, and remote `404`/`410`)
-  - `mobile/scriptable/habit-widget.js` (single-line redundant ternary cleanup in `drawMedalImage`)
-- **Out of Scope / Locked**:
-  - Zero changes to `backend/database.py`.
-  - Zero changes to `frontend/`.
-  - `WidgetHabitItem` strictly locked at **13 top-level keys**.
-  - Do NOT touch the 9 unstaged `Gemini 4 Hydrogen -> Helium` harness files.
+## Locked / Out of Scope
+- `backend/database.py` — **untouched** (zero schema migrations; reuses `habit_log_meta.meta_json`).
+- `mobile/scriptable/habit-widget.js` — **untouched**.
+- `WidgetHabitItem` (`backend/models.py:1049-1064`) — **locked at 13 top-level keys**.
+- 9 unstaged `Gemini 4 Hydrogen -> Helium` harness files — **untouched**.
+- Weekly Check-in Board (`frontend/js/ui/matrix.js`) — **untouched** (preserve I28.1 polish; zero extra clutter).
+- Do NOT add new files under `frontend/js/` (keeps Check #9 at 13 JS files / 23 local ES module imports).
 
 ---
 
-## 1. Audit Findings
+## A. Backend Contract (`fullstack-engineer`)
 
-### 1.1 Google Calendar Cleanup Paths
+### 1. `backend/models.py` (after `RestDayUpdateResponse`, ~line 922)
+Add two Pydantic models:
+- `RestDayAllRequest(BaseModel)`:
+  - `date: str | None = None` (local `YYYY-MM-DD`; defaults to resolved `today`)
+  - `active: bool = True`
+  - `today: str | None = None` (optional client local today anchor)
+- `RestDayAllResponse(BaseModel)`:
+  - `date: str`
+  - `active: bool`
+  - `updated_count: int`
 
-| Path | Current Behavior | Verdict |
-|---|---|---|
-| **Archive** (`DELETE /api/habits/{id}`, `permanent=false`) | `backend/main.py:1100-1102` calls `gcal_sync.delete_habit_event(str(old_event_id))` then **unconditionally** calls `_set_habit_gcal_event_id(conn, habit_id, None)` even when `delete_habit_event` returns `False` (disconnected/offline/API error). | **Real gap** — wipes local `gcal_event_id` when remote delete failed, permanently orphaning the remote event. |
-| **Hard delete** (`DELETE /api/habits/{id}?permanent=true`) | `backend/main.py:1091-1096` calls `gcal_sync.delete_habit_event(str(old_event_id))` best-effort and deletes the row from SQLite. Fail-soft: local delete succeeds even when disconnected or on `404`/`410`. | **OK** — no change needed (row is gone after commit). |
-| **Un-sync** (`PATCH /api/habits/{id}`, `sync_to_calendar: True -> False`) | `backend/main.py:1037-1039` calls `gcal_sync.delete_habit_event(str(old_event_id))` then **unconditionally** calls `_set_habit_gcal_event_id(conn, habit_id, None)` even when `delete_habit_event` returns `False`. (`PATCH` rejects already-archived habits with `404`.) | **Real gap** — same orphan-event bug as archive when GCal is disconnected or returns a transient error. |
-| **Manual re-sync** (`POST /api/gcal/sync`) | `backend/main.py:2995` calls `_fetch_habits_with_logs(conn, category=None)` (`archived_at IS NULL`). Archived habits with a lingering `gcal_event_id` are never reconciled. Additionally, `backend/gcal_sync.py:299` computes `wants_sync` without checking `archived_at`. | **Real gap** — lingering remote events on archived habits are never cleaned up on manual re-sync. |
-| **Remote `404` / `410` idempotency & fail-soft** | `delete_habit_event` (`backend/gcal_sync.py:249-271`) treats `404` and `410` as success (`_set_last_error(None); return True`), returns `False` when disconnected or on other errors, and never raises. `sync_habit_event` (`backend/gcal_sync.py:225-246`) recreates events on `404`/`410` during `update` and returns `None` on errors without raising. | **OK** — no change needed. |
-
-### 1.2 Widget Code Hygiene (`mobile/scriptable/habit-widget.js`)
-
-Lines `703-705` inside `drawMedalImage`:
-```js
-  const palette = isRest
-    ? resolveMedalPalette(badge)
-    : resolveMedalPalette(badge);
-```
-Both branches of the ternary are identical.
-
----
-
-## 2. Minimal Contracted Changes
-
-### 2.1 `backend/main.py`
-1. In `_build_gcal_habit_row(row)` (`backend/main.py:203-212`):
-   - Add `"archived_at": row["archived_at"]` to the returned dict.
-2. In `update_habit` (`backend/main.py:1037-1039`, un-sync branch):
-   - Only clear `gcal_event_id` when `delete_habit_event` returns `True`:
-     ```python
-     if not wants_sync and old_event_id:
-         if gcal_sync.delete_habit_event(str(old_event_id)):
-             _set_habit_gcal_event_id(conn, habit_id, None)
-     ```
-3. In `delete_or_archive_habit` (`backend/main.py:1100-1102`, archive branch):
-   - Only clear `gcal_event_id` when `delete_habit_event` returns `True`:
-     ```python
-     if old_event_id:
-         if gcal_sync.delete_habit_event(str(old_event_id)):
-             _set_habit_gcal_event_id(conn, habit_id, None)
-     ```
-4. In `trigger_gcal_sync` (`backend/main.py:2995`):
-   - Pass `include_archived=True` to `_fetch_habits_with_logs(conn, category=None, include_archived=True)`.
-
-### 2.2 `backend/gcal_sync.py`
-1. In `reconcile_all_habits` (`backend/gcal_sync.py:299`):
-   - Treat archived rows as `wants_sync = False` so lingering `gcal_event_id`s are deleted (and never re-created or updated):
-     ```python
-     is_archived = bool(row.get("archived_at"))
-     wants_sync = (not is_archived) and bool(row.get("sync_to_calendar")) and bool(row.get("reminder_time"))
-     ```
-
-### 2.3 `mobile/scriptable/habit-widget.js`
-1. Replace lines `703-705` in `drawMedalImage`:
-   ```js
-     const palette = resolveMedalPalette(badge);
-   ```
+### 2. `backend/main.py`
+1. **Extract helper** `_set_habit_rest_day(conn: sqlite3.Connection, habit_id: int, target_date_str: str, active: bool, now_iso: str) -> bool` from `update_rest_day` (`lines 1953-1990`):
+   - Preserves existing `value` and other `meta_json` keys (`slip`, `note`, etc.).
+   - When `active=True`, sets `merged_meta["rest_day"] = True` and upserts into `habit_log_meta`.
+   - When `active=False`, removes `"rest_day"` from `merged_meta`; deletes row only if `existing_value is None and not merged_meta`, otherwise updates `meta_json` (`None` if empty).
+   - Returns `True` if effective rest state actually changed (`was_rest != active`), else `False`.
+   - Reuse `_set_habit_rest_day` inside `POST /api/habits/{habit_id}/rest-day` (no commit change, identical response shape).
+2. **Add endpoint** `@app.post("/api/logs/rest-day-all", response_model=RestDayAllResponse)` right after `update_rest_day` (before `complete_all_today` at line 2013):
+   - Parse `ref_date = resolve_reference_date(payload.today)` and `target_date_str = payload.date or ref_date.isoformat()`.
+   - Validate with `parse_local_date(target_date_str)`; return HTTP `400` on invalid format or if `target_date_obj > ref_date`.
+   - Query all active habits: `SELECT id FROM habits WHERE archived_at IS NULL`.
+   - Call `_set_habit_rest_day(conn, int(row["id"]), target_date_str, payload.active, now_iso)` for each active habit in a single transaction, counting `updated_count` where the state changed.
+   - Commit once and return `RestDayAllResponse(date=target_date_str, active=payload.active, updated_count=updated_count)`.
+3. **Reuse existing** `GET /api/export` (`lines 1192-1241`) and atomic `POST /api/import` (`lines 1244-1467`) with zero changes.
+4. **Automatic parity**: `stats`, `badges`, `reminders`, and `widget/summary` (`visual_state: "shielded"`) already read `habit_log_meta.meta_json` via `_fetch_rest_dates_by_habit`; verify in tests with zero edits to those endpoints.
 
 ---
 
-## 3. Targeted Tests to Add (`tests/test_gcal.py`)
+## B. Frontend Contract (`ui-design-architect`)
 
-Add targeted mocked tests covering:
-1. **Archive while connected**: `DELETE /api/habits/{id}` deletes the remote event from `_FakeCalendarService` and clears `gcal_event_id` (`archived_only=true` shows `gcal_event_id is None`).
-2. **Permanent delete while connected**: `DELETE /api/habits/{id}?permanent=true` deletes the remote event from `_FakeCalendarService` and removes the DB row.
-3. **Un-sync while disconnected (fail-soft retention)**: `PATCH /api/habits/{id}` with `sync_to_calendar=False` when `_build_service` returns `None` returns HTTP `200`, keeps `sync_to_calendar is False`, and **retains** `gcal_event_id` locally so a later sync can clean up the remote event.
-4. **Archive while disconnected + manual `POST /api/gcal/sync` cleanup**:
-   - Archive a synced habit while `_build_service` returns `None`: returns HTTP `200`, retains `gcal_event_id` locally while archived.
-   - Reconnect `_build_service` and call `POST /api/gcal/sync`: reports `deleted == 1`, `created == 0`, `updated == 0`, `errors == 0`, removes the remote event, and clears `gcal_event_id` on the archived habit (does not recreate it).
-5. **Remote `404` and `410` idempotency**:
-   - Verify `delete_habit_event` returns `True` (and clears `_last_error`) for **both** HTTP `404` and HTTP `410` (currently only `410` is tested).
+### 1. `frontend/index.html`
+- **Header button** (next to `#openBadgesBtn`, lines ~95-100):
+  - Add `#openBackupBtn` (`type="button"`, `data-action="open-backup"`, `min-h-[44px]` or matching header button height, icon-only on `<sm` + `Backup` label on `sm:` so mobile 390px fits cleanly without crowding).
+  - Use Lucide `database` or `hard-drive` icon.
+- **New `#backupModal`** (alongside `#badgesModal`, before `<script type="module" src="js/main.js?v=i33">`):
+  - Full-viewport backdrop matching existing modals (`max-h-[calc(100dvh-1.5rem)] sm:max-h-[85vh]`, `overflow-y-auto`, `--orbit-*` dark surface/border/accent tokens, `min-h-[44px]` touch targets).
+  - Close controls wired to `data-action="close-backup"`.
+  - **Download Backup (JSON)** section:
+    - Button `#downloadBackupBtn` (`data-action="download-backup"`, `min-h-[44px]`).
+    - Calls `GET /api/export` and downloads `habit-orbit-backup-YYYY-MM-DD.json` (using local `toDateKey(getTodayNoon())`, never `toISOString()`).
+  - **Restore Backup (JSON)** section:
+    - `<input id="restoreBackupFileInput" type="file" accept=".json,application/json" autocomplete="off">`.
+    - Hidden inline confirmation panel `#restoreConfirmPanel` (shown only after valid JSON file is selected) displaying parsed counts (`categories`, `habits`, `completions`, `medal_history`), overwrite warning, **Confirm Restore** button (`#confirmRestoreBtn`, `data-action="confirm-restore-backup"`, `min-h-[44px]`), and **Cancel** button (`data-action="cancel-restore-backup"`, `min-h-[44px]`).
+- **Cache-buster**: bump `styles.css?v=i32` → `?v=i33` and `js/main.js?v=i32` → `?v=i33`.
 
-## 4. Verification Commands
+### 2. `frontend/js/api.js`
+Add two helpers (relative `/api/...` paths):
+- `setRestDayAll(date = null, active = true, today = null)` → `POST /api/logs/rest-day-all`
+- `importBackup(payload)` → `POST /api/import`
 
-- `.venv/bin/pytest tests/test_gcal.py -v`
-- `.venv/bin/pytest -v`
-- `node --check mobile/scriptable/habit-widget.js`
-- `node tests/test_widget.mjs` (if present; confirm in verifier step)
+### 3. `frontend/js/main.js`
+- Import `importBackup`, `setRestDayAll` from `./api.js?v=i33`.
+- **Rest All Today toggle inside `#habitActionModal`** (`renderActionModalBody`, right below the single-habit `.orbit-rest-toggle` block):
+  - Add a compact `.orbit-rest-toggle` button with `data-action="toggle-rest-day-all"`, `data-date="${activeActionDate}"`, `data-rest-active="${allRested ? 'true' : 'false'}"`, `aria-pressed="${allRested ? 'true' : 'false'}"`, `min-h-[44px]`.
+  - Label: `Rest All Today` / `All Resting (Undo)` (or date-aware if `activeActionDate !== todayKey`).
+  - Handler `handleToggleRestDayAll(dateKey, nextActive)`: calls `setRestDayAll(dateKey, nextActive, todayKey)`, shows toast with `updated_count`, refreshes dashboard (`refreshDashboard({ backgroundRefresh: true })`), and re-renders `#habitActionModal`.
+- **Backup & Restore handlers**:
+  - `openBackupModal()` / `closeBackupModal()` (registered in `syncBodyScrollLock()`, `Escape` key handler, and backdrop-click listener alongside existing 5 modals).
+  - `handleDownloadBackup()`: fetches `/api/export`, creates Blob URL, triggers download as `habit-orbit-backup-${toDateKey(getTodayNoon())}.json`, revokes URL, shows toast. (Update existing `handleExportJson` or delegate to `handleDownloadBackup` so Quick Actions `Export` stays consistent.)
+  - `handleBackupFileSelected(event)`: reads file text, parses JSON, verifies required arrays (`categories`, `habits`, `completions`), stores pending payload, populates & reveals `#restoreConfirmPanel` with counts. Shows amber toast on invalid JSON/shape.
+  - `handleConfirmRestore()`: calls `importBackup(pendingBackupPayload)`, clears pending state & file input, hides `#restoreConfirmPanel`, closes `#backupModal`, shows emerald toast with imported counts (`habits_imported`, `completions_imported`, `categories_imported`, `medal_history_imported`), and refreshes dashboard + GCal status.
+  - `handleCancelRestore()`: clears pending state & file input, hides `#restoreConfirmPanel`.
+- **Event delegation** in `bindEvents()`: handle `open-backup`, `close-backup`, `download-backup`, `confirm-restore-backup`, `cancel-restore-backup`, `toggle-rest-day-all`, plus `change` listener on `#restoreBackupFileInput`.
+
+### 4. Uniform Cache-Buster (`?v=i32` → `?v=i33`)
+Update all 2 HTML refs + 23 local ES module imports:
+- `frontend/index.html` (2 refs)
+- `frontend/js/main.js` (12 imports)
+- `frontend/js/ui/modal.js` (4 imports)
+- `frontend/js/ui/archived_modal.js` (3 imports)
+- `frontend/js/ui/matrix.js` (3 imports)
+- `frontend/js/ui/badges_modal.js` (1 import)
+
+---
+
+## C. Tests & Verification (`independent-critic-verifier`)
+1. `tests/test_api.py`:
+   - `POST /api/logs/rest-day-all`: activates all active habits (skips archived), idempotent re-call returns `updated_count == 0`, deactivates all cleanly, preserves existing `habit_log_meta` values (e.g., counter value / checklist / slip note), rejects future and invalid dates with HTTP `400`.
+   - Parity check: when all active habits are rested today, `GET /api/widget/summary` returns `visual_state.status == "shielded"` and `WidgetHabitItem` stays locked at exactly 13 keys.
+2. `tests/test_frontend_interactions.mjs`:
+   - Update Check #12 dynamic import path to `badges_modal.js?v=i33`.
+   - Add Check #14 verifying:
+     - `#openBackupBtn` exists in `<header>` with `data-action="open-backup"`.
+     - `#backupModal` uses `100dvh`, `overflow-y-auto`, `data-action="close-backup"`, `#downloadBackupBtn`, `#restoreBackupFileInput`, and `#restoreConfirmPanel`.
+     - `toggle-rest-day-all` renders inside `#habitActionModal` and sends `POST /api/logs/rest-day-all`.
+     - Zero `toISOString()` used for backup filename in `main.js`.
+3. Run verification gates:
+   - `.venv/bin/pytest -v`
+   - `node tests/test_frontend_interactions.mjs`
+   - `bash .gemini/hooks/verify-iteration.sh`
