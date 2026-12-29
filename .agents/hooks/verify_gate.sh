@@ -111,4 +111,9 @@ python3 .agents/hooks/design_audit_gate.py
 echo "[OK][verify-gate] Running memory_check.py..."
 python3 .agents/hooks/memory_check.py
 
+if [[ "${RUN_E2E:-0}" == "1" ]]; then
+    echo "[OK][verify-gate] Running Playwright E2E smoke test..."
+    node tests/e2e/smoke.spec.mjs
+fi
+
 echo "[OK][verify-gate] All Harness v2 gates passed."

@@ -1,0 +1,13 @@
+{
+  "name": "habit-tracking",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:frontend": "node tests/test_frontend_interactions.mjs",
+    "test:widget": "node tests/test_scriptable_widget.mjs",
+    "test:e2e": "node tests/e2e/smoke.spec.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.66.1"
+  }
+}

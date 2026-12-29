@@ -26,3 +26,6 @@ __pycache__/
 # Agent harness runtime artifacts
 out/
 
+
+# Node dev tooling (Playwright E2E)
+node_modules/
