@@ -430,9 +430,9 @@ await runTest("Static JSC safety checks", () => {
   const baseUrlMatches = SOURCE.match(/^\s*const\s+BASE_URL\s*=/gm) || [];
   assert.equal(baseUrlMatches.length, 1, "Must declare exactly one const BASE_URL =");
   assert.equal(
-    /const\s+OPEN_URL_ON_TAP\s*=\s*false\s*;/.test(SOURCE),
+    /const\s+OPEN_URL_ON_TAP\s*=\s*true\s*;/.test(SOURCE),
     true,
-    "Must set OPEN_URL_ON_TAP = false"
+    "Must set OPEN_URL_ON_TAP = true"
   );
 });
 
@@ -1201,6 +1201,108 @@ await runTest("Top-level try/catch renders visible fallback widget on DrawContex
   assert.ok(
     texts.some((t) => t.includes("Habit Orbit — Render Error:") && t.includes(errMsg)),
     `fallback widget must display render error message, got: ${JSON.stringify(texts)}`
+  );
+});
+
+await runTest("Habit-specific deep links and badges deep link wire across Small, Medium, and Large widgets", async () => {
+  const baseUrlMatch = SOURCE.match(/^\s*const\s+BASE_URL\s*=\s*"([^"]+)"/m);
+  assert.ok(baseUrlMatch, "Must declare const BASE_URL string literal");
+  const baseUrl = baseUrlMatch[1];
+  const badgesUrl = baseUrl + "/?open=badges";
+  const expectedHabitUrl = (id) => baseUrl + "/?habit=" + encodeURIComponent(String(id));
+
+  const summary = makeSummary({ habits: makeHabits(6) });
+
+  // Large: default widget.url = BASE_URL + "/", habit cards -> /?habit=<id>, medal shelf + headline pill -> /?open=badges
+  const largeRes = await makeHarness({
+    widgetFamily: "large",
+    responseSummary: summary,
+  }).run();
+  assert.equal(largeRes.consoleErrors.length, 0);
+  assert.equal(largeRes.widget.url, baseUrl + "/", "Large widget.url must default to BASE_URL + '/'");
+  const largeStacks = collectStacks(largeRes.widget);
+  const largeHabitUrls = largeStacks.map((s) => s.url).filter((u) => typeof u === "string" && u.includes("/?habit="));
+  assert.equal(largeHabitUrls.length, 6, "Large widget must attach habit deep links to all 6 habit cards");
+  for (const h of summary.habits) {
+    assert.ok(
+      largeHabitUrls.includes(expectedHabitUrl(h.id)),
+      `Large widget must link habit ${h.id} to ${expectedHabitUrl(h.id)}`
+    );
+  }
+  const largeBadgeStacks = largeStacks.filter((s) => s.url === badgesUrl);
+  assert.ok(
+    largeBadgeStacks.length >= 2,
+    "Large widget must attach /?open=badges to both headlinePill and Medal Shelf"
+  );
+
+  // Medium: default widget.url = BASE_URL + "/", 4 cards -> /?habit=<id>, header + pill -> /?open=badges
+  const medRes = await makeHarness({
+    widgetFamily: "medium",
+    responseSummary: summary,
+  }).run();
+  assert.equal(medRes.consoleErrors.length, 0);
+  assert.equal(medRes.widget.url, baseUrl + "/", "Medium widget.url must default to BASE_URL + '/'");
+  const medStacks = collectStacks(medRes.widget);
+  const medHabitUrls = medStacks.map((s) => s.url).filter((u) => typeof u === "string" && u.includes("/?habit="));
+  assert.equal(medHabitUrls.length, 4, "Medium widget must attach habit deep links to all 4 habit cards");
+  const uniqueMedHabitUrls = new Set(medHabitUrls);
+  assert.equal(uniqueMedHabitUrls.size, 4, "Medium widget habit card deep links must be distinct");
+  const validHabitUrls = new Set(summary.habits.map((h) => expectedHabitUrl(h.id)));
+  for (const u of medHabitUrls) {
+    assert.ok(validHabitUrls.has(u), `Medium widget card url ${u} must match a habit deep link`);
+  }
+  const medBadgeStacks = medStacks.filter((s) => s.url === badgesUrl);
+  assert.ok(
+    medBadgeStacks.length >= 2,
+    "Medium widget must attach /?open=badges to both header and status pill"
+  );
+
+  // Small multi-habit: default widget.url = BASE_URL + "/", rows -> /?habit=<id>
+  const smallMultiRes = await makeHarness({
+    widgetFamily: "small",
+    widgetParameter: "",
+    responseSummary: summary,
+  }).run();
+  assert.equal(smallMultiRes.consoleErrors.length, 0);
+  assert.equal(smallMultiRes.widget.url, baseUrl + "/", "Small multi-habit widget.url must default to BASE_URL + '/'");
+  const smallStacks = collectStacks(smallMultiRes.widget);
+  const smallHabitUrls = smallStacks.map((s) => s.url).filter((u) => typeof u === "string" && u.includes("/?habit="));
+  assert.ok(smallHabitUrls.length >= 1, "Small multi-habit widget must attach habit deep links to rows");
+  for (const u of smallHabitUrls) {
+    assert.ok(validHabitUrls.has(u), `Small row url ${u} must match a habit deep link`);
+  }
+
+  // Small single-habit: widget.url points to /?habit=<id>
+  const singleRes = await makeHarness({
+    widgetFamily: "small",
+    widgetParameter: "102",
+    responseSummary: summary,
+  }).run();
+  assert.equal(singleRes.consoleErrors.length, 0);
+  assert.equal(singleRes.widget.url, expectedHabitUrl(102), "Single-habit Small widget.url must point to /?habit=102");
+
+  // Encoding check for habit IDs containing spaces/special characters
+  const encodedRes = await makeHarness({
+    widgetFamily: "small",
+    widgetParameter: "alpha beta",
+    responseSummary: makeSummary({
+      habits: [
+        {
+          id: "alpha beta",
+          name: "Encoded Habit",
+          emoji: "🔗",
+          color: "indigo",
+          completed_today: false,
+          current_streak: 1,
+          streak_unit: "days",
+        },
+      ],
+    }),
+  }).run();
+  assert.equal(
+    encodedRes.widget.url,
+    baseUrl + "/?habit=" + encodeURIComponent("alpha beta"),
+    "Deep link must encode special characters in habit.id"
   );
 });
 

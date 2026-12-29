@@ -15,6 +15,7 @@ import {
     permanentlyDeleteHabit,
     reorderHabits,
     restoreHabit,
+    setNetworkStatusHandler,
     setRestDay,
     setRestDayAll,
     syncGCalNow,
@@ -24,18 +25,18 @@ import {
     updateHabit,
     updateRatingLog,
     updateSlipLog
-} from './api.js?v=i33';
-import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i33';
-import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i33';
-import { getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i33';
-import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i33';
-import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i33';
-import { closeBadgesModal, openBadgesModal, renderBadgesModal, setBadgesTab } from './ui/badges_modal.js?v=i33';
-import { renderKPIs } from './ui/kpis.js?v=i33';
-import { renderMatrix } from './ui/matrix.js?v=i33';
-import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i33';
-import { initCustomSelects } from './ui/select.js?v=i33';
-import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i33';
+} from './api.js?v=i34';
+import { renderStreakComparisonChart, renderWeeklyBarChart, resizeChartPane } from './charts.js?v=i34';
+import { CATEGORIES, TIME_SLOT_ORDER } from './config.js?v=i34';
+import { addDays, getMonthDays, getMonthLabel, getTodayNoon, getWeekDays, toDateKey } from './dates.js?v=i34';
+import { initTheme, state, toggleCollapsedSlot, toggleTheme } from './state.js?v=i34';
+import { closeArchivedModal, openArchivedModal, renderArchivedList } from './ui/archived_modal.js?v=i34';
+import { closeBadgesModal, openBadgesModal, renderBadgesModal, setBadgesTab } from './ui/badges_modal.js?v=i34';
+import { renderKPIs } from './ui/kpis.js?v=i34';
+import { renderMatrix } from './ui/matrix.js?v=i34';
+import { closeModal, getGCalFormPayload, openModal, renderCategorySelect, renderModalPickers, syncHabitGCalFields, syncHabitTypeFields } from './ui/modal.js?v=i34';
+import { initCustomSelects } from './ui/select.js?v=i34';
+import { escapeHtml, showToast, triggerCelebration } from './ui/toast.js?v=i34';
 
 function renderCategoryFilterBar() {
     const bar = document.getElementById('categoryFilterBar');
@@ -85,6 +86,164 @@ function renderViewModeToggle() {
     monthBtn.classList.toggle('is-active', isMonth);
 }
 
+const GRACE_DISMISSED_KEY = 'orbit_grace_dismissed_v1';
+
+function setOfflineBannerVisible(visible) {
+    const banner = document.getElementById('offlineBanner');
+    if (!banner) return;
+    banner.classList.toggle('hidden', !visible);
+}
+
+function getGraceDismissedDate() {
+    try {
+        if (typeof localStorage === 'undefined' || !localStorage) return null;
+        return localStorage.getItem(GRACE_DISMISSED_KEY);
+    } catch (_error) {
+        return null;
+    }
+}
+
+function setGraceDismissedDate(todayKey) {
+    try {
+        if (typeof localStorage === 'undefined' || !localStorage) return;
+        localStorage.setItem(GRACE_DISMISSED_KEY, todayKey);
+    } catch (_error) {
+        // Ignore storage errors (private browsing / mock env)
+    }
+}
+
+function getYesterdayGraceHabits(yesterdayKey) {
+    return (state.habits || []).filter(habit => {
+        if (!habit || habit.habit_type === 'clean_streak') return false;
+        const completed = Array.isArray(habit.completed_dates) ? habit.completed_dates : [];
+        const restDates = Array.isArray(habit.rest_dates) ? habit.rest_dates : [];
+        return !completed.includes(yesterdayKey) && !restDates.includes(yesterdayKey);
+    });
+}
+
+function renderYesterdayGraceStrip() {
+    const strip = document.getElementById('yesterdayGraceStrip');
+    const label = document.getElementById('yesterdayGraceLabel');
+    const pillsContainer = document.getElementById('yesterdayGracePills');
+    if (!strip || !pillsContainer) return;
+
+    const now = new Date();
+    const todayKey = toDateKey(getTodayNoon());
+    const yesterdayKey = toDateKey(addDays(getTodayNoon(), -1));
+
+    if (now.getHours() >= 12 || getGraceDismissedDate() === todayKey) {
+        strip.classList.add('hidden');
+        return;
+    }
+
+    const pending = getYesterdayGraceHabits(yesterdayKey);
+    if (pending.length === 0) {
+        strip.classList.add('hidden');
+        return;
+    }
+
+    if (label) {
+        label.textContent = `Yesterday: ${pending.length} habit${pending.length === 1 ? '' : 's'} left`;
+    }
+
+    const actionSheetTypes = new Set(['counter', 'checklist', 'rating']);
+    const pillsHtml = pending.map(habit => {
+        const isSheet = actionSheetTypes.has(habit.habit_type);
+        const actionAttr = isSheet ? 'open-action-sheet' : 'grace-log-yesterday';
+        const emoji = habit.emoji ? `<span aria-hidden="true">${escapeHtml(habit.emoji)}</span>` : '';
+        return `
+            <button type="button"
+                data-action="${actionAttr}"
+                data-habit-id="${habit.id}"
+                data-date="${yesterdayKey}"
+                class="orbit-grace-pill">
+                ${emoji}
+                <span class="truncate max-w-[160px]">${escapeHtml(habit.name)}</span>
+            </button>
+        `;
+    }).join('');
+
+    if (pillsContainer.dataset.renderedHtml !== pillsHtml) {
+        pillsContainer.dataset.renderedHtml = pillsHtml;
+        pillsContainer.innerHTML = pillsHtml;
+    }
+    strip.classList.remove('hidden');
+}
+
+function stripQueryParams(keys) {
+    if (
+        typeof window === 'undefined' ||
+        !window.location ||
+        !window.history ||
+        typeof window.history.replaceState !== 'function'
+    ) {
+        return;
+    }
+    const params = new URLSearchParams(window.location.search || '');
+    let changed = false;
+    keys.forEach(k => {
+        if (params.has(k)) {
+            params.delete(k);
+            changed = true;
+        }
+    });
+    if (!changed) return;
+    const qs = params.toString();
+    const nextUrl = `${window.location.pathname || '/'}${qs ? `?${qs}` : ''}${window.location.hash || ''}`;
+    window.history.replaceState({}, '', nextUrl);
+}
+
+let deepLinkHandled = false;
+
+function handleStartupDeepLink() {
+    if (deepLinkHandled) return;
+    deepLinkHandled = true;
+    if (typeof window === 'undefined' || !window.location || !window.location.search) {
+        return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('open') === 'badges') {
+        stripQueryParams(['open']);
+        handleOpenBadges();
+        return;
+    }
+
+    const habitParam = params.get('habit');
+    if (!habitParam) return;
+    stripQueryParams(['habit']);
+
+    const habit = (state.habits || []).find(h => String(h.id) === String(habitParam));
+    if (!habit) return;
+
+    const slot = TIME_SLOT_ORDER.includes(habit.time_slot) ? habit.time_slot : 'anytime';
+    if (state.collapsedSlots && state.collapsedSlots[slot]) {
+        toggleCollapsedSlot(slot);
+        renderDashboard({ backgroundRefresh: true });
+    }
+
+    const desktopRow = document.querySelector(`tr[data-habit-id="${habit.id}"]`);
+    const mobileCard = document.querySelector(`[data-mobile-habit-id="${habit.id}"]`);
+    const targetEl = (desktopRow && desktopRow.offsetParent !== null)
+        ? desktopRow
+        : (mobileCard || desktopRow);
+
+    if (targetEl) {
+        if (typeof targetEl.scrollIntoView === 'function') {
+            targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        if (targetEl.classList) {
+            targetEl.classList.add('orbit-deep-link-highlight');
+            setTimeout(() => {
+                targetEl.classList.remove('orbit-deep-link-highlight');
+            }, 2400);
+        }
+    }
+
+    if (['counter', 'checklist', 'clean_streak', 'rating'].includes(habit.habit_type)) {
+        openActionModal(habit.id, toDateKey(getTodayNoon()));
+    }
+}
+
 function renderDashboard({ backgroundRefresh = false } = {}) {
     const today = getTodayNoon();
     const todayKey = toDateKey(today);
@@ -111,6 +270,7 @@ function renderDashboard({ backgroundRefresh = false } = {}) {
     resetBtn.textContent = isMonth ? 'This Month' : 'Today';
 
     renderViewModeToggle();
+    renderYesterdayGraceStrip();
 
     const chartOpts = { animate: !backgroundRefresh };
     if (state.stats) {
@@ -1264,7 +1424,17 @@ function bindEvents() {
         if (!target) return;
 
         const action = target.dataset.action;
-        if (action === 'toggle-date') {
+        if (action === 'retry-offline') {
+            refreshDashboard();
+            refreshGCalStatus();
+        } else if (action === 'dismiss-yesterday-grace') {
+            const todayKey = toDateKey(getTodayNoon());
+            setGraceDismissedDate(todayKey);
+            renderYesterdayGraceStrip();
+        } else if (action === 'grace-log-yesterday') {
+            const yesterdayKey = target.dataset.date || toDateKey(addDays(getTodayNoon(), -1));
+            handleToggleDate(Number(target.dataset.habitId), yesterdayKey);
+        } else if (action === 'toggle-date') {
             handleToggleDate(Number(target.dataset.habitId), target.dataset.date);
         } else if (action === 'open-action-sheet') {
             openActionModal(Number(target.dataset.habitId), target.dataset.date);
@@ -1548,12 +1718,14 @@ function bindEvents() {
 
 const LIVE_SYNC_INTERVAL_MS = 10000;
 
-window.addEventListener('DOMContentLoaded', () => {
+window.addEventListener('DOMContentLoaded', async () => {
+    setNetworkStatusHandler(isOnline => setOfflineBannerVisible(!isOnline));
     initTheme();
     initCustomSelects();
     renderCategoryFilterBar();
     bindEvents();
-    refreshDashboard();
+    await refreshDashboard();
+    handleStartupDeepLink();
     refreshGCalStatus();
 
     setInterval(() => {

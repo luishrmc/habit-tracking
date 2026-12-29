@@ -1,5 +1,18 @@
 const BASE_URL = "https://g15.tail41ba90.ts.net:8000";
-const OPEN_URL_ON_TAP = false;
+const OPEN_URL_ON_TAP = true;
+
+function buildHabitDeepLink(habitId) {
+  if (!OPEN_URL_ON_TAP) return null;
+  if (habitId === undefined || habitId === null) return null;
+  const trimmed = String(habitId).trim();
+  if (!trimmed) return null;
+  return BASE_URL + "/?habit=" + encodeURIComponent(trimmed);
+}
+
+function buildBadgesDeepLink() {
+  if (!OPEN_URL_ON_TAP) return null;
+  return BASE_URL + "/?open=badges";
+}
 
 const THEME = {
   bg: new Color("#0f172a"),
@@ -1003,6 +1016,10 @@ function addMedalShelf(parent, featuredBadges, habits) {
   shelf.backgroundColor = new Color("#0f172a", 0.58);
   shelf.cornerRadius = 10;
   shelf.spacing = 6;
+  const badgesUrl = buildBadgesDeepLink();
+  if (badgesUrl) {
+    shelf.url = badgesUrl;
+  }
 
   for (let i = 0; i < items.length; i++) {
     const badge = items[i];
@@ -1179,6 +1196,10 @@ function addHabitRow(parent, habit, isSmall) {
   const row = parent.addStack();
   row.layoutHorizontally();
   row.centerAlignContent();
+  const habitUrl = habit ? buildHabitDeepLink(habit.id) : null;
+  if (habitUrl) {
+    row.url = habitUrl;
+  }
 
   const indicatorSize = isSmall ? 10 : 11;
   const emojiSize = isSmall ? 10 : 11;
@@ -1240,6 +1261,10 @@ function addHabitGridCard(parent, habit, cardWidth, cardHeight, badge, compact) 
   card.borderWidth = theme.borderWidth;
   card.cornerRadius = isCompact ? 9 : 10;
   card.size = new Size(cardWidth, cardHeight);
+  const habitUrl = habit ? buildHabitDeepLink(habit.id) : null;
+  if (habitUrl) {
+    card.url = habitUrl;
+  }
 
   const medalEl = card.addImage(drawMedalImage(medalBadge, medalPx, habit.emoji));
   medalEl.imageSize = new Size(medalDisplay, medalDisplay);
@@ -1301,6 +1326,10 @@ function addMediumHabitCard(parent, habit, badge, cardWidth, cardHeight) {
   card.borderWidth = theme.borderWidth;
   card.cornerRadius = 10;
   card.size = new Size(cardWidth, cardHeight);
+  const habitUrl = habit ? buildHabitDeepLink(habit.id) : null;
+  if (habitUrl) {
+    card.url = habitUrl;
+  }
 
   const medalEl = card.addImage(drawMedalImage(medalBadge, 56, habit.emoji));
   medalEl.imageSize = new Size(24, 24);
@@ -1388,7 +1417,7 @@ function buildSingleHabitSmallWidget(habit, cacheMeta, visualState, featuredBadg
   const status = visualState ? visualState.status : "thriving";
   const w = createBaseWidget(status, 316, 316);
   if (OPEN_URL_ON_TAP) {
-    w.url = BASE_URL;
+    w.url = buildHabitDeepLink(habit && habit.id) || BASE_URL + "/";
   }
   w.setPadding(12, 12, 11, 12);
 
@@ -1501,7 +1530,7 @@ function buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges) {
 
   const w = createBaseWidget(visualStatus, 676, 316);
   if (OPEN_URL_ON_TAP) {
-    w.url = BASE_URL;
+    w.url = BASE_URL + "/";
   }
   w.setPadding(10, 12, 9, 12);
 
@@ -1517,6 +1546,10 @@ function buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges) {
   const header = w.addStack();
   header.layoutHorizontally();
   header.centerAlignContent();
+  const badgesUrl = buildBadgesDeepLink();
+  if (badgesUrl) {
+    header.url = badgesUrl;
+  }
 
   const brand = header.addText("Orbit");
   brand.font = Font.boldSystemFont(13);
@@ -1530,6 +1563,9 @@ function buildMediumWidget(safeData, cacheMeta, visualState, featuredBadges) {
     pill.setPadding(2, 6, 2, 6);
     pill.backgroundColor = new Color(statusHex, 0.16);
     pill.cornerRadius = 6;
+    if (badgesUrl) {
+      pill.url = badgesUrl;
+    }
 
     const dot = pill.addText("●");
     dot.font = Font.systemFont(6);
@@ -1655,7 +1691,7 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
   const bgHeight = isLarge ? 708 : 316;
   const w = createBaseWidget(visualStatus, bgWidth, bgHeight);
   if (OPEN_URL_ON_TAP) {
-    w.url = BASE_URL;
+    w.url = BASE_URL + "/";
   }
   if (isLarge) {
     w.setPadding(12, 14, 10, 14);
@@ -1717,6 +1753,10 @@ function buildWidget(data, isSmall, isLarge, cacheMeta, widgetParam) {
     headlinePill.setPadding(2, 7, 2, 7);
     headlinePill.backgroundColor = new Color(statusHex, 0.14);
     headlinePill.cornerRadius = 6;
+    const badgesUrl = buildBadgesDeepLink();
+    if (badgesUrl) {
+      headlinePill.url = badgesUrl;
+    }
 
     const headlineDot = headlinePill.addText("●");
     headlineDot.font = Font.systemFont(7);

@@ -1,6 +1,6 @@
-import { COLOR_PALETTES } from '../config.js?v=i33';
-import { state } from '../state.js?v=i33';
-import { escapeHtml } from './toast.js?v=i33';
+import { COLOR_PALETTES } from '../config.js?v=i34';
+import { state } from '../state.js?v=i34';
+import { escapeHtml } from './toast.js?v=i34';
 
 export function renderArchivedList() {
     const listEl = document.getElementById('archivedHabitsList');

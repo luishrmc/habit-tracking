@@ -425,8 +425,8 @@ function lastToastText() {
     return last ? last.textContent : '';
 }
 
-const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i33');
-const { toDateKey, getTodayNoon } = await import('../frontend/js/dates.js?v=i33');
+const { renderMatrix } = await import('../frontend/js/ui/matrix.js?v=i34');
+const { toDateKey, getTodayNoon, addDays } = await import('../frontend/js/dates.js?v=i34');
 
 const todayKey = toDateKey(getTodayNoon());
 const weekDays = makeWeekDays(todayKey);
@@ -474,7 +474,7 @@ assert.equal(emptyState.classList.contains('hidden'), false, '#emptyHabitsState 
 
 // 2. Simulate #gcalSyncBtn click lifecycle via real main.js
 mockHabits = [completedHabit, incompleteHabit];
-await import('../frontend/js/main.js?v=i33');
+await import('../frontend/js/main.js?v=i34');
 for (const fn of winListeners.get('DOMContentLoaded') || []) {
     fn();
 }
@@ -540,7 +540,7 @@ timeInput.value = '08:30';
 const durationInput = ensureElement('habitDurationInput', 'input');
 durationInput.value = '30';
 
-const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i33');
+const { setNotifyBeforeValue, getGCalFormPayload } = await import('../frontend/js/ui/modal.js?v=i34');
 
 setNotifyBeforeValue(notifySelect, 15);
 assert.equal(notifySelect.value, '15', 'preset 15 should select cleanly');
@@ -584,11 +584,11 @@ for (const token of ['statusRemainingBtn', 'set-status-filter', 'allDoneEmptySta
     assert.equal(mainJs.includes(token), false, `${token} should be absent from frontend/js/main.js`);
 }
 
-// 6. Cache-buster ?v=i33 & #habitTimeSlotInput static checks
-assert.match(indexHtml, /styles\.css\?v=i33/, 'index.html should reference styles.css?v=i33');
-assert.match(indexHtml, /js\/main\.js\?v=i33/, 'index.html should reference js/main.js?v=i33');
-assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i33/, 'main.js should import matrix.js?v=i33');
-assert.match(mainJs, /\.\/ui\/modal\.js\?v=i33/, 'main.js should import modal.js?v=i33');
+// 6. Cache-buster ?v=i34 & #habitTimeSlotInput static checks
+assert.match(indexHtml, /styles\.css\?v=i34/, 'index.html should reference styles.css?v=i34');
+assert.match(indexHtml, /js\/main\.js\?v=i34/, 'index.html should reference js/main.js?v=i34');
+assert.match(mainJs, /\.\/ui\/matrix\.js\?v=i34/, 'main.js should import matrix.js?v=i34');
+assert.match(mainJs, /\.\/ui\/modal\.js\?v=i34/, 'main.js should import modal.js?v=i34');
 assert.match(indexHtml, /<select[^>]*id="habitTimeSlotInput"[^>]*class="[^"]*\borbit-select\b[^"]*min-h-\[44px\][^"]*text-base sm:text-sm/, '#habitTimeSlotInput should use .orbit-select, min-h-[44px], and text-base sm:text-sm');
 
 // 7. Time-slot grouping hides empty sections & orders morning -> afternoon -> evening -> anytime
@@ -664,7 +664,7 @@ const frontendJsDir = join(frontendDir, 'js');
 const canonicalVersionMatch = indexHtml.match(/href="styles\.css\?v=([^"&]+)"/);
 assert.ok(canonicalVersionMatch, 'index.html must define canonical styles.css?v=<token>');
 const canonicalVersion = canonicalVersionMatch[1];
-assert.equal(canonicalVersion, 'i33', 'canonical cache-buster version must be i33');
+assert.equal(canonicalVersion, 'i34', 'canonical cache-buster version must be i34');
 
 const isExternalOrSkipped = ref => (
     /^(?:https?:)?\/\//i.test(ref) || ref.split('?')[0] === 'manifest.webmanifest'
@@ -1022,7 +1022,7 @@ const badgesVisualState = ensureElement('badgesVisualState', 'div');
 const badgesSummaryBar = ensureElement('badgesSummaryBar', 'div');
 const badgesList = ensureElement('badgesList', 'div');
 
-const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i33');
+const badgesMod = await import('../frontend/js/ui/badges_modal.js?v=i34');
 assert.equal(typeof badgesMod.renderBadgesModal, 'function', 'badges_modal.js must export renderBadgesModal');
 assert.equal(typeof badgesMod.openBadgesModal, 'function', 'badges_modal.js must export openBadgesModal');
 assert.equal(typeof badgesMod.closeBadgesModal, 'function', 'badges_modal.js must export closeBadgesModal');
@@ -1449,6 +1449,241 @@ assert.match(lastToastText(), /Restored 1 habits, 2 logs, 2 categories, 3 medals
 globalThis.URL.createObjectURL = origCreateObjectURL;
 globalThis.URL.revokeObjectURL = origRevokeObjectURL;
 
+// 15. M14 (I37) PWA dark launch polish, offline banner, Morning Yesterday Grace strip, and deep links
+// 15a. PWA dark launch meta & manifest checks
+assert.match(indexHtml, /<meta\s+name="theme-color"\s+content="#0f172a"\s*\/?>/i, 'index.html theme-color must be #0f172a');
+assert.match(indexHtml, /<meta\s+name="apple-mobile-web-app-status-bar-style"\s+content="black-translucent"\s*\/?>/i, 'index.html must set apple-mobile-web-app-status-bar-style to black-translucent');
+const manifestJson = JSON.parse(readFileSync(new URL('../frontend/manifest.webmanifest', import.meta.url), 'utf8'));
+assert.equal(manifestJson.theme_color, '#0f172a', 'manifest.webmanifest theme_color must be #0f172a');
+assert.equal(manifestJson.background_color, '#0f172a', 'manifest.webmanifest background_color must be #0f172a');
+
+// Zero clutter in matrix.js
+for (const token of ['yesterdayGraceStrip', 'offlineBanner', 'orbit-deep-link-highlight']) {
+    assert.equal(matrixJs.includes(token), false, `${token} must be absent from frontend/js/ui/matrix.js`);
+}
+
+// 15b. #offlineBanner static markup + live network rejection/recovery flow
+const offlineBannerMatch = indexHtml.match(/<div[^>]*id="offlineBanner"[\s\S]*?<\/div>\s*<\/div>/i);
+assert.ok(offlineBannerMatch, '#offlineBanner must exist in frontend/index.html');
+assert.match(offlineBannerMatch[0], /\bhidden\b/, '#offlineBanner must start hidden');
+assert.match(offlineBannerMatch[0], /id="offlineRetryBtn"[\s\S]*?data-action="retry-offline"/, '#offlineRetryBtn must wire data-action="retry-offline"');
+assert.match(offlineBannerMatch[0], /min-h-\[44px\]/, '#offlineRetryBtn must use min-h-[44px] touch target');
+
+const offlineBannerEl = ensureElement('offlineBanner', 'div', 'hidden');
+const origFetch = globalThis.fetch;
+let retryCount = 0;
+globalThis.fetch = async () => {
+    retryCount += 1;
+    throw new TypeError('Failed to fetch');
+};
+const offlineRetryTrigger = new MockElement('button');
+offlineRetryTrigger.id = 'offlineRetryBtn';
+offlineRetryTrigger.dataset.action = 'retry-offline';
+document.dispatchClick(offlineRetryTrigger);
+await flushMicrotasks();
+assert.equal(offlineBannerEl.classList.contains('hidden'), false, '#offlineBanner must appear on network fetch rejection');
+assert.ok(retryCount >= 1, 'Clicking Retry must trigger a retry fetch');
+
+// Restore fetch so subsequent response auto-hides #offlineBanner
+globalThis.fetch = origFetch;
+document.dispatchClick(offlineRetryTrigger);
+await flushMicrotasks();
+assert.equal(offlineBannerEl.classList.contains('hidden'), true, '#offlineBanner must auto-hide once a fetch receives a response');
+
+// 15c. Morning Yesterday Grace strip
+const graceStripEl = ensureElement('yesterdayGraceStrip', 'section', 'hidden');
+const graceLabelEl = ensureElement('yesterdayGraceLabel', 'span');
+const gracePillsEl = ensureElement('yesterdayGracePills', 'div');
+const yesterdayKey = toDateKey(addDays(getTodayNoon(), -1));
+
+const cleanStreakHabit = {
+    id: 401,
+    name: 'No Soda',
+    emoji: '🚫',
+    color: 'rose',
+    habit_type: 'clean_streak',
+    time_slot: 'anytime',
+    completed_dates: [],
+    rest_dates: [],
+    current_streak: 5,
+    best_streak: 10,
+    streak_unit: 'days'
+};
+const gracePendingHabit = {
+    id: 402,
+    name: 'Evening Walk',
+    emoji: '🚶',
+    color: 'emerald',
+    habit_type: 'positive',
+    time_slot: 'evening',
+    completed_dates: [],
+    rest_dates: [],
+    current_streak: 2,
+    best_streak: 8,
+    streak_unit: 'days'
+};
+const graceRestedHabit = {
+    id: 403,
+    name: 'Meditation',
+    emoji: '🧘',
+    color: 'indigo',
+    habit_type: 'positive',
+    time_slot: 'morning',
+    completed_dates: [],
+    rest_dates: [yesterdayKey],
+    current_streak: 4,
+    best_streak: 4,
+    streak_unit: 'days'
+};
+
+const triggerRefresh = async () => {
+    const btn = new MockElement('button');
+    btn.dataset.action = 'filter-category';
+    btn.dataset.cat = 'All';
+    document.dispatchClick(btn);
+    await flushMicrotasks();
+};
+
+const origGetHours = Date.prototype.getHours;
+try {
+    localStorage.removeItem('orbit_grace_dismissed_v1');
+    mockHabits = [cleanStreakHabit, gracePendingHabit, graceRestedHabit];
+
+    // Local hour >= 12 -> hidden
+    Date.prototype.getHours = () => 14;
+    await triggerRefresh();
+    assert.equal(graceStripEl.classList.contains('hidden'), true, '#yesterdayGraceStrip must stay hidden when local hour >= 12');
+
+    // Local hour < 12 with 1 incomplete non-rest non-clean_streak habit -> visible
+    Date.prototype.getHours = () => 9;
+    await triggerRefresh();
+    assert.equal(graceStripEl.classList.contains('hidden'), false, '#yesterdayGraceStrip must show when local hour < 12 and pending habits exist');
+    assert.equal(graceLabelEl.textContent, 'Yesterday: 1 habit left', 'grace label must count pending non-clean_streak non-rest habits');
+    assert.match(gracePillsEl.innerHTML, /data-action="grace-log-yesterday"/, 'simple habit pill must wire grace-log-yesterday');
+    assert.match(gracePillsEl.innerHTML, new RegExp(`data-date="${yesterdayKey}"`), 'grace pill must anchor to yesterdayKey');
+    assert.equal(gracePillsEl.innerHTML.includes('No Soda'), false, 'clean_streak habit must be excluded from Yesterday Grace strip');
+    assert.equal(gracePillsEl.innerHTML.includes('Meditation'), false, 'rested habit must be excluded from Yesterday Grace strip');
+
+    // One-tap pill calls POST /api/logs with yesterdayKey
+    const graceLogCalls = [];
+    const origToggleHandler = toggleHandler;
+    toggleHandler = async body => {
+        graceLogCalls.push(body);
+        gracePendingHabit.completed_dates = [body.completed_date];
+        return { completed: true };
+    };
+    const gracePillBtn = new MockElement('button');
+    gracePillBtn.dataset.action = 'grace-log-yesterday';
+    gracePillBtn.dataset.habitId = '402';
+    gracePillBtn.dataset.date = yesterdayKey;
+    document.dispatchClick(gracePillBtn);
+    await flushMicrotasks();
+    toggleHandler = origToggleHandler;
+    assert.equal(graceLogCalls.length, 1, 'grace-log-yesterday must call POST /api/logs');
+    assert.equal(graceLogCalls[0].habit_id, 402);
+    assert.equal(graceLogCalls[0].completed_date, yesterdayKey);
+    assert.equal(graceStripEl.classList.contains('hidden'), true, '#yesterdayGraceStrip must hide once zero pending habits remain');
+
+    // Dismiss persists todayKey to localStorage
+    gracePendingHabit.completed_dates = [];
+    await triggerRefresh();
+    assert.equal(graceStripEl.classList.contains('hidden'), false, '#yesterdayGraceStrip should reappear when habit is incomplete again');
+    const dismissGraceBtn = new MockElement('button');
+    dismissGraceBtn.dataset.action = 'dismiss-yesterday-grace';
+    document.dispatchClick(dismissGraceBtn);
+    await flushMicrotasks();
+    assert.equal(localStorage.getItem('orbit_grace_dismissed_v1'), todayKey, 'Dismiss must persist todayKey to localStorage');
+    assert.equal(graceStripEl.classList.contains('hidden'), true, 'Dismiss must hide #yesterdayGraceStrip');
+    await triggerRefresh();
+    assert.equal(graceStripEl.classList.contains('hidden'), true, '#yesterdayGraceStrip must remain hidden for today after dismiss');
+} finally {
+    Date.prototype.getHours = origGetHours;
+    localStorage.removeItem('orbit_grace_dismissed_v1');
+}
+
+// 15d. Startup deep-link handling (?habit=<id>, ?open=badges, missing ID soft fail)
+const origQuerySelector = globalThis.document.querySelector;
+const origLocation = globalThis.window.location;
+const origHistory = globalThis.window.history;
+const origDocListeners = new Map([...docListeners.entries()].map(([k, v]) => [k, [...v]]));
+const origWinListeners = new Map([...winListeners.entries()].map(([k, v]) => [k, [...v]]));
+
+try {
+    const runFreshStartup = async ({ tag, search, queryMap = {} }) => {
+        docListeners.clear();
+        winListeners.clear();
+        const replacedUrls = [];
+        globalThis.window.location = { pathname: '/', search, hash: '' };
+        globalThis.window.history = {
+            replaceState(_state, _title, url) {
+                replacedUrls.push(String(url));
+            }
+        };
+        globalThis.document.querySelector = selector => queryMap[selector] ?? null;
+
+        await import(`../frontend/js/main.js?v=i34&dl=${tag}`);
+        for (const fn of winListeners.get('DOMContentLoaded') || []) {
+            await fn();
+        }
+        await flushMicrotasks();
+        return { replacedUrls };
+    };
+
+    mockHabits = [completedHabit, incompleteHabit];
+
+    // ?habit=1 scrolls, highlights, and strips query param
+    let scrolledOpts = null;
+    const mockHabitRow = new MockElement('tr');
+    mockHabitRow.dataset.habitId = '1';
+    mockHabitRow.offsetParent = {};
+    mockHabitRow.scrollIntoView = opts => { scrolledOpts = opts; };
+    const habitDl = await runFreshStartup({
+        tag: 'habit',
+        search: '?habit=1',
+        queryMap: { 'tr[data-habit-id="1"]': mockHabitRow }
+    });
+    assert.ok(scrolledOpts, '?habit=1 must call scrollIntoView on the active habit row');
+    assert.equal(mockHabitRow.classList.contains('orbit-deep-link-highlight'), true, '?habit=1 must add .orbit-deep-link-highlight');
+    assert.deepEqual(habitDl.replacedUrls, ['/'], '?habit=1 must strip habit param via history.replaceState');
+
+    // ?open=badges opens #badgesModal and strips query param
+    badgesModal.classList.add('hidden');
+    const origBadgesFetch = globalThis.fetch;
+    globalThis.fetch = async (url, options) => {
+        if (String(url).startsWith('/api/badges')) {
+            return {
+                ok: true,
+                status: 200,
+                async json() { return trophyPayload; }
+            };
+        }
+        return origBadgesFetch(url, options);
+    };
+    const badgesDl = await runFreshStartup({
+        tag: 'badges',
+        search: '?open=badges'
+    });
+    globalThis.fetch = origBadgesFetch;
+    assert.equal(badgesModal.classList.contains('hidden'), false, '?open=badges must open #badgesModal');
+    assert.deepEqual(badgesDl.replacedUrls, ['/'], '?open=badges must strip open param via history.replaceState');
+    badgesModal.classList.add('hidden');
+
+    // Missing/archived habit ID fails softly without throwing and still strips param
+    const missingDl = await runFreshStartup({
+        tag: 'missing',
+        search: '?habit=999999'
+    });
+    assert.deepEqual(missingDl.replacedUrls, ['/'], '?habit=999999 must still strip habit param and fail softly');
+} finally {
+    globalThis.document.querySelector = origQuerySelector;
+    globalThis.window.location = origLocation;
+    globalThis.window.history = origHistory;
+    docListeners.clear();
+    for (const [k, v] of origDocListeners.entries()) docListeners.set(k, v);
+    winListeners.clear();
+    for (const [k, v] of origWinListeners.entries()) winListeners.set(k, v);
+}
+
 globalThis.setInterval = origSetInterval;
 globalThis.setTimeout = origSetTimeout;
-console.log('PASS: all 14 frontend interaction & static checks succeeded.');
+console.log('PASS: all 15 frontend interaction & static checks succeeded.');

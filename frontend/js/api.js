@@ -1,8 +1,25 @@
+let networkStatusHandler = null;
+
+export function setNetworkStatusHandler(fn) {
+    networkStatusHandler = typeof fn === 'function' ? fn : null;
+}
+
 async function apiFetch(url, options = {}) {
-    const response = await fetch(url, {
-        headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
-        ...options
-    });
+    let response;
+    try {
+        response = await fetch(url, {
+            headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
+            ...options
+        });
+    } catch (error) {
+        if (networkStatusHandler) {
+            networkStatusHandler(false, error);
+        }
+        throw error;
+    }
+    if (networkStatusHandler) {
+        networkStatusHandler(true);
+    }
     if (!response.ok) {
         let detail = `Request failed (${response.status})`;
         try {

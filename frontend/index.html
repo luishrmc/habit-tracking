@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <meta name="theme-color" content="#0b0f19">
+    <meta name="theme-color" content="#0f172a">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
@@ -40,9 +40,23 @@
             }
         }
     </script>
-    <link rel="stylesheet" href="styles.css?v=i33">
+    <link rel="stylesheet" href="styles.css?v=i34">
 </head>
 <body class="bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 font-sans min-h-screen transition-colors duration-300 selection:bg-brand-500 selection:text-white pb-28">
+
+    <!-- Offline / Unreachable Server Banner -->
+    <div id="offlineBanner" class="hidden orbit-offline-banner" role="status" aria-live="polite">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-2 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-2 min-w-0 text-xs sm:text-sm font-medium">
+                <span class="orbit-offline-dot" aria-hidden="true"></span>
+                <span class="truncate">Offline — cannot reach Orbit server</span>
+            </div>
+            <button id="offlineRetryBtn" type="button" data-action="retry-offline"
+                class="orbit-offline-retry-btn min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-semibold whitespace-nowrap touch-manipulation shrink-0">
+                Retry
+            </button>
+        </div>
+    </div>
 
     <!-- Top Navigation Bar -->
     <header class="sticky top-0 z-30 backdrop-blur-md bg-white/80 dark:bg-slate-900/80 border-b border-slate-200/80 dark:border-slate-800/80">
@@ -212,6 +226,19 @@
                 <i id="gcalSyncIcon" data-lucide="refresh-cw" class="w-3.5 h-3.5"></i>
                 <span id="gcalSyncBtnLabel">Sync Now</span>
             </button>
+        </section>
+
+        <!-- Morning Yesterday Grace Strip -->
+        <section id="yesterdayGraceStrip" class="hidden orbit-grace-strip rounded-2xl px-3.5 py-2.5 shadow-sm" aria-label="Yesterday check-in reminder">
+            <div class="flex items-center justify-between gap-2">
+                <span id="yesterdayGraceLabel" class="text-xs font-semibold text-[var(--orbit-text)] truncate">Yesterday: 0 habits left</span>
+                <button type="button" data-action="dismiss-yesterday-grace"
+                    class="orbit-grace-dismiss min-h-[44px] px-3 py-1.5 rounded-xl text-xs font-semibold text-[var(--orbit-muted)] hover:text-[var(--orbit-text)] transition touch-manipulation shrink-0"
+                    aria-label="Dismiss yesterday reminder">
+                    Dismiss
+                </button>
+            </div>
+            <div id="yesterdayGracePills" class="flex flex-wrap items-center gap-2 mt-2"></div>
         </section>
 
         <!-- Weekly Habit Check-in Matrix -->
@@ -782,6 +809,6 @@
         </div>
     </div>
 
-    <script type="module" src="js/main.js?v=i33"></script>
+    <script type="module" src="js/main.js?v=i34"></script>
 </body>
 </html>

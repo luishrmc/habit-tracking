@@ -1,109 +1,137 @@
-# Current Iteration Contract — `iter-2026-12-29-39`
+# Iteration Contract: `iter-2026-12-29-40` — M14 (I37)
+**Title:** Habit-Specific Widget Deep Links, Offline/PWA Launch Polish & Morning "Yesterday Grace" Strip
+**Cache-Buster:** `?v=i33` → `?v=i34` (uniform across 2 HTML refs + 23 ES imports across 13 JS files)
 
-## Milestone / Scope
-**M13 (I36): Global "Rest All Today" (Vacation / Sick Day) & In-App Backup/Restore**
-Uniform cache-buster: `?v=i32` → `?v=i33`.
+---
 
 ## Locked / Out of Scope
-- `backend/database.py` — **untouched** (zero schema migrations; reuses `habit_log_meta.meta_json`).
-- `mobile/scriptable/habit-widget.js` — **untouched**.
-- `WidgetHabitItem` (`backend/models.py:1049-1064`) — **locked at 13 top-level keys**.
-- 9 unstaged `Gemini 4 Hydrogen -> Helium` harness files — **untouched**.
-- Weekly Check-in Board (`frontend/js/ui/matrix.js`) — **untouched** (preserve I28.1 polish; zero extra clutter).
-- Do NOT add new files under `frontend/js/` (keeps Check #9 at 13 JS files / 23 local ES module imports).
+- **Zero changes to `backend/`** (`backend/database.py`, `backend/main.py`, `backend/models.py` untouched).
+- **`WidgetHabitItem` strictly locked at 13 top-level keys.**
+- **Zero new JS files under `frontend/js/`** (Check #9 locks `jsFiles.length === 13`, `esImportCount === 23`, `localHtmlRefs.length === 2`).
+- **Zero clutter in `frontend/js/ui/matrix.js`** (Weekly Check-in Board rows/cards stay untouched).
+- **9 unstaged harness files untouched** (`GEMINI.md`, `.agents/manifest.json`, `.agents/agents/*.md`).
+- **Local `YYYY-MM-DD` dates only** — zero `toISOString()` in `frontend/` or `mobile/scriptable/habit-widget.js`.
+- **Form & Input Invariant** — no `<datalist>`, no `autocomplete="on"`, reuse `--orbit-*` CSS tokens.
 
 ---
 
-## A. Backend Contract (`fullstack-engineer`)
+## Role Assignments
 
-### 1. `backend/models.py` (after `RestDayUpdateResponse`, ~line 922)
-Add two Pydantic models:
-- `RestDayAllRequest(BaseModel)`:
-  - `date: str | None = None` (local `YYYY-MM-DD`; defaults to resolved `today`)
-  - `active: bool = True`
-  - `today: str | None = None` (optional client local today anchor)
-- `RestDayAllResponse(BaseModel)`:
-  - `date: str`
-  - `active: bool`
-  - `updated_count: int`
+### 1. `ui-design-architect` (Frontend + Scriptable Widget)
 
-### 2. `backend/main.py`
-1. **Extract helper** `_set_habit_rest_day(conn: sqlite3.Connection, habit_id: int, target_date_str: str, active: bool, now_iso: str) -> bool` from `update_rest_day` (`lines 1953-1990`):
-   - Preserves existing `value` and other `meta_json` keys (`slip`, `note`, etc.).
-   - When `active=True`, sets `merged_meta["rest_day"] = True` and upserts into `habit_log_meta`.
-   - When `active=False`, removes `"rest_day"` from `merged_meta`; deletes row only if `existing_value is None and not merged_meta`, otherwise updates `meta_json` (`None` if empty).
-   - Returns `True` if effective rest state actually changed (`was_rest != active`), else `False`.
-   - Reuse `_set_habit_rest_day` inside `POST /api/habits/{habit_id}/rest-day` (no commit change, identical response shape).
-2. **Add endpoint** `@app.post("/api/logs/rest-day-all", response_model=RestDayAllResponse)` right after `update_rest_day` (before `complete_all_today` at line 2013):
-   - Parse `ref_date = resolve_reference_date(payload.today)` and `target_date_str = payload.date or ref_date.isoformat()`.
-   - Validate with `parse_local_date(target_date_str)`; return HTTP `400` on invalid format or if `target_date_obj > ref_date`.
-   - Query all active habits: `SELECT id FROM habits WHERE archived_at IS NULL`.
-   - Call `_set_habit_rest_day(conn, int(row["id"]), target_date_str, payload.active, now_iso)` for each active habit in a single transaction, counting `updated_count` where the state changed.
-   - Commit once and return `RestDayAllResponse(date=target_date_str, active=payload.active, updated_count=updated_count)`.
-3. **Reuse existing** `GET /api/export` (`lines 1192-1241`) and atomic `POST /api/import` (`lines 1244-1467`) with zero changes.
-4. **Automatic parity**: `stats`, `badges`, `reminders`, and `widget/summary` (`visual_state: "shielded"`) already read `habit_log_meta.meta_json` via `_fetch_rest_dates_by_habit`; verify in tests with zero edits to those endpoints.
+#### A. Habit-Specific Widget Deep Links (`mobile/scriptable/habit-widget.js`)
+- Flip `const OPEN_URL_ON_TAP = true;` (keep configurable at top of file).
+- Keep strict JavaScriptCore compatibility: **no `?.`, no `??`, no `toISOString()`, no `LinearGradient`, no `window.`, no `document.`, no `fetch(`**. Keep exactly **one** `const BASE_URL =`.
+- Add small JSC-safe helpers:
+  - `function buildHabitDeepLink(habit)` → returns `BASE_URL + "/?habit=" + encodeURIComponent(String(habit.id))` when `habit && habit.id !== undefined && habit.id !== null`, else `BASE_URL + "/"`.
+  - `function buildBadgesDeepLink()` → returns `BASE_URL + "/?open=badges"`.
+- Default widget URL (`w.url = BASE_URL + "/";` when `OPEN_URL_ON_TAP` is true):
+  - `buildWidget` (Large & Small multi-habit): `w.url = BASE_URL + "/";`
+  - `buildMediumWidget`: `w.url = BASE_URL + "/";`
+  - `buildSingleHabitSmallWidget`: `w.url = buildHabitDeepLink(habit);`
+- Per-habit card/row URLs (only when `OPEN_URL_ON_TAP`):
+  - `addHabitGridCard` (Large 2-column): `card.url = buildHabitDeepLink(habit);`
+  - `addMediumHabitCard` (Medium 2×2): `card.url = buildHabitDeepLink(habit);`
+  - `addHabitRow` (Small multi-habit list): `row.url = buildHabitDeepLink(habit);`
+- Header / Medal Shelf badges deep link (only when `OPEN_URL_ON_TAP`):
+  - `addMedalShelf` (Large): `shelf.url = buildBadgesDeepLink();`
+  - `buildWidget` (Large `headlinePill`): `headlinePill.url = buildBadgesDeepLink();`
+  - `buildMediumWidget` (`header` / status pill): attach `header.url = buildBadgesDeepLink();` and `pill.url = buildBadgesDeepLink();`.
+
+#### B. PWA Dark Launch Theme Polish (`frontend/index.html`, `frontend/manifest.webmanifest`)
+- `frontend/index.html`: change `<meta name="theme-color" content="#0b0f19">` → `<meta name="theme-color" content="#0f172a">`.
+- Keep `<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">`.
+- `frontend/manifest.webmanifest`: change `"theme_color": "#0b0f19"` → `"theme_color": "#0f172a"` (keep `"background_color": "#0f172a"`).
+
+#### C. Offline Banner (`frontend/index.html`, `frontend/styles.css`, `frontend/js/api.js`, `frontend/js/main.js`)
+- `frontend/index.html`: add a slim, non-blocking `#offlineBanner` at the top of `<body>` (immediately **before** `<header>`, so `#badgesModal` and `#backupModal` regexes stay intact):
+  - Starts `hidden`.
+  - Uses `--orbit-*` dark surface with subtle amber/rose tint (`orbit-offline-banner`), `role="status"`, `aria-live="polite"`.
+  - Message: `"Offline — cannot reach Orbit server"`.
+  - Button `#offlineRetryBtn` with `data-action="retry-connection"` and `min-h-[44px]`.
+- `frontend/styles.css`: add `.orbit-offline-banner`, `.orbit-offline-retry-btn`, `.orbit-grace-strip`, `.orbit-grace-pill`, and `@keyframes orbit-highlight-pulse` + `.orbit-deep-link-highlight` using strictly existing `--orbit-*` CSS custom properties (amber/rose/indigo/emerald soft tints).
+- `frontend/js/api.js`:
+  - Export `setNetworkStatusHandler(fn)` storing a module-level callback `(isOnline, error) => void`.
+  - In `apiFetch(url, options)`:
+    - Wrap `await fetch(...)` in `try/catch`: on network rejection (`TypeError` / failed fetch), call `networkStatusHandler(false, error)` then rethrow.
+    - When `response.ok` is `true`, call `networkStatusHandler(true)`.
+    - Do **not** trigger offline on reachable HTTP 4xx/5xx responses (`!response.ok`).
+- `frontend/js/main.js`:
+  - Register `setNetworkStatusHandler(isOnline => setOfflineBannerVisible(!isOnline))`.
+  - Wire `data-action="retry-connection"` to trigger `refreshDashboard()` and `refreshGCalStatus()`.
+  - Auto-hide `#offlineBanner` as soon as any subsequent fetch succeeds.
+
+#### D. Deep Link Handling on Launch (`frontend/js/main.js`)
+- After the initial `await refreshDashboard()` completes in `DOMContentLoaded` (run once, guarded by `deepLinkHandled`), call `handleStartupDeepLink()`:
+  - Defensively check `window.location && window.location.search` (Node mock tests omit `window.location`).
+  - Parse with `new URLSearchParams(window.location.search)`.
+  - If `params.get('open') === 'badges'`:
+    - Strip `open` via `stripQueryParams(['open'])` (defensively guarded on `window.history && typeof window.history.replaceState === 'function'`).
+    - Call `handleOpenBadges()`.
+  - Else if `params.get('habit')` is present:
+    - Always strip `habit` via `stripQueryParams(['habit'])`.
+    - Find active habit in `state.habits` where `String(h.id) === String(habitId)`.
+    - If missing or archived: fail softly (no error toast).
+    - If found:
+      - If its `time_slot` is collapsed in `state.collapsedSlots`, expand it and re-render so the row/card is present in DOM.
+      - Locate the row/card element (`[data-habit-id="..."]` / `[data-mobile-habit-id="..."]`), call `scrollIntoView({ behavior: 'smooth', block: 'center' })` if available, and apply `.orbit-deep-link-highlight` (auto-remove after `2400ms`).
+      - For non-simple habit types (`counter`, `checklist`, `clean_streak`, `rating`), also call `openActionModal(habit.id, toDateKey(getTodayNoon()))`.
+
+#### E. Morning "Yesterday Grace" Strip (`frontend/index.html`, `frontend/styles.css`, `frontend/js/main.js`)
+- `frontend/index.html`: add a compact, dismissible `<section id="yesterdayGraceStrip" class="hidden orbit-grace-strip">` inside `<main>` directly **above** the Weekly Habit Check-in Matrix `<section>` (after `#gcalStatusBar`).
+- Show **only** when ALL are true:
+  1. `new Date().getHours() < 12` (local time, no `toISOString()`).
+  2. `localStorage.getItem('orbit_grace_dismissed_v1') !== todayKey`.
+  3. At least 1 active habit (excluding `clean_streak`, since abstinence defaults to clean and rejects `POST /api/logs`) is neither in `completed_dates` nor in `rest_dates` for `yesterdayKey = toDateKey(addDays(getTodayNoon(), -1))`.
+- Content:
+  - Header label: e.g. `"Yesterday: 1 habit left"` / `"Yesterday: N habits left"`.
+  - Dismiss button (`data-action="dismiss-yesterday-grace"`, `min-h-[44px]`, writes `todayKey` to `localStorage.setItem('orbit_grace_dismissed_v1', todayKey)` and hides strip).
+  - Compact one-tap habit pills (`.orbit-grace-pill`, `min-h-[44px]`, `escapeHtml(h.name)` + emoji):
+    - `positive`, `scheduled`, `book`, `milestone`: `data-action="grace-log-yesterday"` → calls `handleToggleDate(habit.id, yesterdayKey)`.
+    - `counter`, `checklist`, `rating`: `data-action="open-action-sheet" data-habit-id="<id>" data-date="<yesterdayKey>"` → opens `#habitActionModal` anchored to yesterday.
+- Re-render `#yesterdayGraceStrip` inside `renderDashboard()` so pills disappear immediately when completed/rested and the strip hides once 0 habits remain.
+- **Zero changes to `frontend/js/ui/matrix.js`.**
+
+#### F. Uniform Cache-Buster Bump (`?v=i33` → `?v=i34`)
+- Update all 25 references:
+  - `frontend/index.html` (2 refs): `styles.css?v=i34`, `js/main.js?v=i34`.
+  - `frontend/js/main.js` (12 imports).
+  - `frontend/js/ui/modal.js` (4 imports).
+  - `frontend/js/ui/archived_modal.js` (3 imports).
+  - `frontend/js/ui/matrix.js` (3 imports).
+  - `frontend/js/ui/badges_modal.js` (1 import).
 
 ---
 
-## B. Frontend Contract (`ui-design-architect`)
-
-### 1. `frontend/index.html`
-- **Header button** (next to `#openBadgesBtn`, lines ~95-100):
-  - Add `#openBackupBtn` (`type="button"`, `data-action="open-backup"`, `min-h-[44px]` or matching header button height, icon-only on `<sm` + `Backup` label on `sm:` so mobile 390px fits cleanly without crowding).
-  - Use Lucide `database` or `hard-drive` icon.
-- **New `#backupModal`** (alongside `#badgesModal`, before `<script type="module" src="js/main.js?v=i33">`):
-  - Full-viewport backdrop matching existing modals (`max-h-[calc(100dvh-1.5rem)] sm:max-h-[85vh]`, `overflow-y-auto`, `--orbit-*` dark surface/border/accent tokens, `min-h-[44px]` touch targets).
-  - Close controls wired to `data-action="close-backup"`.
-  - **Download Backup (JSON)** section:
-    - Button `#downloadBackupBtn` (`data-action="download-backup"`, `min-h-[44px]`).
-    - Calls `GET /api/export` and downloads `habit-orbit-backup-YYYY-MM-DD.json` (using local `toDateKey(getTodayNoon())`, never `toISOString()`).
-  - **Restore Backup (JSON)** section:
-    - `<input id="restoreBackupFileInput" type="file" accept=".json,application/json" autocomplete="off">`.
-    - Hidden inline confirmation panel `#restoreConfirmPanel` (shown only after valid JSON file is selected) displaying parsed counts (`categories`, `habits`, `completions`, `medal_history`), overwrite warning, **Confirm Restore** button (`#confirmRestoreBtn`, `data-action="confirm-restore-backup"`, `min-h-[44px]`), and **Cancel** button (`data-action="cancel-restore-backup"`, `min-h-[44px]`).
-- **Cache-buster**: bump `styles.css?v=i32` → `?v=i33` and `js/main.js?v=i32` → `?v=i33`.
-
-### 2. `frontend/js/api.js`
-Add two helpers (relative `/api/...` paths):
-- `setRestDayAll(date = null, active = true, today = null)` → `POST /api/logs/rest-day-all`
-- `importBackup(payload)` → `POST /api/import`
-
-### 3. `frontend/js/main.js`
-- Import `importBackup`, `setRestDayAll` from `./api.js?v=i33`.
-- **Rest All Today toggle inside `#habitActionModal`** (`renderActionModalBody`, right below the single-habit `.orbit-rest-toggle` block):
-  - Add a compact `.orbit-rest-toggle` button with `data-action="toggle-rest-day-all"`, `data-date="${activeActionDate}"`, `data-rest-active="${allRested ? 'true' : 'false'}"`, `aria-pressed="${allRested ? 'true' : 'false'}"`, `min-h-[44px]`.
-  - Label: `Rest All Today` / `All Resting (Undo)` (or date-aware if `activeActionDate !== todayKey`).
-  - Handler `handleToggleRestDayAll(dateKey, nextActive)`: calls `setRestDayAll(dateKey, nextActive, todayKey)`, shows toast with `updated_count`, refreshes dashboard (`refreshDashboard({ backgroundRefresh: true })`), and re-renders `#habitActionModal`.
-- **Backup & Restore handlers**:
-  - `openBackupModal()` / `closeBackupModal()` (registered in `syncBodyScrollLock()`, `Escape` key handler, and backdrop-click listener alongside existing 5 modals).
-  - `handleDownloadBackup()`: fetches `/api/export`, creates Blob URL, triggers download as `habit-orbit-backup-${toDateKey(getTodayNoon())}.json`, revokes URL, shows toast. (Update existing `handleExportJson` or delegate to `handleDownloadBackup` so Quick Actions `Export` stays consistent.)
-  - `handleBackupFileSelected(event)`: reads file text, parses JSON, verifies required arrays (`categories`, `habits`, `completions`), stores pending payload, populates & reveals `#restoreConfirmPanel` with counts. Shows amber toast on invalid JSON/shape.
-  - `handleConfirmRestore()`: calls `importBackup(pendingBackupPayload)`, clears pending state & file input, hides `#restoreConfirmPanel`, closes `#backupModal`, shows emerald toast with imported counts (`habits_imported`, `completions_imported`, `categories_imported`, `medal_history_imported`), and refreshes dashboard + GCal status.
-  - `handleCancelRestore()`: clears pending state & file input, hides `#restoreConfirmPanel`.
-- **Event delegation** in `bindEvents()`: handle `open-backup`, `close-backup`, `download-backup`, `confirm-restore-backup`, `cancel-restore-backup`, `toggle-rest-day-all`, plus `change` listener on `#restoreBackupFileInput`.
-
-### 4. Uniform Cache-Buster (`?v=i32` → `?v=i33`)
-Update all 2 HTML refs + 23 local ES module imports:
-- `frontend/index.html` (2 refs)
-- `frontend/js/main.js` (12 imports)
-- `frontend/js/ui/modal.js` (4 imports)
-- `frontend/js/ui/archived_modal.js` (3 imports)
-- `frontend/js/ui/matrix.js` (3 imports)
-- `frontend/js/ui/badges_modal.js` (1 import)
+### 2. `fullstack-engineer`
+- **No `backend/` code edits required** (M14/I37 is strictly frontend + Scriptable widget + tests).
+- Update test suites:
+  - `tests/test_scriptable_widget.mjs`:
+    - Update `OPEN_URL_ON_TAP` static assertion from `false` to `true`.
+    - Add assertions verifying:
+      - `card.url === BASE_URL + "/?habit=" + encodeURIComponent(String(habit.id))` on Large (`addHabitGridCard`), Medium (`addMediumHabitCard`), and Small (`addHabitRow`).
+      - `widget.url === BASE_URL + "/?habit=..."` on Single-Habit Small widget.
+      - `header.url === BASE_URL + "/?open=badges"` on Medium header/pill and `shelf.url === BASE_URL + "/?open=badges"` on Large Medal Shelf.
+      - Default `widget.url === BASE_URL + "/"` on Medium & Large widgets.
+  - `tests/test_frontend_interactions.mjs`:
+    - Bump all `?v=i33` imports and Check #9 `canonicalVersion` assertion to `i34` (still `2` HTML refs, `13` JS files, `23` ES imports).
+    - Add Check #15 verifying:
+      - `theme-color` meta tag and `manifest.webmanifest` `theme_color` / `background_color` are `#0f172a`.
+      - `#offlineBanner` appears on network `fetch` rejection, has `#offlineRetryBtn` (`min-h-[44px]`), and auto-hides on next successful `fetch`.
+      - `#yesterdayGraceStrip` renders only when local hour `< 12` and incomplete/unrested habits exist for yesterday, one-tap pill calls `POST /api/logs` with `yesterdayKey`, dismiss persists `todayKey` to `localStorage` (`orbit_grace_dismissed_v1`), and hides when hour `>= 12`.
+      - Startup deep link `?habit=<id>` and `?open=badges` (and soft fail on unknown ID) work cleanly and strip query params via `window.history.replaceState`.
+      - Zero clutter in `matrix.js` (`yesterdayGraceStrip`, `offlineBanner`, `orbit-deep-link-highlight` absent).
 
 ---
 
-## C. Tests & Verification (`independent-critic-verifier`)
-1. `tests/test_api.py`:
-   - `POST /api/logs/rest-day-all`: activates all active habits (skips archived), idempotent re-call returns `updated_count == 0`, deactivates all cleanly, preserves existing `habit_log_meta` values (e.g., counter value / checklist / slip note), rejects future and invalid dates with HTTP `400`.
-   - Parity check: when all active habits are rested today, `GET /api/widget/summary` returns `visual_state.status == "shielded"` and `WidgetHabitItem` stays locked at exactly 13 keys.
-2. `tests/test_frontend_interactions.mjs`:
-   - Update Check #12 dynamic import path to `badges_modal.js?v=i33`.
-   - Add Check #14 verifying:
-     - `#openBackupBtn` exists in `<header>` with `data-action="open-backup"`.
-     - `#backupModal` uses `100dvh`, `overflow-y-auto`, `data-action="close-backup"`, `#downloadBackupBtn`, `#restoreBackupFileInput`, and `#restoreConfirmPanel`.
-     - `toggle-rest-day-all` renders inside `#habitActionModal` and sends `POST /api/logs/rest-day-all`.
-     - Zero `toISOString()` used for backup filename in `main.js`.
-3. Run verification gates:
-   - `.venv/bin/pytest -v`
-   - `node tests/test_frontend_interactions.mjs`
-   - `bash .gemini/hooks/verify-iteration.sh`
+### 3. `independent-critic-verifier`
+- Verify `git status` / `git diff`:
+  - `backend/` untouched; `WidgetHabitItem` locked at 13 keys; 9 unstaged harness files untouched.
+  - `frontend/js/ui/matrix.js` has no grace/offline/deep-link clutter.
+  - Uniform `?v=i34` across 2 HTML refs + 23 ES imports (0 `?v=i33` left, 0 un-busted local imports, 13 JS files).
+  - Zero `toISOString()` in `frontend/` and `mobile/scriptable/habit-widget.js`.
+  - Strict JSC safety in `mobile/scriptable/habit-widget.js`.
+- Run verification gates:
+  - `.venv/bin/pytest -v`
+  - `node tests/test_frontend_interactions.mjs`
+  - `node tests/test_scriptable_widget.mjs`

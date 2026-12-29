@@ -5,8 +5,8 @@ Last Updated: 2026-12-29
 ## Core Logs
 - [decisions.md](decisions.md) — Append-only Architectural Decision Records (`ADR-001`..`ADR-028`)
 - [known-issues.md](known-issues.md) — Verified quirks, test warnings, and mitigations (`KI-002` & `KI-003` resolved; `KI-001` & `KI-004` open)
-- [../plan/STATUS.md](../plan/STATUS.md) — `M13 / I36` (`?v=i33`, `100` pytest, `14/14` frontend, `14/14` widget tests)
-- [../plan/milestones.md](../plan/milestones.md) — Full roadmap (`M1`–`M13` complete; `M10.2` intentionally dropped)
+- [../plan/STATUS.md](../plan/STATUS.md) — `M14 / I37` (`?v=i34`, `100` pytest, `15/15` frontend, `15/15` widget tests)
+- [../plan/milestones.md](../plan/milestones.md) — Full roadmap (`M1`–`M14` complete; `M10.2` intentionally dropped)
 
 ## Module Digests (`utils/memory/modules/`)
 - [backend.md](modules/backend.md) — FastAPI routes (26), SQLite WAL/FK, streak engines, badges, GCal sync (`verified`)
